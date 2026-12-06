@@ -60,7 +60,7 @@ export function createOnlineStore(dataset) {
   const scheduleDue = () => {
     if (!season) return canOpen();
     if (season.closedAt) return false;
-    if (season.format===2) return (season.phase==='regular' && !season.regularEnd && regularSlot(season,members)<=now()) ||
+    if (season.format>=2) return (season.phase==='regular' && !season.regularEnd && regularSlot(season,members)<=now()) ||
       (phaseDue(season,now()) && season.fixtures.every(game=>resultMap[game.id]));
     return season.rolling && season.published<season.rounds && season.nextAt<=now();
   };
@@ -76,7 +76,7 @@ export function createOnlineStore(dataset) {
   function viewSeason() {
     if (!season?.rolling) return season;
     if (!rosterReady || !config) return null;
-    if (season.format===2) {
+    if (season.format>=2) {
       if (season!==plannedSeason || members!==plannedRoster) {
         plannedSeason=season;
         plannedRoster=members;
@@ -226,7 +226,7 @@ export function createOnlineStore(dataset) {
         tx.set(path,initial);
         return {season:initial,registered,changed:true};
       }
-      if (currentSeason.format===2) {
+      if (currentSeason.format>=2) {
         if (currentSeason.closedAt) return null;
         const time = now();
         let change;
@@ -281,7 +281,7 @@ export function createOnlineStore(dataset) {
       const seasonRef = doc(db,'seasons',id);
       const tableRefs = fixture.playoff ? [] : [ref(id,'table',fixture.home),ref(id,'table',fixture.away)];
       const [old,lease,current,...table] = await Promise.all([tx.get(resultRef),tx.get(leaseRef),
-        active.format===2 ? tx.get(seasonRef) : null,...tableRefs.map(r=>tx.get(r))]);
+        active.format>=2 ? tx.get(seasonRef) : null,...tableRefs.map(r=>tx.get(r))]);
       if (old.exists()) return true;
       const held = lease.data();
       if (!held || held.tab!==tab || held.until<=now()) return false;

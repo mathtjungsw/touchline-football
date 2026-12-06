@@ -47,7 +47,7 @@ test('new regular schedules respect kickoff hours and home/away caps at every ro
   for (let count=2;count<=8;count++) {
     const members=Object.fromEntries(teams.slice(0,count).map(team=>[team.id,member(opening-1)]));
     let season=newOnlineSeason(2,opening-1,opening);
-    for (let index=0;index<12 && !season.regularEnd;index++) {
+    for (let index=0;index<32 && !season.regularEnd;index++) {
       const plan=planRegularRound(season,members);
       assert(plan,'The remaining matches are schedulable');
       const participants=plan.roundFixtures.flatMap(game=>[game.home,game.away]);
@@ -55,8 +55,12 @@ test('new regular schedules respect kickoff hours and home/away caps at every ro
       season={...season,...plan};
     }
     assert(season.regularEnd);
-    assert.equal(season.fixtures.length,count*2);
-    assert(Object.values(season.counts).every(([home,away])=>home===2 && away===2));
+    assert.equal(season.fixtures.length,count*(count-1)*2);
+    assert.equal(season.requiredPlayed,season.fixtures.length);
+    assert(Object.values(season.counts).every(([home,away])=>home===2*(count-1) && away===2*(count-1)));
+    for (const home of Object.keys(members)) {
+      for (const away of Object.keys(members).filter(id=>id!==home)) assert.equal(season.pairCounts[home][away],2);
+    }
   }
 });
 
@@ -70,7 +74,10 @@ test('late joining teams can reach the playoffs with fewer regular games',()=>{
   const next=planRegularRound(season,late);
   assert(next.roundFixtures.some(game=>game.home==='t2' || game.away==='t2'));
   season={...season,...next,...planRegularRound({...season,...next},late),pending:0};
-  assert.deepEqual(season.counts,{t0:[2,2],t1:[2,2],t2:[1,1]});
+  assert.equal(season.requiredPlayed,4);
+  assert.equal(season.pairCounts.t0.t1,2);
+  assert.equal(season.pairCounts.t1.t0,2);
+  assert.equal(season.counts.t2.reduce((sum,count)=>sum+count,0),1);
   const finalTeams=teams.slice(0,4);
   const results=Object.fromEntries(season.fixtures.map(f=>[f.id,{...f,homeGoals:0,awayGoals:0}]));
   const playoff=advancePlayoff(season,finalTeams,results,season.regularEnd);

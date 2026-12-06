@@ -1,4 +1,4 @@
-import {ENGINE_VERSION,LIVE_MS,randomFrom,standings} from './game.js';
+import {ENGINE_VERSION,LIVE_MS,makeSeason,randomFrom,standings} from './game.js';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -12,12 +12,13 @@ export function nextOnlineSlot(now) {
   return hour<=22 ? midnight+hour*HOUR : midnight+DAY+8*HOUR;
 }
 
-export function newOnlineSeason(number,now,firstKickoff=nextOnlineSlot(now)) {
+export function newOnlineSeason(number,now,firstKickoff=nextOnlineSlot(now),format=3) {
   return {
-    id:'s'+number,number,format:2,engine:ENGINE_VERSION,seed:Math.floor(now),rolling:true,
+    id:'s'+number,number,format,engine:ENGINE_VERSION,seed:Math.floor(now),rolling:true,
     openedAt:Math.floor(now),firstKickoff,nextAt:firstKickoff,phase:'regular',
     published:0,founders:[],counts:{},fixtures:[],byMatch:{},byeSlots:[],regularEnd:0,
     pending:0,lastSavedMatch:'',roundFixtures:[],activeIds:[],seeds:[],playoff:0,champion:'',
+    ...(format===3 ? {pairCounts:{},requiredPlayed:0} : {}),
   };
 }
 
@@ -71,6 +72,7 @@ function scheduleChange(season,fixtures,nextAt) {
 }
 
 export function planRegularRound(season,members) {
+  if (season.format===3) return planOpponentRound(season,members);
   if (season.regularEnd) return null;
   const kickoff = regularSlot(season,members);
   if (!Number.isFinite(kickoff)) return null;
@@ -125,6 +127,80 @@ export function planRegularRound(season,members) {
   return {
     ...scheduleChange(season,fixtures,nextOnlineSlot(kickoff)),founders,
     counts:Object.fromEntries(Object.entries(counts).filter(([,places])=>places.some(Boolean))),
+    byeSlots:season.byeSlots.concat(byeSlots),regularEnd:complete ? kickoff+LIVE_MS : 0,
+  };
+}
+
+function planOpponentRound(season,members) {
+  if (season.regularEnd) return null;
+  const kickoff = regularSlot(season,members);
+  if (!Number.isFinite(kickoff)) return null;
+  const available = Object.keys(members).filter(id=>memberTime(members[id])<kickoff).sort();
+  const founders = season.founders.length ? season.founders : available;
+  const founding = new Set(founders);
+  const previousPairs = season.pairCounts;
+  const timesPlayed = (home,away)=>previousPairs[home]?.[away] || 0;
+  const counts = season.counts;
+  const round = season.published+1;
+  const slots = makeSeason(season.number,founders.map(id=>({id})),season.openedAt,kickoff).fixtures;
+  const firstCycle = slots.filter(game=>timesPlayed(game.home,game.away)===0);
+  const outstanding = firstCycle.length ? firstCycle : slots.filter(game=>timesPlayed(game.home,game.away)<HOME_AWAY_LIMIT);
+  const coreRound = outstanding[0]?.round;
+  const required = new Map(outstanding.filter(game=>game.round===coreRound).map(game=>[game.home,game.away]));
+  const isRequired = (home,away)=>required.get(home)===away;
+  const rests = new Map();
+  for (const rest of season.byeSlots) rests.set(rest.id,(rests.get(rest.id)||0)+1);
+  const debut = id=>!founding.has(id) && !counts[id];
+  function preference(home,away) {
+    if (timesPlayed(home,away)>=HOME_AWAY_LIMIT) return null;
+    if (founding.has(home) && founding.has(away) && !isRequired(home,away)) return null;
+    const [homeGames,homeTrips] = counts[home] || [0,0];
+    const [awayGames,awayTrips] = counts[away] || [0,0];
+    return 1000+10000*Number(isRequired(home,away))+
+      100000*(Number(debut(home))+Number(debut(away)))-
+      20*(timesPlayed(home,away)+timesPlayed(away,home))+
+      (rests.get(home)||0)+(rests.get(away)||0)+homeTrips-homeGames+awayGames-awayTrips;
+  }
+  const options = new Map(available.map(home=>[home,new Map(available.filter(away=>home!==away)
+    .map(away=>[away,preference(home,away)]).filter(([,score])=>score!==null))]));
+  let best = {score:-Infinity,pairs:[]};
+  function search(ids,pairs,score) {
+    if (!ids.length) {
+      if (score>best.score) best={score,pairs:[...pairs]};
+      return;
+    }
+    const [first,...others]=ids;
+    for (const rival of others) {
+      for (const [home,away] of [[first,rival],[rival,first]]) {
+        const value = options.get(home).get(away);
+        if (value===undefined) continue;
+        pairs.push([home,away]);
+        search(others.filter(id=>id!==rival),pairs,score+value);
+        pairs.pop();
+      }
+    }
+    search(others,pairs,score);
+  }
+  search(available,[],0);
+  if (!best.pairs.length) return null;
+  const pairCounts = {...previousPairs};
+  const totals = {...counts};
+  let requiredPlayed = season.requiredPlayed;
+  const fixtures = best.pairs.map(([home,away],index)=>{
+    const [hosted,travelled] = totals[home] || [0,0];
+    const [awayHosted,awayTravelled] = totals[away] || [0,0];
+    totals[home]=[hosted+1,travelled];
+    totals[away]=[awayHosted,awayTravelled+1];
+    pairCounts[home]={...pairCounts[home],[away]:timesPlayed(home,away)+1};
+    const required = founding.has(home) && founding.has(away);
+    if (required) requiredPlayed++;
+    return {id:'r'+round+'m'+(index+1),round,kickoff,home,away,required};
+  });
+  const playing = new Set(best.pairs.flat());
+  const byeSlots = available.filter(id=>!playing.has(id)).map(id=>({id,round,kickoff}));
+  const complete = requiredPlayed===2*founders.length*(founders.length-1);
+  return {
+    ...scheduleChange(season,fixtures,nextOnlineSlot(kickoff)),founders,counts:totals,pairCounts,requiredPlayed,
     byeSlots:season.byeSlots.concat(byeSlots),regularEnd:complete ? kickoff+LIVE_MS : 0,
   };
 }

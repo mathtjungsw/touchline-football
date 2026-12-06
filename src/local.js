@@ -18,7 +18,7 @@ export function packOptions(club, season, played) {
     if (!used.has(id)) options.push({id,label:'지난 시즌 일반 팩'});
   }
   if (season) {
-    for (const count of season.format===2 ? [4] : MILESTONES) {
+    for (const count of season.format>=2 ? [4] : MILESTONES) {
       const id = 'g-'+season.id+'-'+count;
       if (played>=count && !used.has(id)) options.push({id,label:count+'경기 보상 팩'});
     }

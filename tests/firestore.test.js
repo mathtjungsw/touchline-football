@@ -35,7 +35,7 @@ test('regular quotas, last-minute entrants and playoff winners are saved atomica
     const lastKickoff=[1,2,3].reduce(at=>nextOnlineSlot(at),kickoff);
     const member=(name,at)=>({name,owner:name,at:Timestamp.fromMillis(at)});
     const members={alice:member('alice',kickoff-2000),bob:member('bob',kickoff-1000),carol:member('carol',lastKickoff)};
-    let online=newOnlineSeason(2,kickoff-1000,kickoff);
+    let online=newOnlineSeason(2,kickoff-1000,kickoff,2);
     const user=env.authenticatedContext('alice').firestore();
     const seasonPath=doc(user,'seasons','s2');
     const records={};
@@ -111,7 +111,7 @@ test('rules accept four concurrent fixtures and the eight-team tournament bracke
   });
   try {
     await env.clearFirestore();
-    const kickoff=nextOnlineSlot(Date.now()-48*3600000);
+    const kickoff=nextOnlineSlot(Date.now()-96*3600000);
     const ids=Array.from({length:8},(_,i)=>'team'+i);
     const members=Object.fromEntries(ids.map(id=>[id,{name:id,owner:id,at:Timestamp.fromMillis(kickoff-1000)}]));
     let online=newOnlineSeason(2,kickoff-1000,kickoff);
@@ -127,11 +127,18 @@ test('rules accept four concurrent fixtures and the eight-team tournament bracke
     });
     while (!online.regularEnd) {
       const change=planRegularRound(online,members);
+      if (!online.published) {
+        const first=change.roundFixtures[0];
+        await assertFails(publishOnline(user,{...change,pairCounts:{...change.pairCounts,
+          [first.home]:{[first.away]:3}}}));
+      }
       await assertSucceeds(publishOnline(user,change)).catch(error=>{
         throw new Error('Eight-team regular round '+change.published,{cause:error});
       });
       online={...online,...change};
     }
+    assert.equal(online.requiredPlayed,112);
+    assert.equal(online.fixtures.length,112);
     const teams=ids.map(id=>({id,name:id,joinedAt:kickoff-1000}));
     const results=Object.fromEntries(online.fixtures.map(f=>[f.id,simulateMatch(online,f,lineup,lineup,cards)]));
     online={...online,pending:0};

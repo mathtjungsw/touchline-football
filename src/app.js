@@ -99,8 +99,8 @@ function renderFixture() {
   if (!f) {
     const seasonNote = !state.season && store.online ? '구단이 두 팀 모이면 시즌이 열립니다.' :
       state.waiting ? '다음 시즌 편성을 기다리고 있습니다.' :
-      state.season?.format===2 && !state.season.published ? dateTime(state.season.firstKickoff)+' 개막 · 참가 구단과 대진을 기다리고 있습니다.' :
-      state.season?.format===2 && state.season.phase!=='finished' ? '다음 경기 편성을 기다리고 있습니다.' :
+      state.season?.format>=2 && !state.season.published ? dateTime(state.season.firstKickoff)+' 개막 · 참가 구단과 대진을 기다리고 있습니다.' :
+      state.season?.format>=2 && state.season.phase!=='finished' ? '다음 경기 편성을 기다리고 있습니다.' :
       state.season?.rolling && state.season.published<state.season.rounds ? '다음 라운드 편성을 기다리고 있습니다.' : '남아 있는 예정 경기가 없습니다.';
     q('#tl-next-fixture').innerHTML='<h2>다음 경기</h2><p class="tl-quiet tl-empty">'+seasonNote+'</p>';
     return;
@@ -236,8 +236,9 @@ function renderLeague() {
   const results=state.archive?.results || state.results;
   const now=store.clock();
   const archived=!!state.archive;
-  const hasPlayoffs = season?.format===2;
+  const hasPlayoffs = season?.format>=2;
   const showPlayoffs = hasPlayoffs && state.leagueTab==='playoffs';
+  q('#tl-regular-format').hidden=season?.format!==3;
   q('#tl-league-tabs').hidden=!hasPlayoffs;
   q('#tl-regular').hidden=showPlayoffs;
   q('#tl-playoffs').hidden=!showPlayoffs;

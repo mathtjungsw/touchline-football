@@ -201,7 +201,8 @@ service cloud.firestore {
       }
       function onlineGap(at) { return utcTime(at)==46800000 ? 36000000 : 3600000; }
       function onlineFixture(f,c,at,level) {
-        return f.keys().hasOnly(['id','round','kickoff','home','away','playoff']) &&
+        return f.keys().hasOnly(['id','round','kickoff','home','away','playoff','required']) &&
+          ((c.format==3 && level==0) ? f.required is bool : !('required' in f)) &&
           f.get('playoff',0)==level && f.round==c.published && f.kickoff==at &&
           (level!=0 || f.id.matches('r[0-9]+m[1-4]')) &&
           f.home!=f.away && c.byMatch[f.id]==f;
@@ -225,11 +226,30 @@ service cloud.firestore {
           (n<3 || storedFixture(games[2],c.published,keys)) && (n<4 || storedFixture(games[3],c.published,keys)) &&
           c.activeIds==scheduleTeams(games) && c.activeIds.toSet().size()==n*2;
       }
-      function countGame(f,after,before,members,at) {
+      function countGame(f,after,before,members,at,perOpponent) {
         let home = before.get(f.home,[0,0]);
         let away = before.get(f.away,[0,0]);
-        return home[0]<2 && away[1]<2 && after[f.home]==[home[0]+1,home[1]] &&
+        return (perOpponent || home[0]<2 && away[1]<2) && after[f.home]==[home[0]+1,home[1]] &&
           after[f.away]==[away[0],away[1]+1] && members[f.home].at.toMillis()<at && members[f.away].at.toMillis()<at;
+      }
+      function pairCountGame(f,c,old) {
+        let previous = old.pairCounts.get(f.home,{});
+        let updated = c.pairCounts[f.home];
+        let games = previous.get(f.away,0);
+        return games<2 && updated[f.away]==games+1 && updated.diff(previous).affectedKeys()==[f.away].toSet() &&
+          f.required==(f.home in c.founders && f.away in c.founders);
+      }
+      function opponentAccounting(c,old,at) {
+        let games = c.roundFixtures;
+        let n = games.size();
+        let hosts = [c.activeIds[0]].concat(n>1 ? [c.activeIds[2]] : [])
+          .concat(n>2 ? [c.activeIds[4]] : []).concat(n>3 ? [c.activeIds[6]] : []);
+        let required = (games[0].required ? 1 : 0) + (n>1 && games[1].required ? 1 : 0) +
+          (n>2 && games[2].required ? 1 : 0) + (n>3 && games[3].required ? 1 : 0);
+        let target = 2*c.founders.size()*(c.founders.size()-1);
+        return c.pairCounts.diff(old.pairCounts).affectedKeys()==hosts.toSet() &&
+          c.requiredPlayed==old.requiredPlayed+required && c.requiredPlayed<=target &&
+          c.regularEnd==(c.requiredPlayed==target ? at+120000 : 0);
       }
       function completeCount(uid,counts) { return counts.get(uid,[0,0])==[2,2]; }
       function completeFounders(ids,counts) {
@@ -244,13 +264,16 @@ service cloud.firestore {
         let members = get(roster()).data.members;
         return old.phase=='regular' && old.regularEnd==0 && at<=clockMs() &&
           (old.published==0 ? at>=old.nextAt : at==old.nextAt) &&
-          changes(['published','nextAt','fixtures','roundFixtures','byMatch','pending','founders','counts','byeSlots','regularEnd','activeIds']) &&
+          changes(['published','nextAt','fixtures','roundFixtures','byMatch','pending','founders','counts','byeSlots',
+            'regularEnd','activeIds','pairCounts','requiredPlayed']) &&
           scheduleShape(c,old,at) && c.nextAt==at+onlineGap(at) &&
           c.byeSlots.size()>=old.byeSlots.size() && c.byeSlots.size()<=old.byeSlots.size()+8 &&
           (old.published==0 ? c.founders.size()>=2 && c.founders.toSet().size()==c.founders.size() &&
             (c.founders.toSet()==c.activeIds.toSet() && c.activeIds.size()==members.size() ||
               correctTeams(members,at,c.founders)) : c.founders==old.founders) &&
-          c.regularEnd==(c.published>=4 && completeFounders(c.founders,c.counts) ? at+120000 : 0) &&
+          (old.format==3 ? opponentAccounting(c,old,at) :
+            !('pairCounts' in c) && !('requiredPlayed' in c) &&
+            c.regularEnd==(c.published>=4 && completeFounders(c.founders,c.counts) ? at+120000 : 0)) &&
           c.counts.diff(old.counts).affectedKeys()==c.activeIds.toSet();
       }
       function seedAt(seeds,index) { return seeds.size()>=index ? seeds[index-1] : ''; }
@@ -318,8 +341,8 @@ service cloud.firestore {
         return old.phase=='playoff' && old.playoff==2 && old.pending==0 && old.nextAt+120000<=clockMs() &&
           changes(['phase','champion']) && c.phase=='finished' && c.champion==winnerOf(get(result(sid,'p2m1')).data);
       }
-      function v2Update(c,old) {
-        return old.get('format',1)==2 && old.get('closedAt',0)==0 && old.get('closingAt',0)==0 &&
+      function onlineSeasonUpdate(c,old) {
+        return old.get('closedAt',0)==0 && old.get('closingAt',0)==0 &&
           (c.published==old.published ?
             (c.phase=='finished' ? endPlayoff(c,old) : trackResult(c,old)) :
             (c.playoff==0 ? appendRegular(c,old) : appendPlayoff(c,old)));
@@ -327,15 +350,17 @@ service cloud.firestore {
       allow get: if member();
       allow create: if member() && validFirst(request.resource.data);
       allow update: if member() && current(sid) &&
-        (resource.data.get('format',1)==2 ? v2Update(request.resource.data,resource.data) :
+        (resource.data.get('format',1) in [2,3] ? onlineSeasonUpdate(request.resource.data,resource.data) :
           appendRound(request.resource.data,resource.data));
       match /fixtures/{mid} {
         function publishFixture(f,old,c) {
           let at = c.roundFixtures[0].kickoff;
-          return old.get('format',1)==2 && old.get('closedAt',0)==0 && f.id==mid &&
+          return old.get('format',1) in [2,3] && old.get('closedAt',0)==0 && f.id==mid &&
             c.published==old.published+1 && !(mid in old.byMatch) && f in c.roundFixtures &&
             onlineFixture(f,c,at,c.playoff) &&
-            (c.playoff>0 ? bracketGame(mid,c,old) : countGame(f,c.counts,old.counts,get(roster()).data.members,at));
+            (c.playoff>0 ? bracketGame(mid,c,old) :
+              countGame(f,c.counts,old.counts,get(roster()).data.members,at,c.format==3) &&
+                (c.format!=3 || pairCountGame(f,c,old)));
         }
         allow get: if member();
         allow create: if member() && current(sid) &&
@@ -372,7 +397,7 @@ service cloud.firestore {
           let season = get(seasonDoc(sid)).data;
           let after = getAfter(seasonDoc(sid)).data;
           return season.get('closedAt',0)==0 &&
-            (season.get('format',1)!=2 || (after.lastSavedMatch==mid && after.pending==season.pending-1)) &&
+            (!(season.get('format',1) in [2,3]) || (after.lastSavedMatch==mid && after.pending==season.pending-1)) &&
             (f.get('playoff',0)>0 || (getAfter(table(sid,f.home)).data.lastMatch==mid &&
               getAfter(table(sid,f.away)).data.lastMatch==mid));
         }

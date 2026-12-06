@@ -218,7 +218,7 @@ export function visibleResults(season, results, now) {
 
 export function seasonFinished(season, results, now) {
   if (season.closedAt) return true;
-  if (season.format===2) return season.phase==='finished';
+  if (season.format>=2) return season.phase==='finished';
   return (!season.rolling || season.published===season.rounds) &&
     season.fixtures.every(f => matchState(f,results[f.id],now) === 'past');
 }
@@ -241,9 +241,9 @@ export function standings(season, results, now) {
       away.miniGD += awayGoals-homeGoals;
     }
   }
-  const order = (a,b) => (season.format===2 ? Number(b.p>0)-Number(a.p>0) : 0) ||
+  const order = (a,b) => (season.format>=2 ? Number(b.p>0)-Number(a.p>0) : 0) ||
     b.pts-a.pts || b.gd-a.gd || b.gf-a.gf || b.miniPoints-a.miniPoints || b.miniGD-a.miniGD;
-  rows.sort((a,b) => order(a,b) || (season.format===2 ? (a.joinedAt || 0)-(b.joinedAt || 0) : 0) || a.id.localeCompare(b.id));
+  rows.sort((a,b) => order(a,b) || (season.format>=2 ? (a.joinedAt || 0)-(b.joinedAt || 0) : 0) || a.id.localeCompare(b.id));
   rows.forEach((row,i) => { row.rank = i && order(row,rows[i-1])===0 ? rows[i-1].rank : i+1; });
   return rows;
 }
