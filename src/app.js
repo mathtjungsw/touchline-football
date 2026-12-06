@@ -1,7 +1,8 @@
 import dataset from '../data/players-2010-11.json';
 import {
-  createStarter, defaultLineup, editFormation, matchState, POSITION_NAMES, seasonFinished, slots, standings, validateLineup
+  autoLineup, createStarter, defaultLineup, editFormation, LIVE_MS, matchState, POSITION_NAMES, seasonFinished, slots, standings, validateLineup
 } from './game.js';
+import {bracketRounds,playoffName} from './league.js';
 import {createLocalStore, packOptions} from './local.js';
 import {createOnlineStore, onlineEnabled} from './online.js';
 import {createViewer} from './viewer.js';
@@ -19,25 +20,17 @@ const dateTime = ms=>qDate.format(ms)+' '+qTime.format(ms);
 const teamName = (season,id) => season?.teams.find(team=>team.id===id)?.name || '구단';
 const state = {
   page:'start',draft:null,club:null,season:null,results:{},archives:[],archive:null,privateKey:'',
-  match:null,selected:0,dirty:false,pack:null,busy:false,settling:false,scheduleAll:false,
+  match:null,selected:0,dirty:false,pack:null,busy:false,settling:false,scheduleAll:false,leagueTab:'regular',bracketLevel:0,
 };
 let timelineKey = '', statusTimer=0, lastSettleAttempt=-Infinity, dialogOpener;
-const translations = new Map([
-  ['Tomasz Kuszczak',['토마시 쿠슈차크','쿠슈차크']],['Shay Given',['셰이 기븐','기븐']],
-  ['Chris Smalling',['크리스 스몰링','스몰링']],['David Luiz',['다비드 루이스','루이스']],
-  ['Emmanuel Eboué',['에마뉘엘 에부에','에부에']],['Rafael',['하파엘','하파엘']],
-  ['Anderson',['안데르송','안데르송']],['Tomáš Rosický',['토마시 로시츠키','로시츠키']],
-  ['Joe Cole',['조 콜','조 콜']],['Sandro',['산드루','산드루']],
-  ['Daniel Sturridge',['대니얼 스터리지','스터리지']],['Nicklas Bendtner',['니클라스 벤트너','벤트너']],['Demba Ba',['뎀바 바','뎀바 바']],
-  ["John O'Shea",['존 오셰이','오셰이']],['Antonio Valencia',['안토니오 발렌시아','발렌시아']],
-]);
-const label = card => translations.get(card.name)?.[0] || card.nameKo || card.name;
-const short = card => translations.get(card.name)?.[1] || label(card);
+const label = card => card.nameKo;
+const short = card => card.nameKo.length<=8 ? card.nameKo : card.nameKo.split(' ').at(-1);
 const escape = input => String(input).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
 const ownFixtures = (season=state.season) => season?.fixtures.filter(f=>f.home===store.uid || f.away===store.uid) || [];
-const nextOwn = () => ownFixtures().find(f=>f.kickoff>store.clock());
+const nextOwn = () => ownFixtures().find(f=>!f.cancelled && f.kickoff>store.clock());
 const ownRest = season => (season?.byeSlots || []).filter(rest=>rest.id===store.uid);
-const gameWord = {scheduled:'예정',pending:'처리 대기',live:'경기 중',past:'종료'};
+const gameWord = {scheduled:'예정',pending:'처리 대기',live:'경기 중',past:'종료',cancelled:'취소'};
+const roundName = fixture=>fixture.playoff ? '플레이오프 '+playoffName[fixture.playoff] : fixture.round+'라운드';
 const same = (a,b) => JSON.stringify(a)===JSON.stringify(b);
 const viewer = createViewer(root,cards,store.clock,teamName,()=>{
   if (state.match && !state.match.archived) {
@@ -106,6 +99,8 @@ function renderFixture() {
   if (!f) {
     const seasonNote = !state.season && store.online ? '구단이 두 팀 모이면 시즌이 열립니다.' :
       state.waiting ? '다음 시즌 편성을 기다리고 있습니다.' :
+      state.season?.format===2 && !state.season.published ? dateTime(state.season.firstKickoff)+' 개막 · 참가 구단과 대진을 기다리고 있습니다.' :
+      state.season?.format===2 && state.season.phase!=='finished' ? '다음 경기 편성을 기다리고 있습니다.' :
       state.season?.rolling && state.season.published<state.season.rounds ? '다음 라운드 편성을 기다리고 있습니다.' : '남아 있는 예정 경기가 없습니다.';
     q('#tl-next-fixture').innerHTML='<h2>다음 경기</h2><p class="tl-quiet tl-empty">'+seasonNote+'</p>';
     return;
@@ -141,7 +136,7 @@ function renderLineup() {
   const {draft,club} = state;
   if (!draft || !club) return;
   const next=nextOwn();
-  q('#tl-lineup-context').textContent=state.season ? '시즌 '+state.season.number+(next?' · '+next.round+'라운드':'') :
+  q('#tl-lineup-context').textContent=state.season ? '시즌 '+state.season.number+(next?' · '+roundName(next):'') :
     (store.online?'온라인 리그 · 시즌 시작 전':'연습 리그');
   const formSlots=slots(draft.formation);
   const position=formSlots[state.selected].pos;
@@ -152,35 +147,35 @@ function renderLineup() {
     const player=cards.get(draft.ids[i]);
     const playerName=player?short(player):'빈 자리';
     const mismatch=player && player.position!==slot.pos ? ' · 주 포지션 '+player.position : '';
-    return '<button type="button" class="tl-token" style="left:'+slot.x*100+'%;top:'+slot.y*100+'%" data-action="pick" data-index="'+i+
+    return '<button type="button" class="tl-token'+(mismatch?' tl-out-of-position':'')+'" style="left:'+slot.x*100+'%;top:'+slot.y*100+'%" data-action="pick" data-index="'+i+
       '" aria-pressed="'+(i===state.selected)+'" aria-label="'+escape(POSITION_NAMES[slot.pos]+' 자리 '+playerName+mismatch)+'"><span class="tl-marker tl-mono">'+
       (i+1)+'</span><span class="tl-token-label">'+escape(playerName)+'</span></button>';
   }).join('');
   q('#tl-lineup-count').textContent=draft.ids.filter(Boolean).length+' / 11';
-  q('#tl-position-label').textContent=position;
+  q('#tl-position-label').textContent=POSITION_NAMES[position]+(selected && selected.position!==position ? ' · 주 포지션 '+POSITION_NAMES[selected.position] : '');
   q('#tl-player-detail').innerHTML=selected ? playerInfo(selected) : '<p class="tl-quiet">후보에서 선수를 선택하세요.</p>';
   const reserve=club.owned.filter(id=>!draft.ids.includes(id)).map(id=>cards.get(id)).filter(Boolean);
   reserve.sort((a,b)=>Number(b.position===position)-Number(a.position===position));
   q('#tl-bench').innerHTML='<p class="tl-quiet">후보 '+reserve.length+'명</p>'+reserve.map(player=>{
     const allowed=(position==='GK')===(player.position==='GK');
     return '<button type="button" class="tl-sub" data-action="swap" data-id="'+player.id+'"'+(allowed?'':' disabled')+
-      '><em>'+player.position+'</em><strong>'+escape(label(player))+'</strong><span class="tl-mono">'+player.overall+'</span></button>';
+      '><em>'+POSITION_NAMES[player.position]+'</em><strong>'+escape(label(player))+'</strong><span class="tl-mono">'+player.overall+'</span></button>';
   }).join('');
   const submit=q('[data-action=submit]');
-  submit.disabled=state.waiting || state.saving || (!state.dirty && !!state.submitted);
+  submit.disabled=state.waiting || state.saving || !validateLineup(draft,club.owned,cards) || (!state.dirty && !!state.submitted);
   submit.textContent=state.saving?'저장 중':!state.dirty && state.submitted?'제출 완료':'라인업 제출';
   renderFixture();
 }
-function changeDraft(lineup) {
+function changeDraft(lineup,message='라인업을 변경했습니다.') {
   state.draft=lineup;
   state.dirty=true;
   renderLineup();
-  q('#tl-lineup-status').textContent='라인업을 변경했습니다.';
+  q('#tl-lineup-status').textContent=message;
 }
 function cardTile(card) {
   return '<button type="button" class="tl-player-card" data-action="inspect" data-id="'+card.id+'"><span class="tl-split"><span class="tl-pill'+
     (card.tier==='S'?' tl-s':'')+'">'+card.tier+' 티어</span><span class="tl-overall tl-mono">'+card.overall+
-    '</span></span><span class="tl-card-art tl-mono" aria-hidden="true">'+card.position+'</span><b>'+escape(label(card))+
+    '</span></span><span class="tl-card-art" aria-hidden="true">'+POSITION_NAMES[card.position]+'</span><b>'+escape(label(card))+
     '</b><span class="tl-quiet">'+escape(clubs.get(card.clubId))+'</span></button>';
 }
 function renderRoster() {
@@ -204,11 +199,51 @@ function renderPacks() {
   q('#tl-pack-status').textContent=last ? '새 선수 '+(3-last.duplicates)+'명 · 교환권 '+last.duplicates+'장' :
     packs.length?'':'받을 수 있는 팩이 없습니다.';
 }
+function renderPlayoffs(season,results,now) {
+  const panel = q('#tl-playoffs');
+  if (!season?.seeds?.length) {
+    panel.innerHTML='<p class="tl-empty tl-quiet">정규 시즌의 모든 경기를 정산하면 대진표가 확정됩니다.</p>';
+    return;
+  }
+  const rounds = bracketRounds(season.seeds,
+    Object.fromEntries(Object.entries(results).filter(([,result])=>result.kickoff+LIVE_MS<=now)));
+  const level = state.bracketLevel || season.playoff;
+  const selected = rounds.find(round=>round.level===level) || rounds[0];
+  const team = id=>id ? '<strong>'+escape(teamName(season,id))+'</strong><small class="tl-quiet">'+
+    (season.seeds.indexOf(id)+1)+'번 시드</small>' : '<span class="tl-quiet">미정</span>';
+  panel.innerHTML='<div class="tl-panel-head"><h2>플레이오프 대진표</h2></div><div class="tl-chips tl-bracket-nav">'+
+    rounds.map(round=>'<button class="tl-btn" type="button" data-action="bracket-level" data-id="'+round.level+
+      '" aria-pressed="'+(round===selected)+'">'+playoffName[round.level]+'</button>').join('')+'</div>'+
+    '<div class="tl-bracket">'+selected.games.map(game=>{
+      const fixture = season.fixtures.find(item=>item.id===game.id);
+      const result = results[game.id];
+      const phase = fixture && matchState(fixture,result,now);
+      const status = game.bye ? '부전승' : fixture ? dateTime(fixture.kickoff)+' · '+gameWord[phase] : '경기 시각 미정';
+      const score = phase==='past' ? result.homeGoals+'–'+result.awayGoals+(result.kicks ? ' (승부차기 '+result.kicks.join('–')+')' : '') : '–';
+      const action = fixture && ['past','live','pending'].includes(phase) ?
+        '<button class="tl-btn" type="button" data-action="watch" data-id="'+fixture.id+'">'+
+        (phase==='past' ? '다시 보기' : phase==='live' ? '관전' : '상태 보기')+'</button>' : '';
+      return '<article class="tl-bracket-game"><p class="tl-context">'+status+'</p>'+
+        (game.bye ? '<div class="tl-bracket-side">'+team(game.winner)+'</div>' :
+          '<div class="tl-bracket-versus"><div class="tl-bracket-side">'+team(game.home)+'</div><span class="tl-mono">'+score+
+          '</span><div class="tl-bracket-side">'+team(game.away)+'</div></div>')+
+        (game.winner && (game.bye || phase==='past') ? '<p class="tl-status">'+escape(teamName(season,game.winner))+
+          (selected.level===2 ? ' 우승' : ' 진출')+'</p>' : '')+action+'</article>';
+    }).join('')+'</div>';
+}
 function renderLeague() {
   const season=state.archive?.season || state.season;
   const results=state.archive?.results || state.results;
   const now=store.clock();
   const archived=!!state.archive;
+  const hasPlayoffs = season?.format===2;
+  const showPlayoffs = hasPlayoffs && state.leagueTab==='playoffs';
+  q('#tl-league-tabs').hidden=!hasPlayoffs;
+  q('#tl-regular').hidden=showPlayoffs;
+  q('#tl-playoffs').hidden=!showPlayoffs;
+  q('[data-action=regular]').setAttribute('aria-pressed',String(!showPlayoffs));
+  q('[data-action=playoffs]').setAttribute('aria-pressed',String(!!showPlayoffs));
+  if (showPlayoffs) renderPlayoffs(season,results,now);
   q('#tl-league-context').textContent=season ? '시즌 '+season.number+(archived?' · 지난 시즌':'') : '시즌 시작 전';
   const choices=[...(state.season?[{id:state.season.id,number:state.season.number}]:[]),...state.archives];
   const finished=season && seasonFinished(season,results,now);
@@ -222,17 +257,20 @@ function renderLeague() {
     return;
   }
   const rows=standings(season,results,now);
-  q('#tl-champions').hidden=!finished;
-  if (finished) q('#tl-champions').textContent='시즌 '+season.number+' 우승 · '+rows.filter(r=>r.rank===1).map(r=>r.name).join(' · ');
-  q('#tl-table-round').textContent=finished?'시즌 종료':'현재 리그 순위';
+  const winners = season.champion ? [teamName(season,season.champion)] :
+    season.earlyClose || hasPlayoffs ? [] : rows.filter(r=>r.rank===1).map(r=>r.name);
+  q('#tl-champions').hidden=!finished || (!winners.length && !season.earlyClose);
+  if (finished) q('#tl-champions').textContent=season.earlyClose ? '시즌 조기 종료 · 마감 당시 순위' :
+    '시즌 '+season.number+' 우승 · '+winners.join(' · ');
+  q('#tl-table-round').textContent=finished?'시즌 종료':season.seeds?.length?'정규 순위 확정':'현재 리그 순위';
   q('#tl-standings').innerHTML=rows.map(row=>'<tr'+(row.id===store.uid?' class="tl-own"':'')+'><td>'+row.rank+'</td><td>'+escape(row.name)+
     '</td><td>'+row.p+'</td><td>'+row.w+'</td><td>'+row.d+'</td><td>'+row.l+'</td><td>'+row.pts+'</td></tr>').join('');
-  const own=ownFixtures(season);
+  const own=ownFixtures(season).filter(f=>!f.playoff);
   const rests=ownRest(season);
   const all=state.scheduleAll || (!own.length && !rests.length);
   q('#tl-fixture-label').textContent=all?'전체 경기 일정':'내 경기 일정';
   const filter='<div class="tl-controls"><label class="tl-select">보기 <select id="tl-schedule-filter"><option value="mine">내 경기</option><option value="all"'+(all?' selected':'')+'>전체 경기</option></select></label></div>';
-  const entries=(all ? season.fixtures : own).concat((all ? season.byeSlots || [] : rests)
+  const entries=(all ? season.fixtures.filter(f=>!f.playoff) : own).concat((all ? season.byeSlots || [] : rests)
     .filter(rest=>rest.id).map(rest=>({...rest,rest:true}))).sort((a,b)=>a.kickoff-b.kickoff || Number(!!a.rest)-Number(!!b.rest));
   q('#tl-schedule').innerHTML=filter+entries.map(f=>{
     if (f.rest) return '<div class="tl-fixture-line"><time class="tl-quiet">'+qDate.format(f.kickoff)+'<br>'+qTime.format(f.kickoff)+
@@ -244,7 +282,7 @@ function renderLeague() {
       '<button type="button" class="tl-btn" data-action="watch" data-id="'+f.id+'" aria-label="'+escape(opponent)+' 리플레이">'+current.homeGoals+'–'+current.awayGoals+' 다시 보기</button>' :
       gameStatus==='live' || gameStatus==='pending' ?
         '<button type="button" class="tl-btn" data-action="watch" data-id="'+f.id+'">'+(gameStatus==='live'?'관전':'상태 보기')+'</button>' :
-        '<span class="tl-pill tl-neutral">예정</span>';
+        '<span class="tl-pill tl-neutral">'+gameWord[gameStatus]+'</span>';
     return '<div class="tl-fixture-line"><time class="tl-quiet">'+qDate.format(f.kickoff)+'<br>'+qTime.format(f.kickoff)+'</time><span>'+escape(opponent)+'</span>'+action+'</div>';
   }).join('');
 }
@@ -255,11 +293,11 @@ function updateMatchPanel() {
   const {season,results}=matchContext();
   const now=store.clock();
   const byTime=fixtures=>fixtures.find(f=>['live','pending'].includes(matchState(f,results[f.id],now))) ||
-    fixtures.findLast(f=>matchState(f,results[f.id],now)==='past') || fixtures.find(f=>f.kickoff>now);
+    fixtures.findLast(f=>matchState(f,results[f.id],now)==='past') || fixtures.find(f=>!f.cancelled && f.kickoff>now);
   const fixture=season?.fixtures.find(f=>f.id===state.match?.id) || byTime(ownFixtures(season)) || byTime(season?.fixtures || []);
   const result=results[fixture?.id];
   const phase=fixture && matchState(fixture,result,now);
-  q('#tl-match-context').textContent=season && fixture ? '시즌 '+season.number+' · '+fixture.round+'라운드 · '+
+  q('#tl-match-context').textContent=season && fixture ? '시즌 '+season.number+' · '+roundName(fixture)+' · '+
     (phase==='live'?'생중계':phase==='past'?'다시 보기':gameWord[phase]) : '';
   const displayed=viewer.set(season,fixture,result);
   q('#tl-match-empty').hidden=displayed;
@@ -316,7 +354,7 @@ function openFixture(fixtureId,archived=false) {
 async function settle() {
   const season=state.season;
   if (state.settling || !state.club) return;
-  if (!store.scheduleDue?.() && !season?.fixtures.some(f=>f.kickoff<=store.clock() && !state.results[f.id])) return;
+  if (!store.scheduleDue?.() && !season?.fixtures.some(f=>!f.cancelled && f.kickoff<=store.clock() && !state.results[f.id])) return;
   state.settling=true;
   lastSettleAttempt=performance.now();
   try {
@@ -351,7 +389,7 @@ function receive(update) {
   else if (seasonReady() && !state.settling && /^(밀린 경기 처리|경기 결과를 기다리는 중)/.test(q('#tl-system-message').textContent)) system();
   if (performance.now()-lastSettleAttempt>2500) void settle();
 }
-const seasonReady = () => !state.season?.fixtures.some(f=>f.kickoff<=store.clock() && !state.results[f.id]);
+const seasonReady = () => !state.season?.fixtures.some(f=>!f.cancelled && f.kickoff<=store.clock() && !state.results[f.id]);
 
 root.addEventListener('click',event=>{
   const button=event.target.closest('button');
@@ -372,6 +410,13 @@ root.addEventListener('click',event=>{
     case 'logout': closeDialog(); void perform(store.logout); break;
     case 'settings':settings(); break;
     case 'close':closeDialog(); break;
+    case 'auto-lineup': {
+      const lineup=autoLineup(state.draft,state.club.owned,cards);
+      const missing=slots(lineup.formation).flatMap((slot,i)=>lineup.ids[i] ? [] : [POSITION_NAMES[slot.pos]]);
+      changeDraft(lineup,missing.length ? '선수가 부족한 자리 · '+[...new Set(missing)].join(', ') :
+        '자동 배치했습니다. 선발을 확인한 뒤 제출하세요.');
+      break;
+    }
     case 'pick':
       state.selected=Number(index);
       renderLineup();
@@ -405,6 +450,15 @@ root.addEventListener('click',event=>{
     }); break;
     case 'next-season': void perform(async()=>{ await store.nextSeason(); show('lineup'); }); break;
     case 'watch': openFixture(id,state.page==='league' && !!state.archive); break;
+    case 'regular': case 'playoffs':
+      state.leagueTab=action;
+      renderLeague();
+      break;
+    case 'bracket-level':
+      state.bracketLevel=Number(id);
+      renderLeague();
+      q('[data-action=bracket-level][aria-pressed=true]')?.focus();
+      break;
     case 'play': viewer.play(); break;
     case 'speed': viewer.speed(); break;
     case 'highlight': viewer.highlight(Number(index)); break;

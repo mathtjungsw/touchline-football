@@ -1,8 +1,10 @@
 # 2010–11 프리미어리그 선수 카드 400장
 
-실제 참가 20개 구단에 각각 선발 참고 11명과 후보 9명을 배정했다. **S·A·B·C는 테스트 게임의 카드 티어**다. 이름의 원문 표기를 보존했고 주요 선수는 한국어 표기도 넣었다. 괄호 안 숫자는 테스트 종합 점수다.
+실제 참가 20개 구단에 각각 선발 참고 11명과 후보 9명을 배정했다. **S·A·B·C는 테스트 게임의 카드 티어**다. 이름의 원문 표기를 보존했고 모든 선수의 한국어 표기를 추가했다. 괄호 안 숫자는 테스트 종합 점수다.
 
 게임에서 읽는 파일은 [players-2010-11.json](players-2010-11.json)이며, 적용 방식은 [상세 개발계획](../DEVELOPMENT_PLAN.md)에서 확인할 수 있다.
+
+한글 표기는 국내 보도에 쓰인 이름을 우선하고, 그 밖의 선수는 원어 이름과 구단 명단을 바탕으로 옮겼다. 표기를 대조할 수 있도록 원어 이름을 카드 데이터에 보관한다. [시즌 당시 국내 보도](https://m.nownews.seoul.co.kr/news/sports/soccer/2010/12/22/20101222601001)
 
 ## 구단별 카드 수
 
@@ -35,102 +37,102 @@
 ### 맨체스터 유나이티드
 
 - **선발 11명** — 에드윈 판데르사르 (GK·S·90), 네마냐 비디치 (DF·S·86), 리오 퍼디낸드 (DF·A·80), 파트리스 에브라 (DF·A·79), 존 오셰이 (DF·C·75), 나니 (MF·S·87), 대런 플레처 (MF·A·81), 라이언 긱스 (MF·B·78), 마이클 캐릭 (MF·B·76), 디미타르 베르바토프 (FW·S·84), 웨인 루니 (FW·A·82)
-- **후보 9명** — Tomasz Kuszczak (GK·C·70), Chris Smalling (DF·C·72), Jonny Evans (DF·C·72), Rafael (DF·C·72), 박지성 (MF·A·82), 폴 스콜스 (MF·B·78), 안토니오 발렌시아 (MF·C·73), Anderson (MF·C·72), 하비에르 에르난데스 (FW·A·80)
+- **후보 9명** — 토마시 쿠슈차크 (GK·C·70), 크리스 스몰링 (DF·C·72), 조니 에번스 (DF·C·72), 하파엘 (DF·C·72), 박지성 (MF·A·82), 폴 스콜스 (MF·B·78), 안토니오 발렌시아 (MF·C·73), 안데르송 (MF·C·72), 하비에르 에르난데스 (FW·A·80)
 
 ### 첼시
 
-- **선발 11명** — 페트르 체흐 (GK·S·88), 애슐리 콜 (DF·S·85), 존 테리 (DF·S·82), Branislav Ivanović (DF·B·78), José Bosingwa (DF·C·73), Florent Malouda (MF·A·82), Michael Essien (MF·A·80), 프랭크 램파드 (MF·B·79), Mikel John Obi (MF·B·78), 디디에 드로그바 (FW·S·82), Nicolas Anelka (FW·A·78)
-- **후보 9명** — Ross Turnbull (GK·C·66), Alex (DF·C·75), David Luiz (DF·C·73), Paulo Ferreira (DF·C·73), Yuri Zhirkov (DF·C·70), Ramires (MF·B·76), Yossi Benayoun (MF·C·71), Josh McEachran (MF·C·66), Salomon Kalou (FW·A·77)
+- **선발 11명** — 페트르 체흐 (GK·S·88), 애슐리 콜 (DF·S·85), 존 테리 (DF·S·82), 브라니슬라프 이바노비치 (DF·B·78), 주제 보싱와 (DF·C·73), 플로랑 말루다 (MF·A·82), 마이클 에시엔 (MF·A·80), 프랭크 램파드 (MF·B·79), 존 오비 미켈 (MF·B·78), 디디에 드로그바 (FW·S·82), 니콜라 아넬카 (FW·A·78)
+- **후보 9명** — 로스 턴불 (GK·C·66), 알렉스 (DF·C·75), 다비드 루이스 (DF·C·73), 파울루 페헤이라 (DF·C·73), 유리 지르코프 (DF·C·70), 하미리스 (MF·B·76), 요시 베나윤 (MF·C·71), 조시 매키크런 (MF·C·66), 살로몽 칼루 (FW·A·77)
 
 ### 맨체스터 시티
 
-- **선발 11명** — 조 하트 (GK·S·85), 뱅상 콩파니 (DF·S·83), Pablo Zabaleta (DF·B·78), Joleon Lescott (DF·B·77), Kolo Touré (DF·B·76), 다비드 실바 (MF·S·83), 야야 투레 (MF·A·81), Gareth Barry (MF·A·80), Nigel de Jong (MF·B·75), 카를로스 테베스 (FW·S·85), Mario Balotelli (FW·B·73)
-- **후보 9명** — Shay Given (GK·C·67), Aleksandar Kolarov (DF·B·77), Micah Richards (DF·B·77), Jérôme Boateng (DF·C·72), Dedryck Boyata (DF·C·66), Adam Johnson (MF·B·78), James Milner (MF·B·78), Patrick Vieira (MF·C·71), Edin Džeko (FW·B·72)
+- **선발 11명** — 조 하트 (GK·S·85), 뱅상 콩파니 (DF·S·83), 파블로 사발레타 (DF·B·78), 졸리언 레스콧 (DF·B·77), 콜로 투레 (DF·B·76), 다비드 실바 (MF·S·83), 야야 투레 (MF·A·81), 개러스 배리 (MF·A·80), 나이절 더용 (MF·B·75), 카를로스 테베스 (FW·S·85), 마리오 발로텔리 (FW·B·73)
+- **후보 9명** — 셰이 기븐 (GK·C·67), 알렉산다르 콜라로프 (DF·B·77), 마이카 리처즈 (DF·B·77), 제롬 보아텡 (DF·C·72), 데드리크 보야타 (DF·C·66), 애덤 존슨 (MF·B·78), 제임스 밀너 (MF·B·78), 파트리크 비에라 (MF·C·71), 에딘 제코 (FW·B·72)
 
 ### 아스널
 
-- **선발 11명** — Wojciech Szczęsny (GK·B·72), Gaël Clichy (DF·A·80), Laurent Koscielny (DF·A·80), Bacary Sagna (DF·B·76), Sébastien Squillaci (DF·C·75), 사미르 나스리 (MF·S·84), Alex Song (MF·A·82), 안드레이 아르샤빈 (MF·A·81), Jack Wilshere (MF·A·80), 로빈 판페르시 (FW·S·86), Marouane Chamakh (FW·B·76)
-- **후보 9명** — Łukasz Fabiański (GK·B·76), Johan Djourou (DF·B·78), Emmanuel Eboué (DF·C·69), 세스크 파브레가스 (MF·S·86), 시오 월컷 (MF·S·85), Abou Diaby (MF·C·72), Denílson (MF·C·69), Tomáš Rosický (MF·C·69), Nicklas Bendtner (FW·C·70)
+- **선발 11명** — 보이치에흐 슈쳉스니 (GK·B·72), 가엘 클리시 (DF·A·80), 로랑 코시엘니 (DF·A·80), 바카리 사냐 (DF·B·76), 세바스티앵 스킬라치 (DF·C·75), 사미르 나스리 (MF·S·84), 알렉스 송 (MF·A·82), 안드레이 아르샤빈 (MF·A·81), 잭 윌셔 (MF·A·80), 로빈 판페르시 (FW·S·86), 마루안 샤마크 (FW·B·76)
+- **후보 9명** — 우카시 파비안스키 (GK·B·76), 요한 주루 (DF·B·78), 에마뉘엘 에부에 (DF·C·69), 세스크 파브레가스 (MF·S·86), 시오 월컷 (MF·S·85), 아부 디아비 (MF·C·72), 데니우송 (MF·C·69), 토마시 로시츠키 (MF·C·69), 니클라스 벤트너 (FW·C·70)
 
 ### 토트넘 홋스퍼
 
-- **선발 11명** — Heurelho Gomes (GK·A·80), Michael Dawson (DF·B·78), William Gallas (DF·B·78), Benoît Assou-Ekotto (DF·B·77), Alan Hutton (DF·B·76), 가레스 베일 (MF·S·88), 루카 모드리치 (MF·A·82), 라파엘 판데르파르트 (MF·A·81), Aaron Lennon (MF·A·80), Peter Crouch (FW·A·76), Roman Pavlyuchenko (FW·B·75)
-- **후보 9명** — Carlo Cudicini (GK·B·71), Younès Kaboul (DF·B·76), Vedran Ćorluka (DF·C·75), Sébastien Bassong (DF·C·72), Jermaine Jenas (MF·B·75), Sandro (MF·C·74), Tom Huddlestone (MF·C·72), Wilson Palacios (MF·C·72), Jermain Defoe (FW·B·73)
+- **선발 11명** — 에우렐류 고메스 (GK·A·80), 마이클 도슨 (DF·B·78), 윌리암 갈라스 (DF·B·78), 브누아 아수에코토 (DF·B·77), 앨런 허턴 (DF·B·76), 가레스 베일 (MF·S·88), 루카 모드리치 (MF·A·82), 라파엘 판데르파르트 (MF·A·81), 에런 레넌 (MF·A·80), 피터 크라우치 (FW·A·76), 로만 파블류첸코 (FW·B·75)
+- **후보 9명** — 카를로 쿠디치니 (GK·B·71), 유네스 카불 (DF·B·76), 베드란 초를루카 (DF·C·75), 세바스티앵 바송 (DF·C·72), 저메인 제나스 (MF·B·75), 산드루 (MF·C·74), 톰 허들스톤 (MF·C·72), 윌손 팔라시오스 (MF·C·72), 저메인 데포 (FW·B·73)
 
 ### 리버풀
 
-- **선발 11명** — 페페 레이나 (GK·A·80), Glen Johnson (DF·A·79), Jamie Carragher (DF·A·79), Martin Škrtel (DF·A·79), Paul Konchesky (DF·C·75), Raul Meireles (MF·A·81), Lucas (MF·B·78), Maxi Rodríguez (MF·B·78), 스티븐 제라드 (MF·B·77), Dirk Kuyt (FW·S·82), 페르난도 토레스 (FW·A·76)
-- **후보 9명** — Brad Jones (GK·C·67), Sotirios Kyrgiakos (DF·C·75), Daniel Agger (DF·C·72), Martin Kelly (DF·C·70), Jay Spearing (MF·C·71), Joe Cole (MF·C·70), Christian Poulsen (MF·C·69), 루이스 수아레스 (FW·B·73), David Ngog (FW·B·72)
+- **선발 11명** — 페페 레이나 (GK·A·80), 글렌 존슨 (DF·A·79), 제이미 캐러거 (DF·A·79), 마르틴 슈크르텔 (DF·A·79), 폴 콘체스키 (DF·C·75), 하울 메이렐르스 (MF·A·81), 루카스 레이바 (MF·B·78), 막시 로드리게스 (MF·B·78), 스티븐 제라드 (MF·B·77), 디르크 카위트 (FW·S·82), 페르난도 토레스 (FW·A·76)
+- **후보 9명** — 브래드 존스 (GK·C·67), 소티리오스 키르기아코스 (DF·C·75), 다니엘 아게르 (DF·C·72), 마틴 켈리 (DF·C·70), 제이 스피어링 (MF·C·71), 조 콜 (MF·C·70), 크리스티안 폴센 (MF·C·69), 루이스 수아레스 (FW·B·73), 다비드 은고그 (FW·B·72)
 
 ### 에버턴
 
-- **선발 11명** — 팀 하워드 (GK·A·78), 레이턴 베인스 (DF·S·82), Phil Jagielka (DF·B·78), Sylvain Distin (DF·A·78), Séamus Coleman (DF·B·77), Tim Cahill (MF·A·80), Leon Osman (MF·B·78), Mikel Arteta (MF·B·78), Phil Neville (MF·B·76), Jermaine Beckford (FW·B·74), Louis Saha (FW·B·72)
-- **후보 9명** — Ján Mucha (GK·C·65), John Heitinga (DF·C·73), Tony Hibbert (DF·C·72), Marouane Fellaini (MF·B·76), Jack Rodwell (MF·C·74), Steven Pienaar (MF·C·74), Diniyar Bilyaletdinov (MF·C·70), Magaye Gueye (FW·C·68), Victor Anichebe (FW·C·67)
+- **선발 11명** — 팀 하워드 (GK·A·78), 레이턴 베인스 (DF·S·82), 필 자기엘카 (DF·B·78), 실뱅 디스탱 (DF·A·78), 셰이머스 콜먼 (DF·B·77), 팀 케이힐 (MF·A·80), 리언 오스먼 (MF·B·78), 미켈 아르테타 (MF·B·78), 필 네빌 (MF·B·76), 저메인 벡퍼드 (FW·B·74), 루이 사아 (FW·B·72)
+- **후보 9명** — 얀 무하 (GK·C·65), 욘 헤이팅아 (DF·C·73), 토니 히버트 (DF·C·72), 마루안 펠라이니 (MF·B·76), 잭 로드웰 (MF·C·74), 스티븐 피나르 (MF·C·74), 디니야르 빌랼레트디노프 (MF·C·70), 마가예 게예 (FW·C·68), 빅터 아니체베 (FW·C·67)
 
 ### 풀럼
 
-- **선발 11명** — Mark Schwarzer (GK·A·79), Brede Hangeland (DF·A·81), Chris Baird (DF·B·78), Aaron Hughes (DF·B·77), Carlos Salcido (DF·C·73), 클린트 뎀프시 (MF·A·82), Simon Davies (MF·A·80), Danny Murphy (MF·B·78), Dickson Etuhu (MF·C·74), Andrew Johnson (FW·B·74), Mousa Dembélé (FW·B·74)
-- **후보 9명** — David Stockdale (GK·C·68), John Paintsil (DF·C·72), Stephen Kelly (DF·C·69), Damien Duff (MF·B·76), Zoltán Gera (MF·C·72), Steve Sidwell (MF·C·71), Jonathan Greening (MF·C·68), Bobby Zamora (FW·B·73), Eiður Guðjohnsen (FW·C·70)
+- **선발 11명** — 마크 슈워처 (GK·A·79), 브레데 한겔란 (DF·A·81), 크리스 베어드 (DF·B·78), 에런 휴스 (DF·B·77), 카를로스 살시도 (DF·C·73), 클린트 뎀프시 (MF·A·82), 사이먼 데이비스 (MF·A·80), 대니 머피 (MF·B·78), 딕슨 에투후 (MF·C·74), 앤드루 존슨 (FW·B·74), 무사 뎀벨레 (FW·B·74)
+- **후보 9명** — 데이비드 스톡데일 (GK·C·68), 존 판트실 (DF·C·72), 스티븐 켈리 (DF·C·69), 데이미언 더프 (MF·B·76), 졸탄 게라 (MF·C·72), 스티브 시드웰 (MF·C·71), 조너선 그리닝 (MF·C·68), 보비 자모라 (FW·B·73), 에이뒤르 그뷔드욘센 (FW·C·70)
 
 ### 애스턴 빌라
 
-- **선발 11명** — Brad Friedel (GK·A·78), Luke Young (DF·A·79), James Collins (DF·B·78), Richard Dunne (DF·B·78), Stephen Warnock (DF·C·72), 애슐리 영 (MF·S·84), Stewart Downing (MF·A·82), Stiliyan Petrov (MF·B·77), Nigel Reo-Coker (MF·C·74), Gabriel Agbonlahor (FW·B·73), Emile Heskey (FW·B·72)
-- **후보 9명** — Brad Guzan (GK·C·65), Ciaran Clark (DF·C·74), Carlos Cuéllar (DF·C·71), Kyle Walker (DF·C·70), Marc Albrighton (MF·B·79), Barry Bannan (MF·C·71), Jean Makoun (MF·C·70), Fabian Delph (MF·C·68), Andreas Weimann (FW·C·68)
+- **선발 11명** — 브래드 프리델 (GK·A·78), 루크 영 (DF·A·79), 제임스 콜린스 (DF·B·78), 리처드 던 (DF·B·78), 스티븐 워녹 (DF·C·72), 애슐리 영 (MF·S·84), 스튜어트 다우닝 (MF·A·82), 스틸리얀 페트로프 (MF·B·77), 나이절 리오코커 (MF·C·74), 가브리엘 아그본라호르 (FW·B·73), 에밀 헤스키 (FW·B·72)
+- **후보 9명** — 브래드 구잔 (GK·C·65), 키어런 클라크 (DF·C·74), 카를로스 쿠에야르 (DF·C·71), 카일 워커 (DF·C·70), 마크 올브라이턴 (MF·B·79), 배리 배넌 (MF·C·71), 장 마쿤 (MF·C·70), 파비안 델프 (MF·C·68), 안드레아스 바이만 (FW·C·68)
 
 ### 선덜랜드
 
-- **선발 11명** — Simon Mignolet (GK·B·76), Phil Bardsley (DF·A·79), Ahmed El Mohamady (DF·B·78), Nedum Onuoha (DF·B·77), Anton Ferdinand (DF·B·76), Jordan Henderson (MF·A·79), Kieran Richardson (MF·B·79), Steed Malbranque (MF·B·77), Lee Cattermole (MF·C·73), 아사모아 기안 (FW·A·78), Danny Welbeck (FW·B·75)
-- **후보 9명** — Craig Gordon (GK·C·70), Titus Bramble (DF·B·75), John Mensah (DF·C·74), Michael Turner (DF·C·70), Boudewijn Zenden (MF·C·72), Stéphane Sessègnon (MF·C·71), Jack Colback (MF·C·70), Sulley Muntari (MF·C·70), 대런 벤트 (FW·B·74)
+- **선발 11명** — 시몽 미뇰레 (GK·B·76), 필 바즐리 (DF·A·79), 아흐메드 엘모하마디 (DF·B·78), 네덤 오누오하 (DF·B·77), 안톤 퍼디낸드 (DF·B·76), 조던 헨더슨 (MF·A·79), 키어런 리처드슨 (MF·B·79), 스티드 말브랑크 (MF·B·77), 리 캐터몰 (MF·C·73), 아사모아 기안 (FW·A·78), 대니 웰벡 (FW·B·75)
+- **후보 9명** — 크레이그 고든 (GK·C·70), 타이터스 브램블 (DF·B·75), 존 멘사 (DF·C·74), 마이클 터너 (DF·C·70), 바우더베인 젠던 (MF·C·72), 스테판 세세뇽 (MF·C·71), 잭 콜백 (MF·C·70), 설리 문타리 (MF·C·70), 대런 벤트 (FW·B·74)
 
 ### 웨스트 브로미치 앨비언
 
-- **선발 11명** — Scott Carson (GK·A·78), Jonas Olsson (DF·B·76), Gabriel Tamaș (DF·B·75), Nicky Shorey (DF·B·75), Gonzalo Jara (DF·C·74), Youssouf Mulumbu (MF·A·80), Chris Brunt (MF·B·78), Jerome Thomas (MF·B·78), Paul Scharner (MF·B·78), 피터 오뎀윙기 (FW·A·81), Marc-Antoine Fortuné (FW·B·72)
-- **후보 9명** — Boaz Myhill (GK·C·66), Abdoulaye Méïté (DF·C·71), Marek Čech (DF·C·71), Pablo (DF·C·70), James Morrison (MF·B·79), Somen Tchoyi (MF·C·74), Steven Reid (MF·C·73), Graham Dorrans (MF·C·71), Simon Cox (FW·C·67)
+- **선발 11명** — 스콧 카슨 (GK·A·78), 요나스 올손 (DF·B·76), 가브리엘 타마슈 (DF·B·75), 니키 쇼리 (DF·B·75), 곤살로 하라 (DF·C·74), 유수프 물룸부 (MF·A·80), 크리스 브런트 (MF·B·78), 저롬 토머스 (MF·B·78), 파울 샤르너 (MF·B·78), 피터 오뎀윙기 (FW·A·81), 마르크앙투안 포르튀네 (FW·B·72)
+- **후보 9명** — 보아즈 마이힐 (GK·C·66), 압둘라예 메이테 (DF·C·71), 마레크 체흐 (DF·C·71), 파블로 이바녜스 (DF·C·70), 제임스 모리슨 (MF·B·79), 소멘 초이 (MF·C·74), 스티븐 리드 (MF·C·73), 그레이엄 도런스 (MF·C·71), 사이먼 콕스 (FW·C·67)
 
 ### 뉴캐슬 유나이티드
 
-- **선발 11명** — Tim Krul (GK·B·73), Mike Williamson (DF·A·79), Danny Simpson (DF·B·78), Fabricio Coloccini (DF·A·78), José Enrique (DF·B·76), Joey Barton (MF·B·79), Jonás Gutiérrez (MF·B·78), 케빈 놀런 (MF·B·76), Cheick Tioté (MF·C·73), 앤디 캐럴 (FW·B·75), Shola Ameobi (FW·B·74)
-- **후보 9명** — Steve Harper (GK·B·72), James Perch (DF·C·70), Steven Taylor (DF·C·70), Alan Smith (MF·C·69), Wayne Routledge (MF·C·69), Danny Guthrie (MF·C·68), Peter Løvenkrands (FW·B·73), Leon Best (FW·B·72), Nile Ranger (FW·C·68)
+- **선발 11명** — 팀 크륄 (GK·B·73), 마이크 윌리엄슨 (DF·A·79), 대니 심프슨 (DF·B·78), 파브리시오 콜로치니 (DF·A·78), 호세 엔리케 (DF·B·76), 조이 바턴 (MF·B·79), 호나스 구티에레스 (MF·B·78), 케빈 놀런 (MF·B·76), 셰이크 티오테 (MF·C·73), 앤디 캐럴 (FW·B·75), 숄라 아메오비 (FW·B·74)
+- **후보 9명** — 스티브 하퍼 (GK·B·72), 제임스 퍼치 (DF·C·70), 스티븐 테일러 (DF·C·70), 앨런 스미스 (MF·C·69), 웨인 라우틀리지 (MF·C·69), 대니 거스리 (MF·C·68), 페테르 뢰벤크란스 (FW·B·73), 리언 베스트 (FW·B·72), 나일 레인저 (FW·C·68)
 
 ### 스토크 시티
 
-- **선발 11명** — Asmir Begović (GK·B·77), Robert Huth (DF·A·78), Ryan Shawcross (DF·A·78), Danny Collins (DF·B·75), Andy Wilkinson (DF·C·73), Dean Whitehead (MF·B·77), Matthew Etherington (MF·B·77), Jermaine Pennant (MF·B·76), Rory Delap (MF·B·76), Jonathan Walters (FW·A·77), Kenwyne Jones (FW·B·75)
-- **후보 9명** — Thomas Sørensen (GK·C·69), Abdoulaye Faye (DF·C·72), Danny Higginbotham (DF·C·72), Marc Wilson (MF·B·77), Glenn Whelan (MF·C·71), Salif Diao (MF·C·66), Ricardo Fuller (FW·C·69), John Carew (FW·C·68), Tuncay (FW·C·68)
+- **선발 11명** — 아스미르 베고비치 (GK·B·77), 로베르트 후트 (DF·A·78), 라이언 쇼크로스 (DF·A·78), 대니 콜린스 (DF·B·75), 앤디 윌킨슨 (DF·C·73), 딘 화이트헤드 (MF·B·77), 매슈 에더링턴 (MF·B·77), 저메인 페넌트 (MF·B·76), 로리 델랩 (MF·B·76), 조너선 월터스 (FW·A·77), 켄와인 존스 (FW·B·75)
+- **후보 9명** — 토마스 쇠렌센 (GK·C·69), 압둘라예 파예 (DF·C·72), 대니 히긴보텀 (DF·C·72), 마크 윌슨 (MF·B·77), 글렌 휠런 (MF·C·71), 살리프 디아오 (MF·C·66), 리카르도 풀러 (FW·C·69), 욘 카레브 (FW·C·68), 툰자이 샨르 (FW·C·68)
 
 ### 볼턴 원더러스
 
-- **선발 11명** — Jussi Jääskeläinen (GK·A·77), Gary Cahill (DF·A·79), Zat Knight (DF·B·77), Grétar Steinsson (DF·B·75), Paul Robinson (DF·C·74), Lee Chung-Yong (MF·B·78), Fabrice Muamba (MF·B·77), Stuart Holden (MF·C·74), Matthew Taylor (MF·C·72), Johan Elmander (FW·A·79), Kevin Davies (FW·A·79)
-- **후보 9명** — Ádám Bogdán (GK·C·64), Sam Ricketts (DF·C·73), David Wheater (DF·C·68), Marcos Alonso (DF·C·68), Martin Petrov (MF·B·75), Mark Davies (MF·C·71), Rodrigo (MF·C·68), Tamir Cohen (MF·C·67), Daniel Sturridge (FW·C·69)
+- **선발 11명** — 유시 얘스켈라이넨 (GK·A·77), 게리 케이힐 (DF·A·79), 잿 나이트 (DF·B·77), 그레타르 스테인손 (DF·B·75), 폴 로빈슨 (DF·C·74), 이청용 (MF·B·78), 파브리스 무암바 (MF·B·77), 스튜어트 홀든 (MF·C·74), 매슈 테일러 (MF·C·72), 요한 엘만데르 (FW·A·79), 케빈 데이비스 (FW·A·79)
+- **후보 9명** — 아담 보그단 (GK·C·64), 샘 리케츠 (DF·C·73), 데이비드 휘터 (DF·C·68), 마르코스 알론소 (DF·C·68), 마르틴 페트로프 (MF·B·75), 마크 데이비스 (MF·C·71), 호드리구 (MF·C·68), 타미르 코헨 (MF·C·67), 대니얼 스터리지 (FW·C·69)
 
 ### 블랙번 로버스
 
-- **선발 11명** — Paul Robinson (GK·B·75), Christopher Samba (DF·B·78), Míchel Salgado (DF·B·77), Gaël Givet (DF·B·76), Ryan Nelsen (DF·C·73), Morten Gamst Pedersen (MF·A·81), Brett Emerton (MF·B·78), David Dunn (MF·C·72), El Hadji Diouf (MF·C·71), David Hoilett (FW·B·74), Mame Biram Diouf (FW·B·72)
-- **후보 9명** — Mark Bunn (GK·C·63), Martin Olsson (DF·C·74), Phil Jones (DF·C·74), Steven Nzonzi (MF·C·73), Jermaine Jones (MF·C·68), Jason Roberts (FW·B·74), Nikola Kalinić (FW·B·72), Benjani (FW·C·69), Roque Santa Cruz (FW·C·65)
+- **선발 11명** — 폴 로빈슨 (GK·B·75), 크리스토페르 삼바 (DF·B·78), 미첼 살가도 (DF·B·77), 가엘 지베 (DF·B·76), 라이언 넬슨 (DF·C·73), 모르텐 감스트 페데르센 (MF·A·81), 브렛 에머턴 (MF·B·78), 데이비드 던 (MF·C·72), 엘 하지 디우프 (MF·C·71), 데이비드 호일렛 (FW·B·74), 마메 비람 디우프 (FW·B·72)
+- **후보 9명** — 마크 번 (GK·C·63), 마르틴 올손 (DF·C·74), 필 존스 (DF·C·74), 스티븐 은존지 (MF·C·73), 저메인 존스 (MF·C·68), 제이슨 로버츠 (FW·B·74), 니콜라 칼리니치 (FW·B·72), 벤자니 (FW·C·69), 로케 산타크루스 (FW·C·65)
 
 ### 위건 애슬레틱
 
-- **선발 11명** — 알리 알합시 (GK·B·74), Maynor Figueroa (DF·A·79), Antolín Alcaraz (DF·B·76), Steve Gohouri (DF·B·76), Gary Caldwell (DF·C·73), Charles N'Zogbia (MF·B·79), James McCarthy (MF·B·76), Mohamed Diamé (MF·B·75), Ben Watson (MF·C·73), Hugo Rodallega (FW·A·80), Franco Di Santo (FW·C·68)
-- **후보 9명** — Mike Pollitt (GK·C·64), Emmerson Boyce (DF·C·72), Ronnie Stam (DF·C·72), Steven Caldwell (DF·C·69), Tom Cleverley (MF·C·73), Hendry Thomas (MF·C·70), James McArthur (MF·C·68), Jordi Gómez (MF·C·67), Victor Moses (FW·C·69)
+- **선발 11명** — 알리 알합시 (GK·B·74), 마이노르 피게로아 (DF·A·79), 안톨린 알카라스 (DF·B·76), 스티브 고후리 (DF·B·76), 게리 콜드웰 (DF·C·73), 샤를 은조그비아 (MF·B·79), 제임스 매카시 (MF·B·76), 모하메드 디아메 (MF·B·75), 벤 왓슨 (MF·C·73), 우고 로다예가 (FW·A·80), 프랑코 디 산토 (FW·C·68)
+- **후보 9명** — 마이크 폴릿 (GK·C·64), 에머슨 보이스 (DF·C·72), 로니 스탐 (DF·C·72), 스티븐 콜드웰 (DF·C·69), 톰 클레벌리 (MF·C·73), 헨드리 토마스 (MF·C·70), 제임스 매카서 (MF·C·68), 조르디 고메스 (MF·C·67), 빅터 모지스 (FW·C·69)
 
 ### 울버햄프턴 원더러스
 
-- **선발 11명** — Wayne Hennessey (GK·B·72), Richard Stearman (DF·B·77), Kevin Foley (DF·B·76), Christophe Berra (DF·B·75), Stephen Ward (DF·B·75), Matt Jarvis (MF·B·77), Karl Henry (MF·C·74), Stephen Hunt (MF·C·72), Nenad Milijaš (MF·C·71), Kevin Doyle (FW·B·74), Steven Fletcher (FW·B·74)
-- **후보 9명** — Marcus Hahnemann (GK·C·67), George Elokobi (DF·C·73), Ronald Zubar (DF·C·72), Jody Craddock (DF·C·70), Michael Mancienne (DF·C·69), David Edwards (MF·C·71), Jamie O'Hara (MF·C·70), David Jones (MF·C·68), Sylvan Ebanks-Blake (FW·C·71)
+- **선발 11명** — 웨인 헤네시 (GK·B·72), 리처드 스티어먼 (DF·B·77), 케빈 폴리 (DF·B·76), 크리스토프 베라 (DF·B·75), 스티븐 워드 (DF·B·75), 맷 자비스 (MF·B·77), 칼 헨리 (MF·C·74), 스티븐 헌트 (MF·C·72), 네나드 밀리야시 (MF·C·71), 케빈 도일 (FW·B·74), 스티븐 플레처 (FW·B·74)
+- **후보 9명** — 마커스 하네만 (GK·C·67), 조지 엘로코비 (DF·C·73), 로날드 주바르 (DF·C·72), 조디 크래독 (DF·C·70), 마이클 맨시엔 (DF·C·69), 데이비드 에드워즈 (MF·C·71), 제이미 오하라 (MF·C·70), 데이비드 존스 (MF·C·68), 실뱅 이뱅크스블레이크 (FW·C·71)
 
 ### 버밍엄 시티
 
-- **선발 11명** — Ben Foster (GK·B·75), Liam Ridgewell (DF·A·78), Stephen Carr (DF·B·77), Roger Johnson (DF·B·75), Scott Dann (DF·C·72), Sebastian Larsson (MF·B·78), Craig Gardner (MF·B·77), Barry Ferguson (MF·C·74), Lee Bowyer (MF·C·73), Cameron Jerome (FW·A·76), Nikola Žigić (FW·B·72)
-- **후보 9명** — Colin Doyle (GK·C·60), Martin Jiránek (DF·C·69), David Murphy (DF·C·65), Keith Fahey (MF·C·70), Alexander Hleb (MF·C·67), David Bentley (MF·C·67), Jean Beausejour (FW·C·68), Kevin Phillips (FW·C·67), Matt Derbyshire (FW·C·66)
+- **선발 11명** — 벤 포스터 (GK·B·75), 리엄 리지웰 (DF·A·78), 스티븐 카 (DF·B·77), 로저 존슨 (DF·B·75), 스콧 댄 (DF·C·72), 세바스티안 라르손 (MF·B·78), 크레이그 가드너 (MF·B·77), 배리 퍼거슨 (MF·C·74), 리 보이어 (MF·C·73), 캐머런 제롬 (FW·A·76), 니콜라 지기치 (FW·B·72)
+- **후보 9명** — 콜린 도일 (GK·C·60), 마르틴 이라네크 (DF·C·69), 데이비드 머피 (DF·C·65), 키스 페이히 (MF·C·70), 알렉산드르 흘렙 (MF·C·67), 데이비드 벤틀리 (MF·C·67), 장 보세주르 (FW·C·68), 케빈 필립스 (FW·C·67), 맷 더비셔 (FW·C·66)
 
 ### 블랙풀
 
-- **선발 11명** — Richard Kingson (GK·B·70), Craig Cathcart (DF·B·75), Ian Evatt (DF·B·75), Neal Eardley (DF·B·75), Stephen Crainey (DF·C·74), 찰리 애덤 (MF·A·79), David Vaughan (MF·B·76), Gary Taylor-Fletcher (MF·B·76), Elliot Grandin (MF·C·70), DJ Campbell (FW·B·75), Luke Varney (FW·C·71)
-- **후보 9명** — Matt Gilks (GK·B·70), Alex Baptiste (DF·C·71), Dekel Keinan (DF·C·65), Jason Puncheon (MF·C·69), Matt Phillips (MF·C·68), Keith Southern (MF·C·67), David Carney (MF·C·65), Brett Ormerod (FW·C·68), James Beattie (FW·C·68)
+- **선발 11명** — 리처드 킹슨 (GK·B·70), 크레이그 캐스카트 (DF·B·75), 이언 에바트 (DF·B·75), 닐 이어들리 (DF·B·75), 스티븐 크레이니 (DF·C·74), 찰리 애덤 (MF·A·79), 데이비드 본 (MF·B·76), 게리 테일러플레처 (MF·B·76), 엘리오 그랑댕 (MF·C·70), 디제이 캠벨 (FW·B·75), 루크 바니 (FW·C·71)
+- **후보 9명** — 맷 길크스 (GK·B·70), 알렉스 밥티스트 (DF·C·71), 데켈 케이난 (DF·C·65), 제이슨 펀천 (MF·C·69), 맷 필립스 (MF·C·68), 키스 서던 (MF·C·67), 데이비드 카니 (MF·C·65), 브렛 오머로드 (FW·C·68), 제임스 비티 (FW·C·68)
 
 ### 웨스트햄 유나이티드
 
-- **선발 11명** — Robert Green (GK·B·73), Matthew Upson (DF·C·74), Danny Gabbidon (DF·C·73), Lars Jacobsen (DF·C·73), James Tomkins (DF·C·70), 스콧 파커 (MF·A·82), Mark Noble (MF·B·75), Luís Boa Morte (MF·C·69), Thomas Hitzlsperger (MF·C·69), Carlton Cole (FW·B·74), Frédéric Piquionne (FW·B·74)
-- **후보 9명** — Ruud Boffin (GK·C·62), Manuel da Costa (DF·C·72), Hérita Ilunga (DF·C·69), Wayne Bridge (DF·C·69), Tal Ben Haim (DF·C·68), Jonathan Spector (MF·C·70), Pablo Barrera (MF·C·67), Victor Obinna (FW·B·72), Demba Ba (FW·C·70)
+- **선발 11명** — 로버트 그린 (GK·B·73), 매슈 업슨 (DF·C·74), 대니 개비던 (DF·C·73), 라르스 야콥센 (DF·C·73), 제임스 톰킨스 (DF·C·70), 스콧 파커 (MF·A·82), 마크 노블 (MF·B·75), 루이스 보아 모르트 (MF·C·69), 토마스 히츨슈페르거 (MF·C·69), 칼턴 콜 (FW·B·74), 프레데리크 피키온 (FW·B·74)
+- **후보 9명** — 뤼트 보핀 (GK·C·62), 마누엘 다 코스타 (DF·C·72), 에리타 일룽가 (DF·C·69), 웨인 브리지 (DF·C·69), 탈 벤 하임 (DF·C·68), 조너선 스펙터 (MF·C·70), 파블로 바레라 (MF·C·67), 빅터 오비나 (FW·B·72), 뎀바 바 (FW·C·70)
 
 ## 선정·평가 기준과 출처
 

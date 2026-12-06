@@ -46,7 +46,7 @@
       <section data-page="lineup" hidden>
         <div class="tl-pagehead">
           <div><p class="tl-context" id="tl-lineup-context"></p><h1>경기 준비</h1></div>
-          <div class="tl-head-actions"><button class="tl-btn tl-primary" type="button" data-action="submit">라인업 제출</button></div>
+          <div class="tl-head-actions"><button class="tl-btn" type="button" data-action="auto-lineup">자동 라인업</button><button class="tl-btn tl-primary" type="button" data-action="submit">라인업 제출</button></div>
         </div>
         <div class="tl-grid">
           <section class="tl-panel tl-formation-panel" aria-label="선발 라인업">
@@ -108,7 +108,11 @@
       <section data-page="league" hidden>
         <div class="tl-pagehead"><div><p class="tl-context" id="tl-league-context"></p><h1>일정·순위</h1></div><div class="tl-head-actions" id="tl-season-actions"></div></div>
         <p class="tl-champion-note" id="tl-champions" hidden></p>
-        <div class="tl-league">
+        <div class="tl-chips tl-league-tabs" id="tl-league-tabs" aria-label="시즌 구분" hidden>
+          <button type="button" class="tl-btn" data-action="regular" aria-pressed="true">정규 시즌</button>
+          <button type="button" class="tl-btn" data-action="playoffs" aria-pressed="false">플레이오프 대진표</button>
+        </div>
+        <div class="tl-league" id="tl-regular">
           <section class="tl-panel">
             <div class="tl-panel-head"><h2>리그 순위</h2><span class="tl-quiet" id="tl-table-round">4라운드 종료</span></div>
             <table class="tl-table"><thead><tr><th>순위</th><th>구단</th><th>경기</th><th>승</th><th>무</th><th>패</th><th>승점</th></tr></thead><tbody id="tl-standings"></tbody></table>
@@ -117,6 +121,7 @@
             <div id="tl-schedule"></div>
           </section>
         </div>
+        <section class="tl-panel" id="tl-playoffs" aria-label="플레이오프 대진표" hidden></section>
       </section>
       <section data-page="match" hidden>
         <div class="tl-pagehead">
@@ -134,6 +139,10 @@
             <div class="tl-pitch tl-matchpitch" id="tl-matchpitch">
               <canvas id="tl-match-canvas" role="img" aria-label="2D 경기장. 연두색 홈팀 선수와 분홍색 원정팀 선수, 공의 위치를 표시합니다."></canvas>
               <span class="tl-match-label" id="tl-match-label">경기 시작 전</span>
+            </div>
+            <div class="tl-commentary">
+              <p><time class="tl-mono" id="tl-commentary-time"></time> <span id="tl-commentary"></span></p>
+              <p id="tl-match-player" class="tl-quiet" hidden></p>
             </div>
             <div class="tl-controls">
               <div id="tl-history-controls" hidden>

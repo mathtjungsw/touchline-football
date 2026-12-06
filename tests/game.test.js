@@ -2,11 +2,13 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {
-  applyPack, ballAt, createStarter, defaultLineup, editFormation, latestLineup, LIVE_MS, liveSeconds,
+  applyPack, autoLineup, ballAt, createStarter, defaultLineup, editFormation, latestLineup, LIVE_MS, liveSeconds,
   makeSeason, MATCH_SECONDS, matchState, nextMatchSlot, packFor, planOnlineRound, roundKickoff,
   scoreAt, seasonFinished, simulateMatch, slots, standings, validateLineup,
 } from '../src/game.js';
 import {createLocalStore} from '../src/local.js';
+import {advancePlayoff,bracketRounds,matchWinner,newOnlineSeason,nextOnlineSlot,planRegularRound,playoffResult,regularSlot} from '../src/league.js';
+import {buildScene,sceneAt} from '../src/scene.js';
 
 const data=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8')).cards;
 const cards=new Map(data.map(card=>[card.id,card]));
@@ -18,6 +20,104 @@ const memory=()=>{
   const values=new Map();
   return {getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)};
 };
+
+test('automatic selection ranks owned players by position for every formation',()=>{
+  assert.equal(data.length,400);
+  assert(data.every(card=>/^[가-힣 ]+$/.test(card.nameKo)));
+  const owned = data.map(card=>card.id);
+  for (const formation of ['4-4-2','4-3-3','4-2-3-1']) {
+    const lineup=autoLineup({...base,formation},owned,cards);
+    assert(validateLineup(lineup,owned,cards));
+    for (const position of ['GK','DF','MF','FW']) {
+      const selected = lineup.ids.map(id=>cards.get(id)).filter(p=>p.position===position).map(p=>p.overall).sort((a,b)=>b-a);
+      assert.deepEqual(selected,data.filter(p=>p.position===position).map(p=>p.overall).sort((a,b)=>b-a).slice(0,selected.length));
+    }
+    assert.deepEqual(autoLineup(lineup,owned,cards),lineup);
+  }
+  const insufficient = starter.filter(id=>cards.get(id).position!=='GK');
+  assert.equal(autoLineup(base,insufficient,cards).ids[0],null);
+});
+
+test('new regular schedules respect kickoff hours and home/away caps at every roster size',()=>{
+  const opening=Date.parse('2026-12-07T08:00:00+09:00');
+  const member=at=>({at:{toMillis:()=>at}});
+  assert.equal(nextOnlineSlot(opening-1),opening);
+  assert.equal(nextOnlineSlot(Date.parse('2026-12-07T22:00:00+09:00')),opening+86400000);
+  assert.equal(regularSlot(newOnlineSeason(2,opening-1,opening),{a:member(opening-5),b:member(opening)}),opening+3600000);
+  for (let count=2;count<=8;count++) {
+    const members=Object.fromEntries(teams.slice(0,count).map(team=>[team.id,member(opening-1)]));
+    let season=newOnlineSeason(2,opening-1,opening);
+    for (let index=0;index<12 && !season.regularEnd;index++) {
+      const plan=planRegularRound(season,members);
+      assert(plan,'The remaining matches are schedulable');
+      const participants=plan.roundFixtures.flatMap(game=>[game.home,game.away]);
+      assert.equal(new Set(participants).size,participants.length);
+      season={...season,...plan};
+    }
+    assert(season.regularEnd);
+    assert.equal(season.fixtures.length,count*2);
+    assert(Object.values(season.counts).every(([home,away])=>home===2 && away===2));
+  }
+});
+
+test('late joining teams can reach the playoffs with fewer regular games',()=>{
+  const opening=Date.parse('2026-12-07T08:00:00+09:00');
+  const member=at=>({at:{toMillis:()=>at}});
+  const roster={t0:member(opening-1),t1:member(opening-1)};
+  let season=newOnlineSeason(2,opening-1,opening);
+  for (let round=0;round<3;round++) season={...season,...planRegularRound(season,roster)};
+  const late={...roster,t2:member(season.nextAt-1)};
+  const next=planRegularRound(season,late);
+  assert(next.roundFixtures.some(game=>game.home==='t2' || game.away==='t2'));
+  season={...season,...next,...planRegularRound({...season,...next},late),pending:0};
+  assert.deepEqual(season.counts,{t0:[2,2],t1:[2,2],t2:[1,1]});
+  const finalTeams=teams.slice(0,4);
+  const results=Object.fromEntries(season.fixtures.map(f=>[f.id,{...f,homeGoals:0,awayGoals:0}]));
+  const playoff=advancePlayoff(season,finalTeams,results,season.regularEnd);
+  assert.equal(playoff.seeds.at(-1),'t3');
+  assert.equal(playoff.roundFixtures.length,2);
+  assert(playoff.roundFixtures.every(f=>f.kickoff>season.regularEnd));
+});
+
+test('playoff brackets produce a single champion and n-1 matches for 2–8 seeds',()=>{
+  for (let count=2;count<=8;count++) {
+    const seeds=teams.slice(0,count).map(team=>team.id);
+    const results={};
+    const rounds=bracketRounds(seeds,results);
+    assert.equal(rounds[0].games.filter(game=>game.bye).length,rounds[0].level-count);
+    for (const {level} of rounds) {
+      for (const game of bracketRounds(seeds,results).find(round=>round.level===level).games) {
+        if (!game.bye) results[game.id]=playoffResult({home:game.home,away:game.away,homeGoals:0,awayGoals:0,
+          homeLineup:base,awayLineup:base},{id:game.id,kickoff:time,playoff:level});
+      }
+    }
+    assert.equal(Object.keys(results).length,count-1);
+    const final=bracketRounds(seeds,results).at(-1).games[0];
+    assert.equal(final.winner,matchWinner(results.p2m1));
+    assert(seeds.includes(final.winner));
+  }
+});
+
+test('each scene shot and save touches the player named by the official event',()=>{
+  const season=makeSeason(1,teams,time);
+  const result=simulateMatch(season,season.fixtures[0],base,base,cards);
+  const scene=buildScene(result);
+  assert.deepEqual(scene,buildScene(result));
+  assert.equal(scene.ids.length,22);
+  for (const call of scene.calls) {
+    if (call.kind==='goal') continue;
+    const state=sceneAt(scene,call.at);
+    const position=state.players[call.actor];
+    assert(Math.hypot(state.ball[0]-position[0],state.ball[1]-position[1])<.03);
+    assert.equal(state.call.kind,call.kind);
+  }
+  for (const event of result.events.filter(event=>['goal','save'].includes(event.kind))) {
+    const call=sceneAt(scene,event.at).call;
+    assert.equal(call.kind,event.kind);
+    assert.equal(scene.ids[call.actor],event.playerId);
+    assert.equal(call.actor<11 ? 0 : 1,event.kind==='save' ? 1-event.side : event.side);
+  }
+});
 
 test('15 different C-tier cards cover the starting positions and all formations',()=>{
   assert.equal(new Set(starter).size,15);

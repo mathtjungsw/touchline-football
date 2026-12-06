@@ -45,6 +45,33 @@ export function validateLineup(lineup, owned, cards) {
     lineup.ids.slice(1).every(id => cards.get(id).position !== 'GK');
 }
 
+export function autoLineup(lineup, owned, cards) {
+  const formationSlots = slots(lineup.formation);
+  const candidates = [...new Set(owned)].filter(id=>cards.has(id));
+  const scoreOrder = (a,b)=>cards.get(b).overall-cards.get(a).overall || a.localeCompare(b);
+  const ids = Array(formationSlots.length).fill(null);
+  const used = new Set();
+  for (const position of POSITIONS) {
+    const places = formationSlots.flatMap((slot,index)=>slot.pos===position ? [index] : []);
+    const current = new Set(places.map(index=>lineup.ids[index]));
+    const picks = candidates.filter(id=>cards.get(id).position===position).sort((a,b)=>
+      cards.get(b).overall-cards.get(a).overall || Number(current.has(b))-Number(current.has(a)) || a.localeCompare(b)
+    ).slice(0,places.length);
+    const selected = new Set(picks);
+    for (const index of places) {
+      const previous = lineup.ids[index];
+      if (selected.delete(previous)) ids[index]=previous;
+    }
+    const open = [...selected];
+    for (const index of places) {
+      ids[index] ||= open.shift() || null;
+      if (ids[index]) used.add(ids[index]);
+    }
+  }
+  const reserves = candidates.filter(id=>!used.has(id) && cards.get(id).position!=='GK').sort(scoreOrder);
+  return {...lineup,ids:ids.map((id,index)=>id || (index ? reserves.shift() || null : null))};
+}
+
 export function editFormation(lineup, formation, owned, cards) {
   const next = defaultLineup([...new Set([...lineup.ids,...owned])],cards,formation,lineup.tactic);
   const used = new Set(next.ids.filter(Boolean));
@@ -175,6 +202,7 @@ export function makeSeason(number, teams, now, firstKickoff = openingAfter(now))
 }
 
 export function matchState(fixture, result, now) {
+  if (fixture.cancelled) return 'cancelled';
   if (now < fixture.kickoff) return 'scheduled';
   if (!result) return 'pending';
   return now < fixture.kickoff + LIVE_MS ? 'live' : 'past';
@@ -189,6 +217,8 @@ export function visibleResults(season, results, now) {
 }
 
 export function seasonFinished(season, results, now) {
+  if (season.closedAt) return true;
+  if (season.format===2) return season.phase==='finished';
   return (!season.rolling || season.published===season.rounds) &&
     season.fixtures.every(f => matchState(f,results[f.id],now) === 'past');
 }
@@ -196,7 +226,7 @@ export function seasonFinished(season, results, now) {
 export function standings(season, results, now) {
   const rows = season.teams.map(team => ({...team,p:0,w:0,d:0,l:0,gf:0,ga:0,gd:0,pts:0,miniPoints:0,miniGD:0}));
   const byId = new Map(rows.map(row => [row.id,row]));
-  const matches = visibleResults(season,results,now);
+  const matches = visibleResults(season,results,now).filter(({fixture})=>!fixture.playoff);
   for (const {fixture, homeGoals, awayGoals} of matches) {
     record(byId.get(fixture.home),homeGoals,awayGoals);
     record(byId.get(fixture.away),awayGoals,homeGoals);
@@ -211,8 +241,9 @@ export function standings(season, results, now) {
       away.miniGD += awayGoals-homeGoals;
     }
   }
-  const order = (a,b) => b.pts-a.pts || b.gd-a.gd || b.gf-a.gf || b.miniPoints-a.miniPoints || b.miniGD-a.miniGD;
-  rows.sort((a,b) => order(a,b) || a.id.localeCompare(b.id));
+  const order = (a,b) => (season.format===2 ? Number(b.p>0)-Number(a.p>0) : 0) ||
+    b.pts-a.pts || b.gd-a.gd || b.gf-a.gf || b.miniPoints-a.miniPoints || b.miniGD-a.miniGD;
+  rows.sort((a,b) => order(a,b) || (season.format===2 ? (a.joinedAt || 0)-(b.joinedAt || 0) : 0) || a.id.localeCompare(b.id));
   rows.forEach((row,i) => { row.rank = i && order(row,rows[i-1])===0 ? rows[i-1].rank : i+1; });
   return rows;
 }

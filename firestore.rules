@@ -186,7 +186,8 @@ service cloud.firestore {
       }
       function appendRound(c,old) {
         let modifications = c.byMatch.diff(old.byMatch);
-        return old.rolling==true && old.published<old.rounds && old.nextAt<=clockMs() &&
+        return old.get('format',1)==1 && old.get('closingAt',0)==0 && old.get('closedAt',0)==0 &&
+          old.rolling==true && old.published<old.rounds && old.nextAt<=clockMs() &&
           changes(['published','nextAt','fixtures','rests','roundFixtures','activeIds','byMatch']) && c.published==old.published+1 &&
           c.nextAt==old.nextAt+(utcTime(old.nextAt)==46800000 ? 75600000 : 3600000) &&
           modifications.addedKeys().size()==c.roundFixtures.size() &&
@@ -195,13 +196,156 @@ service cloud.firestore {
           c.rests==old.rests.concat([c.rests[c.published-1]]) &&
           roundTeams(c,old.nextAt,get(roster()).data.members);
       }
+      function onlineSlot(at) {
+        return at is int && at%3600000==0 && (utcTime(at)>=82800000 || utcTime(at)<=46800000);
+      }
+      function onlineGap(at) { return utcTime(at)==46800000 ? 36000000 : 3600000; }
+      function onlineFixture(f,c,at,level) {
+        return f.keys().hasOnly(['id','round','kickoff','home','away','playoff']) &&
+          f.get('playoff',0)==level && f.round==c.published && f.kickoff==at &&
+          (level!=0 || f.id.matches('r[0-9]+m[1-4]')) &&
+          f.home!=f.away && c.byMatch[f.id]==f;
+      }
+      function storedFixture(f,round,keys) {
+        return f.round==round && f.id in keys && getAfter(fixture(sid,f.id)).data==f;
+      }
+      function scheduleTeams(games) {
+        return sides(games[0]).concat(games.size()>1 ? sides(games[1]) : [])
+          .concat(games.size()>2 ? sides(games[2]) : []).concat(games.size()>3 ? sides(games[3]) : []);
+      }
+      function scheduleShape(c,old,at) {
+        let games = c.roundFixtures;
+        let edits = c.byMatch.diff(old.byMatch);
+        let keys = edits.addedKeys();
+        let n = games.size();
+        return onlineSlot(at) && c.published==old.published+1 && n>=1 && n<=4 &&
+          c.pending==old.pending+n && c.fixtures==old.fixtures.concat(games) &&
+          edits.affectedKeys()==keys && keys.size()==n &&
+          storedFixture(games[0],c.published,keys) && (n<2 || storedFixture(games[1],c.published,keys)) &&
+          (n<3 || storedFixture(games[2],c.published,keys)) && (n<4 || storedFixture(games[3],c.published,keys)) &&
+          c.activeIds==scheduleTeams(games) && c.activeIds.toSet().size()==n*2;
+      }
+      function countGame(f,after,before,members,at) {
+        let home = before.get(f.home,[0,0]);
+        let away = before.get(f.away,[0,0]);
+        return home[0]<2 && away[1]<2 && after[f.home]==[home[0]+1,home[1]] &&
+          after[f.away]==[away[0],away[1]+1] && members[f.home].at.toMillis()<at && members[f.away].at.toMillis()<at;
+      }
+      function completeCount(uid,counts) { return counts.get(uid,[0,0])==[2,2]; }
+      function completeFounders(ids,counts) {
+        let n = ids.size();
+        return n>=2 && completeCount(ids[0],counts) && completeCount(ids[1],counts) &&
+          (n<3 || completeCount(ids[2],counts)) && (n<4 || completeCount(ids[3],counts)) &&
+          (n<5 || completeCount(ids[4],counts)) && (n<6 || completeCount(ids[5],counts)) &&
+          (n<7 || completeCount(ids[6],counts)) && (n<8 || completeCount(ids[7],counts));
+      }
+      function appendRegular(c,old) {
+        let at = c.roundFixtures[0].kickoff;
+        let members = get(roster()).data.members;
+        return old.phase=='regular' && old.regularEnd==0 && at<=clockMs() &&
+          (old.published==0 ? at>=old.nextAt : at==old.nextAt) &&
+          changes(['published','nextAt','fixtures','roundFixtures','byMatch','pending','founders','counts','byeSlots','regularEnd','activeIds']) &&
+          scheduleShape(c,old,at) && c.nextAt==at+onlineGap(at) &&
+          c.byeSlots.size()>=old.byeSlots.size() && c.byeSlots.size()<=old.byeSlots.size()+8 &&
+          (old.published==0 ? c.founders.size()>=2 && c.founders.toSet().size()==c.founders.size() &&
+            (c.founders.toSet()==c.activeIds.toSet() && c.activeIds.size()==members.size() ||
+              correctTeams(members,at,c.founders)) : c.founders==old.founders) &&
+          c.regularEnd==(c.published>=4 && completeFounders(c.founders,c.counts) ? at+120000 : 0) &&
+          c.counts.diff(old.counts).affectedKeys()==c.activeIds.toSet();
+      }
+      function seedAt(seeds,index) { return seeds.size()>=index ? seeds[index-1] : ''; }
+      function winnerOf(game) {
+        return game.homeGoals==game.awayGoals ? (game.kicks[0]>game.kicks[1] ? game.home : game.away) :
+          (game.homeGoals>game.awayGoals ? game.home : game.away);
+      }
+      function advances(old,id,bye) {
+        return id in old.byMatch ? winnerOf(get(result(sid,id)).data) : bye;
+      }
+      function seedPosition(seeds,id) {
+        return seedAt(seeds,1)==id ? 1 : seedAt(seeds,2)==id ? 2 :
+          seedAt(seeds,3)==id ? 3 : seedAt(seeds,4)==id ? 4 : seedAt(seeds,5)==id ? 5 :
+          seedAt(seeds,6)==id ? 6 : seedAt(seeds,7)==id ? 7 : 8;
+      }
+      function seededPair(c,id,a,b) {
+        return a=='' || b=='' ? !(id in c.byMatch) :
+          id in c.byMatch && c.byMatch[id].home==a && c.byMatch[id].away==b;
+      }
+      function expectedPair(c,id,a,b) {
+        return seedPosition(c.seeds,a)<seedPosition(c.seeds,b) ? seededPair(c,id,a,b) : seededPair(c,id,b,a);
+      }
+      function bracketGame(id,c,old) {
+        let seeds = c.seeds;
+        return id=='p8m1' ? seededPair(c,id,seeds[0],seedAt(seeds,8)) :
+          id=='p8m2' ? seededPair(c,id,seeds[3],seeds[4]) :
+          id=='p8m3' ? seededPair(c,id,seeds[1],seedAt(seeds,7)) :
+          id=='p8m4' ? seededPair(c,id,seeds[2],seedAt(seeds,6)) :
+          id=='p4m1' ? (old.playoff==8 ?
+            expectedPair(c,id,advances(old,'p8m1',seeds[0]),advances(old,'p8m2',seeds[3])) :
+            seededPair(c,id,seeds[0],seedAt(seeds,4))) :
+          id=='p4m2' ? (old.playoff==8 ?
+            expectedPair(c,id,advances(old,'p8m3',seeds[1]),advances(old,'p8m4',seeds[2])) :
+            seededPair(c,id,seeds[1],seeds[2])) :
+          id=='p2m1' && (old.playoff==4 ?
+            expectedPair(c,id,advances(old,'p4m1',seeds[0]),advances(old,'p4m2',seeds[1])) :
+            seededPair(c,id,seeds[0],seeds[1]));
+      }
+      function bracketKeys(level,count) {
+        return level==8 ? (count==8 ? ['p8m1','p8m2','p8m3','p8m4'] : count==7 ? ['p8m2','p8m3','p8m4'] :
+          count==6 ? ['p8m2','p8m4'] : ['p8m2']) : level==4 ?
+          (count==3 ? ['p4m2'] : ['p4m1','p4m2']) : ['p2m1'];
+      }
+      function appendPlayoff(c,old) {
+        let at = c.nextAt;
+        let count = c.seeds.size();
+        let level = old.phase=='regular' ? (count<=2 ? 2 : count<=4 ? 4 : 8) : (old.playoff==8 ? 4 : 2);
+        let keys = c.byMatch.diff(old.byMatch).addedKeys();
+        let prior = utcTime(at)==82800000 ? at-36000000 : at-3600000;
+        return old.pending==0 && c.phase=='playoff' && c.playoff==level &&
+          (old.phase=='regular' ? old.regularEnd>0 && old.regularEnd<=clockMs() :
+            old.phase=='playoff' && old.playoff>2 && old.nextAt+120000<=clockMs()) &&
+          count>=2 && count<=8 && c.seeds.toSet().size()==count &&
+          (old.phase=='regular' ? correctTeams(get(roster()).data.members,old.regularEnd+1,c.seeds) : c.seeds==old.seeds) &&
+          at>clockMs() && prior<=clockMs() &&
+          changes(['published','nextAt','fixtures','roundFixtures','byMatch','pending','phase','seeds','playoff','activeIds']) &&
+          scheduleShape(c,old,at) && keys==bracketKeys(level,count).toSet();
+      }
+      function trackResult(c,old) {
+        let mid = c.lastSavedMatch;
+        return changes(['pending','lastSavedMatch']) && old.pending>0 && c.pending==old.pending-1 &&
+          mid in old.byMatch && !exists(result(sid,mid)) && getAfter(result(sid,mid)).data.settledAt==request.time;
+      }
+      function endPlayoff(c,old) {
+        return old.phase=='playoff' && old.playoff==2 && old.pending==0 && old.nextAt+120000<=clockMs() &&
+          changes(['phase','champion']) && c.phase=='finished' && c.champion==winnerOf(get(result(sid,'p2m1')).data);
+      }
+      function v2Update(c,old) {
+        return old.get('format',1)==2 && old.get('closedAt',0)==0 && old.get('closingAt',0)==0 &&
+          (c.published==old.published ?
+            (c.phase=='finished' ? endPlayoff(c,old) : trackResult(c,old)) :
+            (c.playoff==0 ? appendRegular(c,old) : appendPlayoff(c,old)));
+      }
       allow get: if member();
       allow create: if member() && validFirst(request.resource.data);
-      allow update: if member() && current(sid) && appendRound(request.resource.data,resource.data);
-      match /fixtures/{mid} { allow get: if member(); }
+      allow update: if member() && current(sid) &&
+        (resource.data.get('format',1)==2 ? v2Update(request.resource.data,resource.data) :
+          appendRound(request.resource.data,resource.data));
+      match /fixtures/{mid} {
+        function publishFixture(f,old,c) {
+          let at = c.roundFixtures[0].kickoff;
+          return old.get('format',1)==2 && old.get('closedAt',0)==0 && f.id==mid &&
+            c.published==old.published+1 && !(mid in old.byMatch) && f in c.roundFixtures &&
+            onlineFixture(f,c,at,c.playoff) &&
+            (c.playoff>0 ? bracketGame(mid,c,old) : countGame(f,c.counts,old.counts,get(roster()).data.members,at));
+        }
+        allow get: if member();
+        allow create: if member() && current(sid) &&
+          publishFixture(request.resource.data,get(seasonDoc(sid)).data,getAfter(seasonDoc(sid)).data);
+      }
       match /lineups/{uid}/entries/{entry} {
         allow read: if member();
-        allow create: if own(uid) && current(sid) &&
+        allow create: if own(uid) && current(sid) && get(seasonDoc(sid)).data.get('closedAt',0)==0 &&
+          (get(seasonDoc(sid)).data.get('regularEnd',0)==0 ||
+            get(roster()).data.members[uid].at.toMillis()<=get(seasonDoc(sid)).data.regularEnd) &&
           (exists(table(sid,uid)) || (get(seasonDoc(sid)).data.rolling==true && uid in get(roster()).data.members)) &&
           request.resource.data.keys().hasOnly(['at','lineup']) && request.resource.data.at==request.time &&
           lineup(request.resource.data.lineup,get(club(uid)).data.owned);
@@ -218,14 +362,28 @@ service cloud.firestore {
           (resource.data.until<=clockMs() || (resource.data.uid==request.auth.uid && resource.data.tab==request.resource.data.tab));
       }
       match /results/{mid} {
+        function validShootout(c,f) {
+          return f.get('playoff',0)>0 && c.homeGoals==c.awayGoals ?
+            c.kicks is list && c.kicks.size()==2 && c.kicks[0] is int && c.kicks[1] is int &&
+            c.kicks[0]>=2 && c.kicks[1]>=2 && c.kicks[0]<=6 && c.kicks[1]<=6 &&
+            (c.kicks[0]==c.kicks[1]+1 || c.kicks[1]==c.kicks[0]+1) : !('kicks' in c);
+        }
+        function counted(f) {
+          let season = get(seasonDoc(sid)).data;
+          let after = getAfter(seasonDoc(sid)).data;
+          return season.get('closedAt',0)==0 &&
+            (season.get('format',1)!=2 || (after.lastSavedMatch==mid && after.pending==season.pending-1)) &&
+            (f.get('playoff',0)>0 || (getAfter(table(sid,f.home)).data.lastMatch==mid &&
+              getAfter(table(sid,f.away)).data.lastMatch==mid));
+        }
         function settled(c,f,l) {
           return c.keys().hasOnly(['home','away','kickoff','homeLineup','awayLineup','engine','homeGoals','awayGoals',
-            'shots','homePossession','events','moves','settledAt','tab']) && c.home==f.home && c.away==f.away &&
+            'shots','homePossession','events','moves','settledAt','tab','kicks']) && c.home==f.home && c.away==f.away &&
             c.kickoff==f.kickoff && f.kickoff<=clockMs() && c.settledAt==request.time &&
             l.uid==request.auth.uid && l.tab==c.tab && l.until>=clockMs() &&
             c.homeGoals is int && c.awayGoals is int && c.homeGoals>=0 && c.awayGoals>=0 &&
             c.homeGoals<=33 && c.awayGoals<=33 && c.moves.size()==33 && c.events.size()<=33 &&
-            getAfter(table(sid,f.home)).data.lastMatch==mid && getAfter(table(sid,f.away)).data.lastMatch==mid;
+            validShootout(c,f) && counted(f);
         }
         allow read: if member();
         allow create: if member() && current(sid) &&
@@ -235,12 +393,13 @@ service cloud.firestore {
         function increment(mid) {
           let old = result(sid,mid);
           let played = getAfter(old).data;
-          return !exists(old) && (played.home==uid || played.away==uid) &&
+          return !exists(old) && matchFixture(sid,mid).get('playoff',0)==0 && (played.home==uid || played.away==uid) &&
             changes(['p','lastMatch']) && request.resource.data.p==resource.data.p+1;
         }
         allow get: if member();
         allow create: if member() && current(sid) && get(seasonDoc(sid)).data.rolling==true &&
           request.resource.data.keys().hasOnly(['p','lastMatch']) && request.resource.data.p==1 &&
+          matchFixture(sid,request.resource.data.lastMatch).get('playoff',0)==0 &&
           !exists(result(sid,request.resource.data.lastMatch)) &&
           (getAfter(result(sid,request.resource.data.lastMatch)).data.home==uid ||
             getAfter(result(sid,request.resource.data.lastMatch)).data.away==uid);

@@ -1,10 +1,11 @@
 import { readFile } from 'node:fs/promises';
 import { randomBytes, randomFillSync } from 'node:crypto';
 import { applicationDefault, initializeApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import {
-  createStarter,defaultLineup,ENGINE_VERSION,EXCHANGES_PER_POSITION,LIVE_MS,MILESTONES,nextMatchSlot,ONLINE_ROUNDS,packFor,POSITIONS,roundKickoff,
+  createStarter,defaultLineup,EXCHANGES_PER_POSITION,LIVE_MS,MILESTONES,packFor,POSITIONS,roundKickoff,seasonFinished,simulateMatch,
 } from '../src/game.js';
+import {newOnlineSeason,nextOnlineSlot,playoffResult,seasonMembers} from '../src/league.js';
 
 const [, , command, ...argv] = process.argv;
 const args = Object.fromEntries(argv.map(arg => arg.slice(2).split(/=(.*)/s).slice(0,2)));
@@ -24,9 +25,9 @@ const random = () => randomFillSync(Buffer.alloc(4)).readUInt32LE()/4294967296;
 function generate(position) {
   return packFor(dataset,random,position);
 }
-function prepareSeasonPacks(batch,code,seasonId) {
+function prepareSeasonPacks(batch,code,seasonId,format=1) {
   const base='invites/'+code+'/packs/';
-  for (const count of MILESTONES) {
+  for (const count of format===2 ? [4] : MILESTONES) {
     batch.create(db.doc(base+'g-'+seasonId+'-'+count),{
       kind:'reward',seasonId,milestone:count,unlockAt:0,cards:generate(),
     });
@@ -41,7 +42,11 @@ function prepareSeasonPacks(batch,code,seasonId) {
 async function init() {
   const initial = await system.get();
   if (!initial.exists) {
-    await system.create({seasonId:'',starterIds:createStarter(dataset),keepers:dataset.filter(c=>c.position==='GK').map(c=>c.id)});
+    const batch = db.batch();
+    const season = newOnlineSeason(1,Date.now());
+    batch.create(system,{seasonId:season.id,starterIds:createStarter(dataset),keepers:dataset.filter(c=>c.position==='GK').map(c=>c.id)});
+    batch.create(db.doc('seasons/'+season.id),season);
+    await batch.commit();
   }
   const count = Number(args.seats||args.invites||8);
   if (!Number.isInteger(count) || count<1 || count>8) throw new Error('참가 자리 수는 1~8이어야 합니다.');
@@ -52,66 +57,94 @@ async function init() {
   for (const code of codes) {
     batch.create(db.doc('invites/'+code),{ownerUid:''});
     batch.create(db.doc('invites/'+code+'/packs/welcome'),{kind:'welcome',cards:generate()});
-    prepareSeasonPacks(batch,code,initial.data()?.seasonId || 's1');
+    prepareSeasonPacks(batch,code,initial.data()?.seasonId || 's1',initial.exists ? 1 : 2);
   }
   await batch.commit();
   console.log('등록할 수 있는 참가 자리 '+count+'개를 준비했습니다.');
 }
 
 async function startSeason() {
-  const config = await system.get();
-  const current = config.data();
-  if (!current) throw new Error('리그를 먼저 초기화해 주세요.');
-  const people = (await db.collection('clubs').orderBy('createdAt').limit(9).get()).docs;
-  if (people.length<2 || people.length>8) throw new Error('등록된 구단이 2~8개여야 합니다.');
-  const firstSeason = current.seasonId ? null : await db.doc('seasons/s1').get();
-  const previousId = current.seasonId || (firstSeason.exists ? 's1' : '');
-  if (!previousId) throw new Error('첫 시즌은 구단 두 팀이 등록하면 자동으로 열립니다.');
-  const number = previousId ? Number(previousId.slice(1))+1 : 1;
   const now = Date.now();
-  const previousDoc = firstSeason || await db.doc('seasons/'+previousId).get();
-  const previous = previousDoc.data();
-  const results = await db.collection('seasons/'+previousId+'/results').count().get();
-  if ((previous.rolling && previous.published!==previous.rounds) ||
-    previous.fixtures.length!==results.data().count || previous.fixtures.some(f=>f.kickoff+LIVE_MS>now)) {
-    throw new Error('이전 시즌의 모든 경기가 종료되어야 합니다.');
+  const firstKickoff = args['first-kickoff'] ? Date.parse(args['first-kickoff']) : nextOnlineSlot(now);
+  if (!Number.isFinite(firstKickoff) || firstKickoff!==nextOnlineSlot(firstKickoff-1)) {
+    throw new Error('한국 시간 오전 8시부터 밤 10시까지의 정시를 지정해 주세요.');
   }
-  const previousTable = new Map((await db.collection('seasons/'+previousId+'/table').get()).docs.map(doc=>[doc.id,doc.data().p]));
-  const invites = (await db.collection('invites').get()).docs;
-  const roster = await db.doc('system/roster').get();
-  const firstKickoff = nextMatchSlot(now);
-  const season = {id:'s'+number,number,seed:now,engine:ENGINE_VERSION,rolling:true,openedAt:now,
-    firstKickoff,rounds:ONLINE_ROUNDS,published:0,nextAt:firstKickoff,fixtures:[],rests:[],roundFixtures:[],byMatch:{}};
-  const batch = db.batch();
-  batch.create(db.doc('seasons/'+season.id),season);
-  batch.update(system,{seasonId:season.id},{lastUpdateTime:config.updateTime});
-  if (previous.rolling) {
-    const cutoff=roundKickoff(previous.firstKickoff,previous.rounds-1);
-    const teams=people.filter(doc=>doc.data().createdAt.toMillis()<cutoff).map(doc=>{
-      const club=doc.data();
-      return {id:doc.id,name:club.name,owner:club.owner,lineup:defaultLineup(club.owned,cards)};
-    });
-    const byeSlots=previous.rests.map((id,i)=>({id,round:i+1,kickoff:roundKickoff(previous.firstKickoff,i)}));
-    batch.update(previousDoc.ref,{teams,byeSlots},{lastUpdateTime:previousDoc.updateTime});
-  }
-  const enrolled = {};
-  for (const doc of people) {
-    const club = doc.data();
-    const name = club.nextName||club.name, owner=club.nextOwner||club.owner;
-    enrolled[doc.id]={name,owner,at:club.createdAt};
-    const pastPacks = [...club.pastPacks];
-    for (const count of MILESTONES.filter(count=>(previousTable.get(doc.id)||0)>=count)) {
-      const id = 'g-'+previousId+'-'+count;
-      if (!club.receiptIds.includes(id)) pastPacks.push(id);
+  const outcome = await db.runTransaction(async tx=>{
+    const [config,roster,clubList,inviteList] = await Promise.all([
+      tx.get(system),tx.get(db.doc('system/roster')),
+      tx.get(db.collection('clubs').orderBy('createdAt').limit(9)),tx.get(db.collection('invites')),
+    ]);
+    const current = config.data();
+    if (!current) throw new Error('리그를 먼저 초기화해 주세요.');
+    const people = clubList.docs;
+    if (people.length>8) throw new Error('등록된 구단은 최대 8개입니다.');
+    const previousDoc = await tx.get(db.doc('seasons/'+(current.seasonId || 's1')));
+    const previous = previousDoc.data();
+    if (args['first-kickoff'] && previous?.format===2 && !previous.closedAt && previous.firstKickoff===firstKickoff) {
+      return {season:previous,clubs:people.length,unchanged:true};
     }
-    batch.update(doc.ref,{name,owner,nextName:'',nextOwner:'',pastPacks},{lastUpdateTime:doc.updateTime});
-  }
-  if (roster.exists) batch.update(roster.ref,{members:enrolled},{lastUpdateTime:roster.updateTime});
-  else batch.create(roster.ref,{members:enrolled});
-  for (const invite of invites) prepareSeasonPacks(batch,invite.id,season.id);
-  await batch.commit();
-  console.log(season.number+'시즌 · '+people.length+'개 구단 · '+season.rounds+'라운드');
-  console.log('첫 경기 '+new Intl.DateTimeFormat('ko-KR',{dateStyle:'full',timeStyle:'short',timeZone:'Asia/Seoul'}).format(firstKickoff));
+    if (firstKickoff<=now) throw new Error('개막 시각은 현재 시각 이후여야 합니다.');
+    const previousResults = previous ? await tx.get(previousDoc.ref.collection('results')) : null;
+    const results = Object.fromEntries((previousResults?.docs || []).map(doc=>[doc.id,doc.data()]));
+    const finished = !previous || seasonFinished(previous,results,now);
+    if (!finished && !argv.includes('--close-current')) throw new Error('이전 시즌의 모든 경기가 종료되어야 합니다.');
+    const started = (previous?.fixtures || []).filter(f=>!f.cancelled && f.kickoff<=now);
+    if (started.some(f=>f.kickoff+LIVE_MS>now)) throw new Error('진행 중인 생중계가 끝난 뒤 다시 실행해 주세요.');
+    const entries = (id,fixture)=>previousDoc.ref.collection('lineups').doc(id).collection('entries')
+      .where('at','<',Timestamp.fromMillis(fixture.kickoff)).orderBy('at','desc').limit(1);
+    const fallback = id=>previous.teams?.find(team=>team.id===id)?.lineup || defaultLineup(current.starterIds,cards);
+    const missing = await Promise.all(started.filter(f=>!results[f.id]).map(async fixture=>{
+      const [home,away] = await Promise.all([tx.get(entries(fixture.home,fixture)),tx.get(entries(fixture.away,fixture))]);
+      const match = playoffResult(simulateMatch(previous,fixture,home.docs[0]?.data().lineup || fallback(fixture.home),
+        away.docs[0]?.data().lineup || fallback(fixture.away),cards),fixture);
+      return [fixture.id,{...match,settledAt:FieldValue.serverTimestamp(),tab:'season-close'}];
+    }));
+    const complete = {...results,...Object.fromEntries(missing)};
+    const regularPlayed = new Map();
+    for (const fixture of previous?.fixtures || []) {
+      if (!fixture.playoff && complete[fixture.id]) {
+        for (const id of [fixture.home,fixture.away]) regularPlayed.set(id,(regularPlayed.get(id)||0)+1);
+      }
+    }
+    const season = newOnlineSeason(previous ? previous.number+1 : 1,now,firstKickoff);
+    if (previous) {
+      const oldRoster=roster.data()?.members || {};
+      const cutoff=finished && previous.format!==2 && previous.rolling ?
+        roundKickoff(previous.firstKickoff,previous.rounds-1) : now+1;
+      const admitted=previous.format===2 ? new Set(seasonMembers(previous,oldRoster)) : null;
+      const teams=previous.teams || people.filter(doc=>doc.data().createdAt.toMillis()<cutoff && (!admitted || admitted.has(doc.id))).map(doc=>{
+        const club=doc.data();
+        return {id:doc.id,name:club.name,owner:club.owner,joinedAt:club.createdAt.toMillis(),lineup:defaultLineup(club.owned,cards)};
+      });
+      const byeSlots=previous.byeSlots || (previous.rests || []).map((id,i)=>({id,round:i+1,kickoff:roundKickoff(previous.firstKickoff,i)}));
+      for (const [id,match] of missing) tx.create(previousDoc.ref.collection('results').doc(id),match);
+      for (const [id,count] of regularPlayed) {
+        const lastMatch = previous.fixtures.findLast(f=>!f.playoff && complete[f.id] && (f.home===id || f.away===id)).id;
+        tx.set(previousDoc.ref.collection('table').doc(id),{p:count,lastMatch});
+      }
+      const fixtures = previous.fixtures.map(f=>complete[f.id] ? f : {...f,cancelled:true});
+      tx.update(previousDoc.ref,{teams,byeSlots,fixtures,closedAt:now,earlyClose:!finished});
+    }
+    tx.create(db.doc('seasons/'+season.id),season);
+    tx.update(system,{seasonId:season.id});
+    const enrolled = {};
+    for (const doc of people) {
+      const club = doc.data();
+      const name = club.nextName||club.name, owner=club.nextOwner||club.owner;
+      enrolled[doc.id]={name,owner,at:club.createdAt};
+      const pastPacks = new Set(club.pastPacks);
+      if (previous) for (const count of (previous.format===2 ? [4] : MILESTONES)) {
+        const id = 'g-'+previous.id+'-'+count;
+        if ((regularPlayed.get(doc.id)||0)>=count && !club.receiptIds.includes(id)) pastPacks.add(id);
+      }
+      tx.update(doc.ref,{name,owner,nextName:'',nextOwner:'',pastPacks:[...pastPacks]});
+    }
+    tx.set(roster.ref,{members:enrolled});
+    for (const invite of inviteList.docs) prepareSeasonPacks(tx,invite.id,season.id,2);
+    return {season,clubs:people.length,closed:previous?.id || '',settled:missing.length};
+  });
+  console.log(JSON.stringify({season:outcome.season.id,clubs:outcome.clubs,closed:outcome.closed,settled:outcome.settled,
+    alreadyScheduled:!!outcome.unchanged,firstKickoff:new Date(outcome.season.firstKickoff).toISOString()}));
 }
 try {
   if (command==='init') await init();

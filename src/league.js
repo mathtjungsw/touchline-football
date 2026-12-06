@@ -1,0 +1,196 @@
+import {ENGINE_VERSION,LIVE_MS,randomFrom,standings} from './game.js';
+
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const SEOUL = 9 * HOUR;
+const HOME_AWAY_LIMIT = 2;
+export const playoffName = {8:'8강',4:'준결승',2:'결승'};
+
+export function nextOnlineSlot(now) {
+  const midnight = Math.floor((now+SEOUL)/DAY)*DAY-SEOUL;
+  const hour = Math.max(8,Math.floor((now-midnight)/HOUR)+1);
+  return hour<=22 ? midnight+hour*HOUR : midnight+DAY+8*HOUR;
+}
+
+export function newOnlineSeason(number,now,firstKickoff=nextOnlineSlot(now)) {
+  return {
+    id:'s'+number,number,format:2,engine:ENGINE_VERSION,seed:Math.floor(now),rolling:true,
+    openedAt:Math.floor(now),firstKickoff,nextAt:firstKickoff,phase:'regular',
+    published:0,founders:[],counts:{},fixtures:[],byMatch:{},byeSlots:[],regularEnd:0,
+    pending:0,lastSavedMatch:'',roundFixtures:[],activeIds:[],seeds:[],playoff:0,champion:'',
+  };
+}
+
+export function memberTime(member) {
+  return member.at.toMillis();
+}
+
+export function regularSlot(season,members) {
+  if (season.published) return season.nextAt;
+  const times = Object.values(members).map(memberTime).sort((a,b)=>a-b);
+  return times.length<2 ? Infinity : Math.max(season.nextAt,nextOnlineSlot(times[1]));
+}
+
+export function seasonMembers(season,members) {
+  if (season.seeds.length) return season.seeds;
+  return Object.keys(members).filter(id=>!season.regularEnd || memberTime(members[id])<=season.regularEnd);
+}
+
+function canCompleteFounders(founders,available,counts) {
+  let home = 0;
+  let away = 0;
+  let lateHome = 0;
+  let lateAway = 0;
+  let largest = 0;
+  for (const id of available) {
+    const [h,a] = counts[id];
+    const missingHome = HOME_AWAY_LIMIT-h;
+    const missingAway = HOME_AWAY_LIMIT-a;
+    if (founders.includes(id)) {
+      home += missingHome;
+      away += missingAway;
+      largest = Math.max(largest,missingHome+missingAway);
+    } else {
+      lateHome += missingHome;
+      lateAway += missingAway;
+    }
+  }
+  // Only same-club pairings are forbidden. Match as many required home and away places as possible.
+  const pairs = Math.min(home,away,home+away-largest);
+  return home-pairs<=lateAway && away-pairs<=lateHome;
+}
+
+function scheduleChange(season,fixtures,nextAt) {
+  return {
+    published:season.published+1,nextAt,
+    fixtures:season.fixtures.concat(fixtures),roundFixtures:fixtures,
+    activeIds:fixtures.flatMap(game=>[game.home,game.away]),
+    byMatch:{...season.byMatch,...Object.fromEntries(fixtures.map(f=>[f.id,f]))},
+    pending:season.pending+fixtures.length,
+  };
+}
+
+export function planRegularRound(season,members) {
+  if (season.regularEnd) return null;
+  const kickoff = regularSlot(season,members);
+  if (!Number.isFinite(kickoff)) return null;
+  const available = Object.keys(members).filter(id=>memberTime(members[id])<kickoff).sort();
+  const founders = season.founders.length ? season.founders : available;
+  const counts = Object.fromEntries(available.map(id=>[id,[...(season.counts[id] || [0,0])]]));
+  const eligible = available.filter(id=>counts[id].some(n=>n<HOME_AWAY_LIMIT));
+  const meetings = new Map();
+  for (const fixture of season.fixtures) {
+    const key = [fixture.home,fixture.away].sort().join('|');
+    meetings.set(key,(meetings.get(key) || 0)+1);
+  }
+  const rests = new Map();
+  for (const rest of season.byeSlots) rests.set(rest.id,(rests.get(rest.id)||0)+1);
+  const played = id=>counts[id][0]+counts[id][1];
+  const bonus = id=>20*(rests.get(id)||0)+Number(!founders.includes(id) && !played(id))*300;
+  const round = season.published+1;
+  let best = {score:-Infinity,pairs:[]};
+  function search(remaining,pairs,score) {
+    if (!remaining.length) {
+      if (score>best.score && canCompleteFounders(founders,available,counts)) best={score,pairs:[...pairs]};
+      return;
+    }
+    const [first,...others] = remaining;
+    for (const opponent of others) {
+      const repeats = meetings.get([first,opponent].sort().join('|')) || 0;
+      const benefit = 10000+bonus(first)+bonus(opponent)-80*repeats**2;
+      for (const [home,away] of [[first,opponent],[opponent,first]]) {
+        if (counts[home][0]===HOME_AWAY_LIMIT || counts[away][1]===HOME_AWAY_LIMIT) continue;
+        const balance = counts[away][0]-counts[away][1]-counts[home][0]+counts[home][1];
+        counts[home][0]++;
+        counts[away][1]++;
+        pairs.push([home,away]);
+        search(others.filter(id=>id!==opponent),pairs,score+benefit+balance);
+        pairs.pop();
+        counts[home][0]--;
+        counts[away][1]--;
+      }
+    }
+    search(others,pairs,score);
+  }
+  search(eligible,[],0);
+  if (!best.pairs.length) return null;
+  const fixtures = best.pairs.map(([home,away],index)=>{
+    counts[home][0]++;
+    counts[away][1]++;
+    return {id:'r'+round+'m'+(index+1),round,kickoff,home,away};
+  });
+  const participants = new Set(best.pairs.flat());
+  const byeSlots = eligible.filter(id=>!participants.has(id)).map(id=>({id,round,kickoff}));
+  const complete = founders.every(id=>counts[id].every(n=>n===HOME_AWAY_LIMIT));
+  return {
+    ...scheduleChange(season,fixtures,nextOnlineSlot(kickoff)),founders,
+    counts:Object.fromEntries(Object.entries(counts).filter(([,places])=>places.some(Boolean))),
+    byeSlots:season.byeSlots.concat(byeSlots),regularEnd:complete ? kickoff+LIVE_MS : 0,
+  };
+}
+
+const bracketOrder = {2:[1,2],4:[1,4,2,3],8:[1,8,4,5,2,7,3,6]};
+
+export function bracketRounds(seeds,results) {
+  const size = seeds.length<=2 ? 2 : seeds.length<=4 ? 4 : 8;
+  let entrants = bracketOrder[size].map(seed=>seeds[seed-1] || '');
+  const rounds = [];
+  for (let level=size;level>=2;level/=2) {
+    const games = [];
+    const winners = [];
+    for (let index=0;index<entrants.length;index+=2) {
+      const slot = index/2+1;
+      const id = 'p'+level+'m'+slot;
+      const known = entrants.slice(index,index+2).every(team=>team!==null);
+      let [home,away] = entrants.slice(index,index+2);
+      if (home && away && seeds.indexOf(home)>seeds.indexOf(away)) [home,away]=[away,home];
+      const result = results[id];
+      const winner = known ? home && away ? (result ? matchWinner(result) : null) : home || away : null;
+      games.push({id,home,away,winner,bye:known && !!winner && (!home || !away)});
+      winners.push(winner);
+    }
+    rounds.push({level,games});
+    entrants=winners;
+  }
+  return rounds;
+}
+
+export function playoffResult(result,fixture) {
+  if (!fixture.playoff || result.homeGoals!==result.awayGoals) return result;
+  const random = randomFrom([fixture.id,fixture.kickoff,result.home,result.away,result.homeLineup.ids,result.awayLineup.ids].join('|'));
+  const base = 2+Math.floor(random()*4);
+  const kicks = random()<.5 ? [base+1,base] : [base,base+1];
+  return {...result,kicks};
+}
+
+export function matchWinner(result) {
+  const [home,away] = result.kicks || [result.homeGoals,result.awayGoals];
+  return home===away ? null : home>away ? result.home : result.away;
+}
+
+export function phaseDue(season,now) {
+  if (!season || season.closedAt || season.pending) return false;
+  if (season.phase==='regular') return !!season.regularEnd && season.regularEnd<=now;
+  return season.phase==='playoff' && season.roundFixtures[0].kickoff+LIVE_MS<=now;
+}
+
+export function advancePlayoff(season,teams,results,now) {
+  if (!phaseDue(season,now)) return null;
+  if (season.fixtures.some(game=>!results[game.id])) return null;
+  const seeds = season.seeds.length ? season.seeds : standings({...season,teams},results,now).map(team=>team.id);
+  if (seeds.length<2) return null;
+  if (season.playoff===2) {
+    const champion = matchWinner(results.p2m1);
+    return champion ? {phase:'finished',champion} : null;
+  }
+  const rounds = bracketRounds(seeds,results);
+  const next = season.playoff ? rounds.find(stage=>stage.level===season.playoff/2) : rounds[0];
+  const kickoff = nextOnlineSlot(now);
+  const fixtures = next.games.filter(game=>game.home && game.away).map(game=>({
+    id:game.id,home:game.home,away:game.away,round:season.published+1,kickoff,playoff:next.level,
+  }));
+  if (!fixtures.length) return null;
+  return {
+    ...scheduleChange(season,fixtures,kickoff),phase:'playoff',seeds,playoff:next.level,
+  };
+}

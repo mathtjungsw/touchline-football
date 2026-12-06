@@ -4,6 +4,7 @@ import test from 'node:test';
 import {assertFails,assertSucceeds,initializeTestEnvironment} from '@firebase/rules-unit-testing';
 import {collection,deleteDoc,doc,getDoc,getDocs,limit,orderBy,query,serverTimestamp,setDoc,Timestamp,updateDoc,where,writeBatch} from 'firebase/firestore';
 import {applyPack,createStarter,defaultLineup,makeSeason,nextMatchSlot,planOnlineRound,roundKickoff,simulateMatch} from '../src/game.js';
+import {advancePlayoff,newOnlineSeason,nextOnlineSlot,planRegularRound,playoffResult} from '../src/league.js';
 
 const data=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8')).cards;
 const cards=new Map(data.map(card=>[card.id,card]));
@@ -15,6 +16,149 @@ const season=makeSeason(1,teams,origin,origin);
 const fixture=season.fixtures[0];
 const result=simulateMatch(season,fixture,lineup,lineup,cards);
 const pack=[owned[0],owned[0],data.find(card=>!owned.includes(card.id)).id];
+
+function publishOnline(db,change) {
+  const batch=writeBatch(db);
+  batch.update(doc(db,'seasons','s2'),change);
+  for (const game of change.roundFixtures || []) batch.set(doc(db,'seasons','s2','fixtures',game.id),game);
+  return batch.commit();
+}
+
+test('regular quotas, last-minute entrants and playoff winners are saved atomically',async()=>{
+  const env=await initializeTestEnvironment({
+    projectId:'demo-touchline-rules',
+    firestore:{host:'127.0.0.1',port:8280,rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')},
+  });
+  try {
+    await env.clearFirestore();
+    const kickoff=nextOnlineSlot(Date.now()-48*3600000);
+    const lastKickoff=[1,2,3].reduce(at=>nextOnlineSlot(at),kickoff);
+    const member=(name,at)=>({name,owner:name,at:Timestamp.fromMillis(at)});
+    const members={alice:member('alice',kickoff-2000),bob:member('bob',kickoff-1000),carol:member('carol',lastKickoff)};
+    let online=newOnlineSeason(2,kickoff-1000,kickoff);
+    const user=env.authenticatedContext('alice').firestore();
+    const seasonPath=doc(user,'seasons','s2');
+    const records={};
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const admin=ctx.firestore();
+      const batch=writeBatch(admin);
+      batch.set(doc(admin,'system','league'),{seasonId:'s2',starterIds:owned,keepers:[]});
+      batch.set(doc(admin,'system','roster'),{members});
+      for (const id of Object.keys(members)) batch.set(doc(admin,'clubs',id),{owned});
+      batch.set(doc(admin,'seasons','s2'),online);
+      await batch.commit();
+    });
+    for (let index=0;index<4;index++) {
+      const change=planRegularRound(online,members);
+      if (!index) await assertFails(publishOnline(user,{...change,counts:{...change.counts,alice:[3,0]}}));
+      await assertSucceeds(publishOnline(user,change));
+      online={...online,...change};
+    }
+    assert.equal(online.regularEnd,lastKickoff+120000);
+    const played={alice:0,bob:0};
+    async function settle(fixture) {
+      const tab='v2-rules-test';
+      await assertSucceeds(setDoc(doc(user,'seasons','s2','leases',fixture.id),{uid:'alice',tab,until:Date.now()+20000}));
+      const result=playoffResult(simulateMatch(online,fixture,lineup,lineup,cards),fixture);
+      const batch=writeBatch(user);
+      batch.set(doc(user,'seasons','s2','results',fixture.id),{...result,tab,settledAt:serverTimestamp()});
+      batch.update(seasonPath,{pending:online.pending-1,lastSavedMatch:fixture.id});
+      if (!fixture.playoff) for (const id of [fixture.home,fixture.away]) {
+        batch.set(doc(user,'seasons','s2','table',id),{p:++played[id],lastMatch:fixture.id});
+      }
+      await assertSucceeds(batch.commit());
+      online={...online,pending:online.pending-1,lastSavedMatch:fixture.id};
+      records[fixture.id]=result;
+    }
+    for (const fixture of online.fixtures) await settle(fixture);
+    const eligible=Object.entries(members).map(([id,m])=>({id,name:m.name,joinedAt:m.at.toMillis()}));
+    const semi=advancePlayoff(online,eligible,records,Date.now());
+    assert.equal(semi.seeds.at(-1),'carol');
+    assert.equal(semi.playoff,4);
+    await assertSucceeds(publishOnline(user,semi));
+    online={...online,...semi};
+    await assertFails(updateDoc(seasonPath,{seeds:[...online.seeds].reverse()}));
+    async function elapsedRound() {
+      const actual=Date.now()-130000;
+      const upcoming=new Set(online.roundFixtures.map(f=>f.id));
+      const fixtures=online.fixtures.map(f=>upcoming.has(f.id) ? {...f,kickoff:actual} : f);
+      const change={fixtures,roundFixtures:fixtures.filter(f=>upcoming.has(f.id)),
+        byMatch:Object.fromEntries(fixtures.map(f=>[f.id,f])),nextAt:actual};
+      await env.withSecurityRulesDisabled(ctx=>updateDoc(doc(ctx.firestore(),'seasons','s2'),change));
+      online={...online,...change};
+    }
+    await elapsedRound();
+    await settle(online.roundFixtures[0]);
+    const final=advancePlayoff(online,eligible,records,Date.now());
+    assert.equal(final.playoff,2);
+    await assertSucceeds(publishOnline(user,final));
+    online={...online,...final};
+    await elapsedRound();
+    await settle(online.roundFixtures[0]);
+    const finish=advancePlayoff(online,eligible,records,Date.now());
+    await assertSucceeds(updateDoc(seasonPath,finish));
+    assert.equal((await getDoc(seasonPath)).data().champion,finish.champion);
+    assert.equal((await getDoc(doc(user,'seasons','s2','table','alice'))).data().p,4);
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test('rules accept four concurrent fixtures and the eight-team tournament bracket',async()=>{
+  const env=await initializeTestEnvironment({
+    projectId:'demo-touchline-rules',
+    firestore:{host:'127.0.0.1',port:8280,rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')},
+  });
+  try {
+    await env.clearFirestore();
+    const kickoff=nextOnlineSlot(Date.now()-48*3600000);
+    const ids=Array.from({length:8},(_,i)=>'team'+i);
+    const members=Object.fromEntries(ids.map(id=>[id,{name:id,owner:id,at:Timestamp.fromMillis(kickoff-1000)}]));
+    let online=newOnlineSeason(2,kickoff-1000,kickoff);
+    const user=env.authenticatedContext(ids[0]).firestore();
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const admin=ctx.firestore();
+      const batch=writeBatch(admin);
+      batch.set(doc(admin,'system','league'),{seasonId:'s2',starterIds:owned,keepers:[]});
+      batch.set(doc(admin,'system','roster'),{members});
+      batch.set(doc(admin,'clubs',ids[0]),{owned});
+      batch.set(doc(admin,'seasons','s2'),online);
+      await batch.commit();
+    });
+    while (!online.regularEnd) {
+      const change=planRegularRound(online,members);
+      await assertSucceeds(publishOnline(user,change)).catch(error=>{
+        throw new Error('Eight-team regular round '+change.published,{cause:error});
+      });
+      online={...online,...change};
+    }
+    const teams=ids.map(id=>({id,name:id,joinedAt:kickoff-1000}));
+    const results=Object.fromEntries(online.fixtures.map(f=>[f.id,simulateMatch(online,f,lineup,lineup,cards)]));
+    online={...online,pending:0};
+    await env.withSecurityRulesDisabled(ctx=>updateDoc(doc(ctx.firestore(),'seasons','s2'),{pending:0}));
+    const quarterfinal=advancePlayoff(online,teams,results,Date.now());
+    await assertSucceeds(publishOnline(user,quarterfinal)).catch(error=>{throw new Error('Quarterfinal seeding',{cause:error});});
+    assert.equal(quarterfinal.roundFixtures.length,4);
+    const playedAt=Date.now()-130000;
+    const quarterfinals=quarterfinal.roundFixtures.map(f=>({...f,kickoff:playedAt}));
+    for (const game of quarterfinals) results[game.id]=playoffResult(simulateMatch(online,game,lineup,lineup,cards),game);
+    const fixtures=online.fixtures.concat(quarterfinals);
+    online={...online,...quarterfinal,pending:0,fixtures,roundFixtures:quarterfinals,nextAt:playedAt,
+      byMatch:Object.fromEntries(fixtures.map(f=>[f.id,f]))};
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const admin=ctx.firestore();
+      const batch=writeBatch(admin);
+      batch.set(doc(admin,'seasons','s2'),online);
+      for (const game of quarterfinals) batch.set(doc(admin,'seasons','s2','results',game.id),results[game.id]);
+      await batch.commit();
+    });
+    const semifinal=advancePlayoff(online,teams,results,Date.now());
+    await assertSucceeds(publishOnline(user,semifinal)).catch(error=>{throw new Error('Semifinal advancement',{cause:error});});
+    assert.equal(semifinal.roundFixtures.length,2);
+  } finally {
+    await env.cleanup();
+  }
+});
 
 test('Firestore restricts club ownership, pack reveal, lineups and atomic result publishing',async()=>{
   const env=await initializeTestEnvironment({
