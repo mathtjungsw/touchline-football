@@ -170,7 +170,8 @@
   #touchline .tl-dialog h2{font-size:19px;font-weight:780}
   #touchline .tl-dialog form{display:grid;gap:10px}
   #touchline .tl-dialog label{display:grid;gap:4px;color:var(--muted);font-size:12px;font-weight:670}
-  #touchline .tl-dialog input{width:100%;min-height:40px;border:1px solid var(--line);border-radius:6px;background:var(--surface-hi);color:var(--text);padding:7px 8px;font-size:16px}
+  #touchline .tl-dialog :is(input,textarea){width:100%;min-height:40px;border:1px solid var(--line);border-radius:6px;background:var(--surface-hi);color:var(--text);padding:7px 8px;font:inherit;font-size:16px}
+  #touchline .tl-dialog textarea{min-height:130px;resize:vertical}
   #touchline .tl-dialog progress{width:100%;height:11px;accent-color:var(--accent)}
   #touchline .tl-dialog-close{width:31px;min-height:31px;padding:0;font-size:20px}
   #touchline .tl-screen-reader{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -215,7 +216,7 @@
     #touchline .tl-nav button,#touchline .tl-btn,#touchline .tl-select select,#touchline .tl-sub{min-height:44px}
     #touchline .tl-token{min-height:44px}
   }
-  @media(max-width:350px){
+  @media(max-width:410px){
     #touchline .tl-nav button{padding-inline:4px;font-size:12px}
   }
 
@@ -246,6 +247,17 @@
   #touchline #tl-schedule{max-height:620px;overflow:auto}
   #touchline .tl-event-static{cursor:default}
   #touchline .tl-event-static:hover{background:transparent}
+  #touchline .tl-feedback-intro{margin-top:6px}
+  #touchline .tl-feedback-posts{display:grid;gap:8px;max-width:940px}
+  #touchline .tl-feedback-posts .tl-panel{padding:0 14px}
+  #touchline .tl-feedback-summary{cursor:pointer;padding:13px 0;overflow-wrap:anywhere}
+  #touchline .tl-feedback-summary b{font-size:15px}
+  #touchline .tl-feedback-meta{display:block;margin:4px 0 0 17px}
+  #touchline .tl-feedback-body{border-top:1px solid var(--line);padding:12px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+  #touchline .tl-feedback-field{display:grid;gap:4px}
+  #touchline .tl-feedback-actions{padding:0 0 12px}
+  #touchline .tl-feedback-more{margin-top:12px}
+  #touchline #tl-feedback-status:not(:empty){padding-bottom:8px}
   #touchline .tl-credits{padding:0 24px 19px;font-size:11px;color:var(--muted)}
   #touchline .tl-credits a{color:inherit}
   @media(max-width:620px){

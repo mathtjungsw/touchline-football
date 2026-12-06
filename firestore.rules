@@ -6,9 +6,15 @@ service cloud.firestore {
     function club(uid) { return /databases/$(db)/documents/clubs/$(uid); }
     function member() { return signed() && exists(club(request.auth.uid)); }
     function config() { return get(/databases/$(db)/documents/system/league).data; }
+    function roster() { return /databases/$(db)/documents/system/roster; }
+    function seasonDoc(sid) { return /databases/$(db)/documents/seasons/$(sid); }
     function seat(code) { return /databases/$(db)/documents/invites/$(code); }
     function deck(code,id) { return get(/databases/$(db)/documents/invites/$(code)/packs/$(id)).data; }
     function fixture(sid,mid) { return /databases/$(db)/documents/seasons/$(sid)/fixtures/$(mid); }
+    function matchFixture(sid,mid) {
+      let s = get(seasonDoc(sid)).data;
+      return s.get('rolling',false) ? s.byMatch[mid] : get(fixture(sid,mid)).data;
+    }
     function lease(sid,mid) { return /databases/$(db)/documents/seasons/$(sid)/leases/$(mid); }
     function result(sid,mid) { return /databases/$(db)/documents/seasons/$(sid)/results/$(mid); }
     function table(sid,uid) { return /databases/$(db)/documents/seasons/$(sid)/table/$(uid); }
@@ -18,7 +24,7 @@ service cloud.firestore {
         owner is string && owner.size() >= 1 && owner.size() <= 16;
     }
     function clockMs() { return request.time.toMillis(); }
-    function current(sid) { return config().seasonId == sid; }
+    function current(sid) { return config().seasonId == sid || (config().seasonId=='' && sid=='s1'); }
     function lineup(l,owned) {
       return l.keys().hasOnly(['formation','tactic','ids']) && l.formation in ['4-4-2','4-3-3','4-2-3-1'] &&
         l.tactic in ['균형','점유','역습'] && l.ids is list && l.ids.size()==11 && l.ids.toSet().size()==11 &&
@@ -28,6 +34,39 @@ service cloud.firestore {
 
     match /system/league {
       allow get: if signed();
+    }
+    match /system/roster {
+      function memberEntry(uid) {
+        let c = getAfter(club(uid)).data;
+        let entry = request.resource.data.members[uid];
+        return request.resource.data.keys().hasOnly(['members']) && entry.keys().hasOnly(['name','owner','at']) &&
+          entry.name==c.name && entry.owner==c.owner && entry.at==c.createdAt;
+      }
+      allow get: if member();
+      allow create: if signed() && request.resource.data.members.keys().hasOnly([request.auth.uid]) && memberEntry(request.auth.uid);
+      allow update: if signed() && request.resource.data.members.keys().size()<=8 &&
+        request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid]) &&
+        !(request.auth.uid in resource.data.members) && memberEntry(request.auth.uid);
+    }
+    match /feedback/{post} {
+      function validText(data) {
+        return data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+          data.body is string && data.body.size() >= 1 && data.body.size() <= 1500;
+      }
+      function validAuthor(data) {
+        let author = get(club(request.auth.uid)).data;
+        return data.authorId==request.auth.uid && data.clubName==author.name && data.ownerName==author.owner;
+      }
+      allow get: if member();
+      allow list: if member() && request.query.limit>0 && request.query.limit<=21;
+      allow create: if member() &&
+        request.resource.data.keys().hasOnly(['title','body','authorId','clubName','ownerName','createdAt','updatedAt','version']) &&
+        validText(request.resource.data) && validAuthor(request.resource.data) && request.resource.data.version==0 &&
+        request.resource.data.createdAt==request.time && request.resource.data.updatedAt==request.time;
+      allow update: if own(resource.data.authorId) && member() && changes(['title','body','updatedAt','version']) &&
+        validText(request.resource.data) && request.resource.data.updatedAt==request.time &&
+        request.resource.data.version==resource.data.version+1;
+      allow delete: if own(resource.data.authorId) && member();
     }
     match /clock/{uid} {
       allow get: if own(uid);
@@ -55,7 +94,9 @@ service cloud.firestore {
       function canOpen(old,c,pack) {
         return pack.kind=='welcome' ||
           (pack.kind=='reward' && (c.pendingPack in old.pastPacks ||
-            (current(pack.seasonId) && clockMs()>=pack.unlockAt && get(table(pack.seasonId,uid)).data.p>=pack.milestone))) ||
+            (current(pack.seasonId) && get(table(pack.seasonId,uid)).data.p>=pack.milestone &&
+              (pack.unlockAt>0 ? clockMs()>=pack.unlockAt :
+                clockMs()>=get(result(pack.seasonId,get(table(pack.seasonId,uid)).data.lastMatch)).data.kickoff+120000)))) ||
           (pack.kind=='position' && current(pack.seasonId) && old.tickets>=4);
       }
       function openPack(old,c) {
@@ -80,11 +121,88 @@ service cloud.firestore {
       );
     }
     match /seasons/{sid} {
+      function utcTime(at) { return at%86400000; }
+      function slot(at) { return at is int && at%3600000==0 && utcTime(at)>=36000000 && utcTime(at)<=46800000; }
+      function priorSlot(at) { return at-(utcTime(at)==36000000 ? 75600000 : 3600000); }
+      function opening(c,members) {
+        let a = members[c.openers[0]].at.toMillis();
+        let b = members[c.openers[1]].at.toMillis();
+        let rollout = config().get('scheduleFrom',0);
+        return c.openers.size()==2 && c.openers[0]!=c.openers[1] && c.openedAt>=a && c.openedAt>=b &&
+          c.openedAt>=rollout && (c.openedAt==a || c.openedAt==b || c.openedAt==rollout) && slot(c.firstKickoff) && c.firstKickoff>c.openedAt &&
+          priorSlot(c.firstKickoff)<=c.openedAt;
+      }
+      function validFirst(c) {
+        return sid=='s1' && current(sid) &&
+          c.keys().hasOnly(['id','number','seed','engine','rolling','firstKickoff','openedAt','openers','rounds','published','nextAt','fixtures','rests','roundFixtures','byMatch']) &&
+          c.id==sid && c.number==1 && c.seed==c.openedAt && c.engine=='1' && c.rolling==true &&
+          c.rounds==14 && c.published==0 && c.nextAt==c.firstKickoff && c.fixtures==[] && c.rests==[] &&
+          c.roundFixtures==[] && c.byMatch=={} && opening(c,get(roster()).data.members);
+      }
+      function verifiedFixture(f,round,at,pool,index) {
+        return f.keys().hasOnly(['id','round','kickoff','home','away']) && f.round==round && f.kickoff==at &&
+          f.home in pool && f.away in pool && f.home!=f.away &&
+          index[f.id]==f;
+      }
+      function validRoundCollection(c,at,rest) {
+        let games = c.roundFixtures;
+        let n = games.size();
+        return n>=1 && n<=4 &&
+          verifiedFixture(games[0],c.published,at,c.activeIds,c.byMatch) &&
+          (n<2 || verifiedFixture(games[1],c.published,at,c.activeIds,c.byMatch)) &&
+          (n<3 || verifiedFixture(games[2],c.published,at,c.activeIds,c.byMatch)) &&
+          (n<4 || verifiedFixture(games[3],c.published,at,c.activeIds,c.byMatch)) &&
+          c.activeIds.size()==n*2+(rest=='' ? 0 : 1) &&
+          uniqueTeams(games,rest);
+      }
+      function sides(f) { return [f.home,f.away]; }
+      function uniqueTeams(games,rest) {
+        let ids = sides(games[0]).concat(games.size()>1 ? sides(games[1]) : [])
+          .concat(games.size()>2 ? sides(games[2]) : []).concat(games.size()>3 ? sides(games[3]) : [])
+          .concat(rest=='' ? [] : [rest]);
+        return ids.size()==ids.toSet().size();
+      }
+      function included(id,members,at,active) {
+        return (members[id].at.toMillis()<at)==(id in active);
+      }
+      function correctTeams(members,at,active) {
+        let ids = members.keys();
+        let n = ids.size();
+        return active.toSet().hasOnly(ids) &&
+          (n<1 || included(ids[0],members,at,active)) &&
+          (n<2 || included(ids[1],members,at,active)) &&
+          (n<3 || included(ids[2],members,at,active)) &&
+          (n<4 || included(ids[3],members,at,active)) &&
+          (n<5 || included(ids[4],members,at,active)) &&
+          (n<6 || included(ids[5],members,at,active)) &&
+          (n<7 || included(ids[6],members,at,active)) &&
+          (n<8 || included(ids[7],members,at,active));
+      }
+      function roundTeams(c,at,members) {
+        let rest = c.rests[c.published-1];
+        return c.activeIds is list && c.activeIds.size()==c.activeIds.toSet().size() &&
+          correctTeams(members,at,c.activeIds) && (rest=='' || rest in c.activeIds) &&
+          validRoundCollection(c,at,rest);
+      }
+      function appendRound(c,old) {
+        let modifications = c.byMatch.diff(old.byMatch);
+        return old.rolling==true && old.published<old.rounds && old.nextAt<=clockMs() &&
+          changes(['published','nextAt','fixtures','rests','roundFixtures','activeIds','byMatch']) && c.published==old.published+1 &&
+          c.nextAt==old.nextAt+(utcTime(old.nextAt)==46800000 ? 75600000 : 3600000) &&
+          modifications.addedKeys().size()==c.roundFixtures.size() &&
+          modifications.affectedKeys()==modifications.addedKeys() &&
+          c.fixtures==old.fixtures.concat(c.roundFixtures) && c.rests.size()==c.published &&
+          c.rests==old.rests.concat([c.rests[c.published-1]]) &&
+          roundTeams(c,old.nextAt,get(roster()).data.members);
+      }
       allow get: if member();
+      allow create: if member() && validFirst(request.resource.data);
+      allow update: if member() && current(sid) && appendRound(request.resource.data,resource.data);
       match /fixtures/{mid} { allow get: if member(); }
       match /lineups/{uid}/entries/{entry} {
         allow read: if member();
-        allow create: if own(uid) && current(sid) && exists(table(sid,uid)) &&
+        allow create: if own(uid) && current(sid) &&
+          (exists(table(sid,uid)) || (get(seasonDoc(sid)).data.rolling==true && uid in get(roster()).data.members)) &&
           request.resource.data.keys().hasOnly(['at','lineup']) && request.resource.data.at==request.time &&
           lineup(request.resource.data.lineup,get(club(uid)).data.owned);
       }
@@ -92,7 +210,7 @@ service cloud.firestore {
         function validLease(c) {
           return member() && current(sid) && c.keys().hasOnly(['uid','tab','until']) && c.uid==request.auth.uid &&
             c.tab is string && c.tab.size()<=48 && c.until>clockMs() && c.until<=clockMs()+30000 &&
-            get(fixture(sid,mid)).data.kickoff<=clockMs() && !exists(result(sid,mid));
+            matchFixture(sid,mid).kickoff<=clockMs() && !exists(result(sid,mid));
         }
         allow get: if member();
         allow create: if validLease(request.resource.data);
@@ -111,7 +229,7 @@ service cloud.firestore {
         }
         allow read: if member();
         allow create: if member() && current(sid) &&
-          settled(request.resource.data,get(fixture(sid,mid)).data,get(lease(sid,mid)).data);
+          settled(request.resource.data,matchFixture(sid,mid),get(lease(sid,mid)).data);
       }
       match /table/{uid} {
         function increment(mid) {
@@ -121,6 +239,11 @@ service cloud.firestore {
             changes(['p','lastMatch']) && request.resource.data.p==resource.data.p+1;
         }
         allow get: if member();
+        allow create: if member() && current(sid) && get(seasonDoc(sid)).data.rolling==true &&
+          request.resource.data.keys().hasOnly(['p','lastMatch']) && request.resource.data.p==1 &&
+          !exists(result(sid,request.resource.data.lastMatch)) &&
+          (getAfter(result(sid,request.resource.data.lastMatch)).data.home==uid ||
+            getAfter(result(sid,request.resource.data.lastMatch)).data.away==uid);
         allow update: if member() && current(sid) && increment(request.resource.data.lastMatch);
       }
     }

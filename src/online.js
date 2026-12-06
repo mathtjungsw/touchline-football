@@ -5,10 +5,12 @@ import {
 } from 'firebase/auth';
 import {
   addDoc, collection, connectFirestoreEmulator, doc, getDocFromServer, getDocsFromServer,
-  getFirestore, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc,
+  getFirestore, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, startAfter,
   Timestamp, updateDoc, where,
 } from 'firebase/firestore';
-import { applyPack, simulateMatch, validateLineup } from './game.js';
+import {
+  applyPack,defaultLineup,ENGINE_VERSION,nextMatchSlot,ONLINE_ROUNDS,planOnlineRound,roundKickoff,simulateMatch,validateLineup,
+} from './game.js';
 import { emulatorProject, firebaseConfig } from './firebase-settings.js';
 
 const ACK_LIMIT = 12_000;
@@ -40,21 +42,41 @@ export function createOnlineStore(dataset) {
   }
   const cards = new Map(dataset.map(p => [p.id,p]));
   const configRef = doc(db,'system','league');
+  const rosterRef = doc(db,'system','roster');
   const clubRef = () => doc(db,'clubs',auth.currentUser.uid);
   const tab = crypto.randomUUID();
   let profile, config, season, submitted, listener, subscriptions = [], seasonSubscriptions = [];
   let boundSeasonId = '';
+  let members = {}, rosterStop, enrollment, rosterReady = false;
   let resultMap = {}, error = '', loading = true, syncAt = -Infinity, baseTime = Date.now(), baseTick = performance.now();
   let clockReady = false, clockWork;
   const now = () => baseTime + performance.now() - baseTick;
   const entries = (seasonId,uid) => collection(db,'seasons',seasonId,'lineups',uid,'entries');
   const activeUid = () => auth.currentUser?.uid;
   const ref = (id,area,key) => doc(db,'seasons',id,area,key);
+  const activeId = () => config?.seasonId || 's1';
+  const canOpen = () => config && !config.seasonId && Object.keys(members).length>=2;
+  const scheduleDue = () => (!season && canOpen()) ||
+    (season?.rolling && season.published<season.rounds && season.nextAt<=now());
+  const teamsFor = (roster,cutoff = Infinity) => Object.entries(roster)
+    .filter(([,p])=>p.at.toMillis()<cutoff)
+    .map(([id,p])=>({id,name:p.name,owner:p.owner,lineup:defaultLineup(config.starterIds,cards)}));
+
+  function viewSeason() {
+    if (!season?.rolling) return season;
+    if (!rosterReady || !config) return null;
+    const teams = teamsFor(members,roundKickoff(season.firstKickoff,season.rounds-1));
+    const next = season.published<season.rounds ? planOnlineRound(season,members) : null;
+    const rests = season.rests.map((id,i)=>({id,round:i+1,kickoff:roundKickoff(season.firstKickoff,i)}));
+    if (next) rests.push({id:next.rest,round:season.published+1,kickoff:season.nextAt});
+    return {...season,teams,fixtures:season.fixtures.concat(next?.fixtures||[]),byeSlots:rests};
+  }
 
   function publish() {
+    const display = viewSeason();
     listener?.({
-      club:profile,season,results:resultMap,submitted,loading,error,
-      needsLogin:!activeUid() && !loading, waiting:!!profile && (!season || !season.teams.some(team=>team.id===activeUid())),
+      club:profile,season:display,results:resultMap,submitted,loading,error,schedulePending:!!scheduleDue(),
+      needsLogin:!activeUid() && !loading, waiting:!!profile && !display?.teams?.some(team=>team.id===activeUid()),
       archives:season ? Array.from({length:season.number-1},(_,i)=>({id:'s'+(season.number-i-1),number:season.number-i-1})) : [],
     });
   }
@@ -94,8 +116,23 @@ export function createOnlineStore(dataset) {
     },failed));
   }
   function syncSeasonSubscription() {
-    const id = profile ? config?.seasonId || '' : '';
+    const id = profile && config ? activeId() : '';
     if (id!==boundSeasonId) bindSeason(id);
+  }
+  function syncRosterSubscription() {
+    if (!profile || rosterStop) return;
+    rosterStop = onSnapshot(rosterRef,snap=>{
+      members = snap.data()?.members || {};
+      rosterReady = true;
+      const uid = activeUid();
+      if (uid && profile?.createdAt && !members[uid] && !enrollment) {
+        const {name,owner,createdAt:at} = profile;
+        enrollment = setDoc(rosterRef,{members:{[uid]:{name,owner,at}}},{merge:true})
+          .catch(err=>{ if (err.code!=='permission-denied') failed(err); })
+          .finally(()=>{ enrollment=undefined; });
+      }
+      publish();
+    },failed);
   }
   async function syncClock() {
     if (clockWork) return clockWork;
@@ -117,6 +154,11 @@ export function createOnlineStore(dataset) {
     subscriptions.forEach(stop=>stop());
     subscriptions = [];
     unsubscribeSeason();
+    rosterStop?.();
+    rosterStop=undefined;
+    rosterReady=false;
+    enrollment=undefined;
+    members={};
     profile = config = undefined;
     clockReady = false;
     syncAt = -Infinity;
@@ -129,6 +171,7 @@ export function createOnlineStore(dataset) {
     const ready = () => { loading = !(ownRead && configRead); publish(); };
     subscriptions.push(onSnapshot(clubRef(),snap=>{
       profile = snap.data();
+      syncRosterSubscription();
       syncSeasonSubscription();
       ownRead = true;
       ready();
@@ -147,6 +190,42 @@ export function createOnlineStore(dataset) {
     const snap = await getDocsFromServer(latest);
     return snap.docs[0]?.data()?.lineup || team.lineup;
   }
+  async function publishSchedule() {
+    const id=activeId();
+    const path=doc(db,'seasons',id);
+    const stored = await timeout(runTransaction(db,async tx=>{
+      const [current,roster] = await Promise.all([tx.get(path),tx.get(rosterRef)]);
+      const registered=roster.data()?.members || {};
+      const currentSeason=current.data();
+      if (!currentSeason) {
+        const first=Object.entries(registered).sort((a,b)=>a[1].at.toMillis()-b[1].at.toMillis()||a[0].localeCompare(b[0])).slice(0,2);
+        if (id!=='s1' || first.length<2) return null;
+        const openedAt=Math.max(first[1][1].at.toMillis(),config.scheduleFrom||0), firstKickoff=nextMatchSlot(openedAt);
+        const initial={id,number:1,seed:openedAt,engine:ENGINE_VERSION,rolling:true,openedAt,firstKickoff,
+          openers:first.map(([uid])=>uid),rounds:ONLINE_ROUNDS,published:0,nextAt:firstKickoff,fixtures:[],rests:[],roundFixtures:[],byMatch:{}};
+        tx.set(path,initial);
+        return {season:initial,registered};
+      }
+      if (!currentSeason.rolling || currentSeason.published>=currentSeason.rounds || currentSeason.nextAt>now()) {
+        return {season:currentSeason,registered};
+      }
+      const plan=planOnlineRound(currentSeason,registered);
+      if (!plan) return {season:currentSeason,registered};
+      const change={
+        published:currentSeason.published+1,nextAt:roundKickoff(currentSeason.firstKickoff,currentSeason.published+1),
+        fixtures:currentSeason.fixtures.concat(plan.fixtures),rests:currentSeason.rests.concat(plan.rest),roundFixtures:plan.fixtures,
+        activeIds:plan.fixtures.flatMap(f=>[f.home,f.away]).concat(plan.rest?[plan.rest]:[]),
+        byMatch:{...currentSeason.byMatch,...Object.fromEntries(plan.fixtures.map(game=>[game.id,game]))},
+      };
+      tx.update(path,change);
+      return {season:{...currentSeason,...change},registered};
+    }));
+    if (stored && id===activeId()) {
+      if (!season || (stored.season.published ?? 0) >= (season.published ?? 0)) season=stored.season;
+      members={...stored.registered,...members};
+      publish();
+    }
+  }
   async function settleGame(active,fixture) {
     const id = active.id;
     const resultRef = ref(id,'results',fixture.id);
@@ -160,7 +239,8 @@ export function createOnlineStore(dataset) {
       return true;
     });
     if (!claimed) return false;
-    const [home,away] = await Promise.all([fixture.home,fixture.away].map(teamId=>findLineup(id,active.teams.find(team=>team.id===teamId),fixture.kickoff)));
+    const [home,away] = await Promise.all([fixture.home,fixture.away].map(teamId=>findLineup(id,
+      active.teams?.find(team=>team.id===teamId) || {id:teamId,lineup:defaultLineup(config.starterIds,cards)},fixture.kickoff)));
     const match = simulateMatch(active,fixture,home,away,cards);
     return runTransaction(db,async tx=>{
       const tableRefs = [ref(id,'table',fixture.home),ref(id,'table',fixture.away)];
@@ -169,7 +249,7 @@ export function createOnlineStore(dataset) {
       const held = lease.data();
       if (!held || held.tab!==tab || held.until<=now()) return false;
       tx.set(resultRef,{...match,settledAt:serverTimestamp(),tab});
-      tableRefs.forEach((record,index)=>tx.update(record,{p:table[index].data().p+1,lastMatch:fixture.id}));
+      tableRefs.forEach((record,index)=>tx.set(record,{p:(table[index].data()?.p||0)+1,lastMatch:fixture.id}));
       return true;
     });
   }
@@ -199,7 +279,7 @@ export function createOnlineStore(dataset) {
     });
   }
   return {
-    online:true,get uid() { return activeUid(); },now,clock:now,
+    online:true,get uid() { return activeUid(); },now,clock:now,scheduleDue,
     async login() {
       await setPersistence(auth,browserLocalPersistence);
       if (emulator) await signInAnonymously(auth);
@@ -233,6 +313,7 @@ export function createOnlineStore(dataset) {
               name,owner,nextName:'',nextOwner:'',invite:candidate.id,owned:config.starterIds,tickets:0,
               receiptIds:[],pastPacks:[],pendingPack:'',createdAt:serverTimestamp(),
             });
+            tx.set(rosterRef,{members:{[uid]:{name,owner,at:serverTimestamp()}}},{merge:true});
             return true;
           }));
           if (registered) return;
@@ -248,18 +329,23 @@ export function createOnlineStore(dataset) {
       await timeout(updateDoc(clubRef(),{nextName:name,nextOwner:owner}));
     },
     async saveLineup(lineup) {
-      if (!season?.teams.some(team=>team.id===activeUid())) {
+      if (!viewSeason()?.teams?.some(team=>team.id===activeUid())) {
         throw new Error('이번 시즌에 참가한 구단만 라인업을 제출할 수 있습니다.');
       }
       if (!validateLineup(lineup,profile.owned,cards)) throw new Error('선발 선수를 확인해 주세요.');
       await timeout(addDoc(entries(season.id,activeUid()),{at:serverTimestamp(),lineup}));
     },
     async settle(onProgress) {
-      if (!season || !profile) return;
-      const active = season;
-      const due = active.fixtures.filter(f=>!resultMap[f.id] && f.kickoff<=now());
-      if (!due.length) return;
+      if (!profile || !config) return;
+      if (!scheduleDue() && !season?.fixtures.some(f=>!resultMap[f.id] && f.kickoff<=now())) return;
       if (!clockReady || performance.now()-syncAt>TIME_VALID_MS) await syncClock();
+      const waitingForSchedule = scheduleDue();
+      if (waitingForSchedule) {
+        for (let i=0;i<=ONLINE_ROUNDS && scheduleDue();i++) await publishSchedule();
+      }
+      const active = season;
+      const due = active?.fixtures.filter(f=>!resultMap[f.id] && f.kickoff<=now()) || [];
+      if (!due.length) return;
       onProgress(0,due.length);
       let finished = 0;
       for (const fixture of due) {
@@ -281,6 +367,51 @@ export function createOnlineStore(dataset) {
         getDocsFromServer(collection(db,'seasons',id,'results')),
       ]);
       return {season:old.data(),results:Object.fromEntries(results.docs.map(result=>[result.id,result.data()]))};
+    },
+    async feedbackPage(cursor) {
+      const constraints = [orderBy('createdAt','desc'),limit(21)];
+      if (cursor) constraints.push(startAfter(cursor));
+      const snap = await timeout(getDocsFromServer(query(collection(db,'feedback'),...constraints)));
+      const shown = snap.docs.slice(0,20);
+      return {
+        posts:shown.map(post=>({id:post.id,...post.data()})),
+        next:snap.docs.length>shown.length ? shown.at(-1) : null,
+      };
+    },
+    newFeedbackId() {
+      return doc(collection(db,'feedback')).id;
+    },
+    async saveFeedback({id,version,title,body}) {
+      const uid = activeUid();
+      const post = doc(db,'feedback',id);
+      return timeout(runTransaction(db,async tx=>{
+        const current = (await tx.get(post)).data();
+        if (current?.authorId===uid && current.title===title && current.body===body &&
+          (current.version===version || current.version===(version ?? -1)+1)) return;
+        if (version===null && !current) {
+          const author = (await tx.get(doc(db,'clubs',uid))).data();
+          if (!author) throw new Error('구단을 등록한 뒤 의견을 남길 수 있습니다.');
+          tx.set(post,{title,body,authorId:uid,clubName:author.name,ownerName:author.owner,
+            createdAt:serverTimestamp(),updatedAt:serverTimestamp(),version:0});
+          return;
+        }
+        if (version===null || current?.authorId!==uid || current.version!==version) {
+          throw new Error('글이 변경되었거나 삭제되었습니다. 목록을 새로고침해 주세요.');
+        }
+        tx.update(post,{title,body,updatedAt:serverTimestamp(),version:version+1});
+      }));
+    },
+    async deleteFeedback({id,version}) {
+      const uid = activeUid();
+      const post = doc(db,'feedback',id);
+      return timeout(runTransaction(db,async tx=>{
+        const current = (await tx.get(post)).data();
+        if (!current) return;
+        if (current.authorId!==uid || current.version!==version) {
+          throw new Error('글이 변경되었습니다. 목록을 새로고침해 주세요.');
+        }
+        tx.delete(post);
+      }));
     },
   };
 }

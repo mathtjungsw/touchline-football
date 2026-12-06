@@ -3,7 +3,8 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {
   applyPack, ballAt, createStarter, defaultLineup, editFormation, latestLineup, LIVE_MS, liveSeconds,
-  makeSeason, MATCH_SECONDS, matchState, packFor, scoreAt, simulateMatch, slots, standings, validateLineup,
+  makeSeason, MATCH_SECONDS, matchState, nextMatchSlot, packFor, planOnlineRound, roundKickoff,
+  scoreAt, seasonFinished, simulateMatch, slots, standings, validateLineup,
 } from '../src/game.js';
 import {createLocalStore} from '../src/local.js';
 
@@ -53,6 +54,32 @@ test('a saved lineup at or after kickoff does not change that fixture',()=>{
   assert.equal(latestLineup(saved,200,null),base);
   assert.equal(latestLineup(saved,201,null),late);
   assert.equal(latestLineup(saved,100,null),null);
+});
+
+test('online rounds use the next evening slot and include a new club from its first eligible round',()=>{
+  const start=Date.parse('2026-12-06T20:00:00+09:00');
+  const HOUR=3_600_000;
+  assert.equal(nextMatchSlot(start-1),start);
+  assert.equal(nextMatchSlot(start),start+HOUR);
+  assert.equal(roundKickoff(start,3),Date.parse('2026-12-07T19:00:00+09:00'));
+  assert.equal(nextMatchSlot(start+2*HOUR),roundKickoff(start,3));
+  const season={rolling:true,published:0,rounds:14,firstKickoff:start,rests:[],fixtures:[]};
+  const member=at=>({at:{toMillis:()=>at}});
+  const roster={a:member(start-2000),b:member(start-1000),new:member(start)};
+  const r1=planOnlineRound(season,roster);
+  assert.deepEqual(r1.fixtures.flatMap(f=>[f.home,f.away]).sort(),['a','b']);
+  assert.equal(r1.rest,'');
+  assert.equal(seasonFinished(season,{},start),false);
+  const r2=planOnlineRound({...season,published:1,fixtures:r1.fixtures,rests:['']},roster);
+  assert.equal(r2.fixtures[0].kickoff,start+HOUR);
+  const active=r2.fixtures.flatMap(f=>[f.home,f.away]);
+  assert(active.includes('new'));
+  assert(!active.includes(r2.rest));
+  const next={...season,published:2,fixtures:[...r1.fixtures,...r2.fixtures],rests:['',r2.rest]};
+  assert.notEqual(planOnlineRound(next,roster).rest,r2.rest);
+  const even=planOnlineRound(next,{...roster,four:member(start+HOUR)});
+  assert.equal(even.rest,'');
+  assert.equal(new Set(even.fixtures.flatMap(f=>[f.home,f.away])).size,4);
 });
 
 test('all live viewers use kickoff and wall time and convert to replay at full time',()=>{

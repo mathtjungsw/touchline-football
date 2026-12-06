@@ -19,6 +19,7 @@
         <button type="button" data-view="packs">카드팩</button>
         <button type="button" data-view="league">일정·순위</button>
         <button type="button" data-view="match">경기실</button>
+        <button type="button" data-view="feedback" hidden>개선 의견</button>
       </nav>
       <button type="button" class="tl-club" data-action="settings" aria-label="구단 설정" hidden>
         <span class="tl-avatar" aria-hidden="true" data-initial>–</span>
@@ -144,6 +145,18 @@
           </section>
           <section class="tl-panel"><div class="tl-panel-head"><h2 id="tl-event-title">주요 장면</h2></div><div id="tl-highlights"></div></section>
         </div>
+      </section>
+      <section data-page="feedback" hidden>
+        <div class="tl-pagehead">
+          <div><h1>개선 의견</h1><p class="tl-quiet tl-feedback-intro">게임에서 불편했던 점이나 추가하고 싶은 기능을 남겨 주세요.</p></div>
+          <div class="tl-head-actions">
+            <button type="button" class="tl-btn" data-action="feedback-refresh">새로고침</button>
+            <button type="button" class="tl-btn tl-primary" data-action="feedback-write">의견 쓰기</button>
+          </div>
+        </div>
+        <p class="tl-status" id="tl-feedback-status" role="status"></p>
+        <div class="tl-feedback-posts" id="tl-feedback-posts" aria-label="개선 의견 목록"></div>
+        <button type="button" class="tl-btn tl-feedback-more" data-action="feedback-more" hidden>이전 글 더 보기</button>
       </section>
     </main>
     <footer class="tl-credits">선수 명단 <a href="https://github.com/florentfougeres/OpenFootballBase-Data/releases/tag/data-1.38.1" target="_blank" rel="noopener">OpenFootballBase · 위키백과 기여자</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>. 구단별 편성과 능력치는 게임용으로 편집했습니다.</footer>

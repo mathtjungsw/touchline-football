@@ -5,6 +5,7 @@ import {
 import {createLocalStore, packOptions} from './local.js';
 import {createOnlineStore, onlineEnabled} from './online.js';
 import {createViewer} from './viewer.js';
+import {createFeedbackBoard} from './feedback-board.js';
 
 const root = document.getElementById('touchline');
 const q = selector => root.querySelector(selector);
@@ -20,7 +21,7 @@ const state = {
   page:'start',draft:null,club:null,season:null,results:{},archives:[],archive:null,privateKey:'',
   match:null,selected:0,dirty:false,pack:null,busy:false,settling:false,scheduleAll:false,
 };
-let timelineKey = '', statusTimer=0, lastSettleAttempt=0, dialogOpener;
+let timelineKey = '', statusTimer=0, lastSettleAttempt=-Infinity, dialogOpener;
 const translations = new Map([
   ['Tomasz Kuszczak',['토마시 쿠슈차크','쿠슈차크']],['Shay Given',['셰이 기븐','기븐']],
   ['Chris Smalling',['크리스 스몰링','스몰링']],['David Luiz',['다비드 루이스','루이스']],
@@ -35,6 +36,7 @@ const short = card => translations.get(card.name)?.[1] || label(card);
 const escape = input => String(input).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
 const ownFixtures = (season=state.season) => season?.fixtures.filter(f=>f.home===store.uid || f.away===store.uid) || [];
 const nextOwn = () => ownFixtures().find(f=>f.kickoff>store.clock());
+const ownRest = season => (season?.byeSlots || []).filter(rest=>rest.id===store.uid);
 const gameWord = {scheduled:'예정',pending:'처리 대기',live:'경기 중',past:'종료'};
 const same = (a,b) => JSON.stringify(a)===JSON.stringify(b);
 const viewer = createViewer(root,cards,store.clock,teamName,()=>{
@@ -42,6 +44,7 @@ const viewer = createViewer(root,cards,store.clock,teamName,()=>{
     updateMatchPanel();
   }
 });
+const feedback = store.online ? createFeedbackBoard(root,store,{openDialog,closeDialog,escape}) : null;
 
 function system(message='',done,max,persist=true) {
   clearTimeout(statusTimer);
@@ -69,12 +72,14 @@ function show(page) {
     if (button.dataset.view===page) button.setAttribute('aria-current','page');
     else button.removeAttribute('aria-current');
   });
+  if (page==='feedback') feedback?.enter();
   draw();
 }
 
 function renderIdentity() {
   q('.tl-nav').hidden=!state.club;
   q('.tl-club').hidden=!state.club;
+  q('[data-view=feedback]').hidden=!feedback;
   if (!state.club) return;
   qa('[data-club]').forEach(el=>el.textContent=state.club.name);
   qa('[data-owner]').forEach(el=>el.textContent='구단주 '+state.club.owner);
@@ -89,10 +94,19 @@ function renderStart() {
   q('[data-action=login]').hidden=!state.needsLogin;
 }
 function renderFixture() {
-  const active = ownFixtures().find(f=>['live','pending'].includes(matchState(f,state.results[f.id],store.clock())));
+  const now=store.clock();
+  const active = ownFixtures().find(f=>['live','pending'].includes(matchState(f,state.results[f.id],now)));
+  const rest=ownRest(state.season).find(f=>f.kickoff>now);
   const f = active || nextOwn();
+  if (!active && rest && (!f || rest.kickoff<f.kickoff)) {
+    q('#tl-next-fixture').innerHTML='<h2>다음 라운드 휴식</h2><p class="tl-quiet tl-empty">'+
+      dateTime(rest.kickoff)+' · '+rest.round+'라운드</p>';
+    return;
+  }
   if (!f) {
-    const seasonNote = state.waiting ? '다음 시즌 편성을 기다리고 있습니다.' : '남아 있는 예정 경기가 없습니다.';
+    const seasonNote = !state.season && store.online ? '구단이 두 팀 모이면 시즌이 열립니다.' :
+      state.waiting ? '다음 시즌 편성을 기다리고 있습니다.' :
+      state.season?.rolling && state.season.published<state.season.rounds ? '다음 라운드 편성을 기다리고 있습니다.' : '남아 있는 예정 경기가 없습니다.';
     q('#tl-next-fixture').innerHTML='<h2>다음 경기</h2><p class="tl-quiet tl-empty">'+seasonNote+'</p>';
     return;
   }
@@ -203,7 +217,7 @@ function renderLeague() {
     (!archived && finished && !store.online?'<button type="button" class="tl-btn tl-primary" data-action="next-season">다음 시즌 시작</button>':'');
   if (!season) {
     q('#tl-table-round').textContent='참가 대기';
-    q('#tl-standings').innerHTML='<tr><td colspan="7">시즌 일정을 준비하고 있습니다.</td></tr>';
+    q('#tl-standings').innerHTML='<tr><td colspan="7">'+(store.online?'구단이 두 팀 모이면 시즌이 열립니다.':'시즌 일정을 준비하고 있습니다.')+'</td></tr>';
     q('#tl-schedule').innerHTML='';
     return;
   }
@@ -214,10 +228,15 @@ function renderLeague() {
   q('#tl-standings').innerHTML=rows.map(row=>'<tr'+(row.id===store.uid?' class="tl-own"':'')+'><td>'+row.rank+'</td><td>'+escape(row.name)+
     '</td><td>'+row.p+'</td><td>'+row.w+'</td><td>'+row.d+'</td><td>'+row.l+'</td><td>'+row.pts+'</td></tr>').join('');
   const own=ownFixtures(season);
-  const all=state.scheduleAll || !own.length;
+  const rests=ownRest(season);
+  const all=state.scheduleAll || (!own.length && !rests.length);
   q('#tl-fixture-label').textContent=all?'전체 경기 일정':'내 경기 일정';
   const filter='<div class="tl-controls"><label class="tl-select">보기 <select id="tl-schedule-filter"><option value="mine">내 경기</option><option value="all"'+(all?' selected':'')+'>전체 경기</option></select></label></div>';
-  q('#tl-schedule').innerHTML=filter+(all ? season.fixtures : own).map(f=>{
+  const entries=(all ? season.fixtures : own).concat((all ? season.byeSlots || [] : rests)
+    .filter(rest=>rest.id).map(rest=>({...rest,rest:true}))).sort((a,b)=>a.kickoff-b.kickoff || Number(!!a.rest)-Number(!!b.rest));
+  q('#tl-schedule').innerHTML=filter+entries.map(f=>{
+    if (f.rest) return '<div class="tl-fixture-line"><time class="tl-quiet">'+qDate.format(f.kickoff)+'<br>'+qTime.format(f.kickoff)+
+      '</time><span>'+escape(all?teamName(season,f.id):f.round+'라운드')+'</span><span class="tl-pill tl-neutral">휴식</span></div>';
     const gameStatus=matchState(f,results[f.id],now);
     const opponent=all?teamName(season,f.home)+' — '+teamName(season,f.away):teamName(season,f.home===store.uid?f.away:f.home);
     const current=results[f.id];
@@ -296,8 +315,8 @@ function openFixture(fixtureId,archived=false) {
 }
 async function settle() {
   const season=state.season;
-  if (!season || state.settling || !state.club) return;
-  if (!season.fixtures.some(f=>f.kickoff<=store.clock() && !state.results[f.id])) return;
+  if (state.settling || !state.club) return;
+  if (!store.scheduleDue?.() && !season?.fixtures.some(f=>f.kickoff<=store.clock() && !state.results[f.id])) return;
   state.settling=true;
   lastSettleAttempt=performance.now();
   try {
@@ -312,6 +331,7 @@ async function settle() {
 }
 function receive(update) {
   Object.assign(state,update);
+  feedback?.selectAccount(state.club ? store.uid : null);
   const key=store.uid+' / '+(state.season?.id||'');
   if (state.club && (key!==state.privateKey || !state.draft)) {
     state.privateKey=key;
@@ -342,6 +362,10 @@ root.addEventListener('click',event=>{
     return;
   }
   const action=button.dataset.action;
+  if (action?.startsWith('feedback-')) {
+    feedback?.click(button);
+    return;
+  }
   const {id,index}=button.dataset;
   switch (action) {
     case 'login': void perform(store.login); break;
@@ -389,6 +413,7 @@ root.addEventListener('click',event=>{
 root.addEventListener('submit',event=>{
   event.preventDefault();
   const form=event.target;
+  if (form.id==='tl-feedback-form') feedback?.submit(form);
   if (form.id==='tl-register-form') void perform(()=>store.register(values(form)));
   if (form.id==='tl-settings-form') void perform(async()=>{
     await store.changeNames(values(form));
@@ -412,8 +437,8 @@ root.addEventListener('keydown',event=>{
 });
 
 setInterval(()=>{
-  if (!state.club || !state.season) return;
-  const currentKey=state.season.fixtures.map(f=>matchState(f,state.results[f.id],store.clock())).join('|');
+  if (!state.club) return;
+  const currentKey=state.season?.fixtures.map(f=>matchState(f,state.results[f.id],store.clock())).join('|') || '';
   if (currentKey!==timelineKey) {
     timelineKey=currentKey;
     if (state.page==='lineup') renderFixture();

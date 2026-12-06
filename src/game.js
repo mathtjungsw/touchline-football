@@ -71,10 +71,80 @@ export function applyPack(owned, cards) {
 const DAY = 86_400_000;
 const HOUR = 3_600_000;
 const SEOUL = 9 * HOUR;
+export const ONLINE_ROUNDS = 14;
 function openingAfter(now) {
   const localMidnight = Math.floor((now + SEOUL) / DAY) * DAY - SEOUL;
   const firstEvening = localMidnight + 19 * HOUR;
   return firstEvening > now ? firstEvening : firstEvening + DAY;
+}
+
+export function nextMatchSlot(now) {
+  const first = openingAfter(now);
+  const today = first-DAY;
+  for (const hour of [1,2,3]) {
+    const candidate = today+hour*HOUR;
+    if (candidate>now) return candidate;
+  }
+  return first;
+}
+
+export function roundKickoff(first,index) {
+  const seoulHour = Math.floor((first+SEOUL)/HOUR)%24;
+  const withinEvening = index+seoulHour-19;
+  return first+index*HOUR+Math.floor(withinEvening/4)*20*HOUR;
+}
+
+export function planOnlineRound(season,members) {
+  const round = season.published+1;
+  const kickoff = roundKickoff(season.firstKickoff,round-1);
+  const eligible = Object.keys(members).filter(id=>members[id].at.toMillis()<kickoff).sort();
+  if (eligible.length<2) return null;
+  if (eligible.length===8 && eligible.every(id=>members[id].at.toMillis()<season.firstKickoff)) {
+    const fixed = makeSeason(season.number,eligible.map(id=>({id})),season.openedAt,season.firstKickoff);
+    return {fixtures:fixed.fixtures.filter(game=>game.round===round).map(game=>({...game,kickoff})),rest:''};
+  }
+  const meetings = new Map(), rests = new Map(), played = new Map(), homeCount = new Map();
+  for (const game of season.fixtures) {
+    const pair = game.home+'|'+game.away;
+    meetings.set(pair,(meetings.get(pair)||0)+1);
+    homeCount.set(game.home,(homeCount.get(game.home)||0)+1);
+    for (const id of [game.home,game.away]) played.set(id,(played.get(id)||0)+1);
+  }
+  for (const id of season.rests) if (id) rests.set(id,(rests.get(id)||0)+1);
+  const pairCost = (home,away) => {
+    const direct = meetings.get(home+'|'+away)||0;
+    const reverse = meetings.get(away+'|'+home)||0;
+    const immediate = season.fixtures.some(f=>f.round===round-1 &&
+      ((f.home===home && f.away===away) || (f.home===away && f.away===home)));
+    const house = id=>2*(homeCount.get(id)||0)-(played.get(id)||0);
+    return (direct+reverse)**2*100+direct*20+(immediate?10:0)+house(home)-house(away);
+  };
+  function bestPairs(ids) {
+    if (!ids.length) return {cost:0,pairs:[]};
+    const [first,...others]=ids;
+    let best;
+    for (const rival of others) {
+      const keep = pairCost(first,rival)<=pairCost(rival,first);
+      const pair = keep ? [first,rival] : [rival,first];
+      const next = bestPairs(others.filter(id=>id!==rival));
+      const cost = pairCost(...pair)+next.cost;
+      if (!best || cost<best.cost) best={cost,pairs:[pair,...next.pairs]};
+    }
+    return best;
+  }
+  let rest = '';
+  if (eligible.length%2) {
+    const earlier = round>1 ? roundKickoff(season.firstKickoff,round-2) : Infinity;
+    const returning = eligible.filter(id=>members[id].at.toMillis()<earlier);
+    const pool = returning.length ? returning : eligible;
+    rest = [...pool].sort((a,b)=>
+      Number(a===season.rests.at(-1))-Number(b===season.rests.at(-1)) ||
+      (rests.get(a)||0)-(rests.get(b)||0) ||
+      (played.get(b)||0)-(played.get(a)||0) || a.localeCompare(b))[0];
+  }
+  const pairs = bestPairs(eligible.filter(id=>id!==rest)).pairs;
+  const fixtures = pairs.map(([home,away],i)=>({id:'r'+round+'m'+(i+1),round,kickoff,home,away}));
+  return {fixtures,rest};
 }
 
 export function makeSeason(number, teams, now, firstKickoff = openingAfter(now)) {
@@ -119,7 +189,8 @@ export function visibleResults(season, results, now) {
 }
 
 export function seasonFinished(season, results, now) {
-  return season.fixtures.every(f => matchState(f,results[f.id],now) === 'past');
+  return (!season.rolling || season.published===season.rounds) &&
+    season.fixtures.every(f => matchState(f,results[f.id],now) === 'past');
 }
 
 export function standings(season, results, now) {

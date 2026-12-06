@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {assertFails,assertSucceeds,initializeTestEnvironment} from '@firebase/rules-unit-testing';
-import {collection,doc,getDoc,getDocs,limit,query,serverTimestamp,setDoc,updateDoc,where,writeBatch} from 'firebase/firestore';
-import {applyPack,createStarter,defaultLineup,makeSeason,simulateMatch} from '../src/game.js';
+import {collection,deleteDoc,doc,getDoc,getDocs,limit,orderBy,query,serverTimestamp,setDoc,Timestamp,updateDoc,where,writeBatch} from 'firebase/firestore';
+import {applyPack,createStarter,defaultLineup,makeSeason,nextMatchSlot,planOnlineRound,roundKickoff,simulateMatch} from '../src/game.js';
 
 const data=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8')).cards;
 const cards=new Map(data.map(card=>[card.id,card]));
@@ -57,6 +57,28 @@ test('Firestore restricts club ownership, pack reveal, lineups and atomic result
       await assertSucceeds(batch.commit());
     }
     assert.equal((await assertSucceeds(getDocs(available(alice)))).empty,true);
+    const nonMember=env.authenticatedContext('unregistered').firestore();
+    const board = db => query(collection(db,'feedback'),orderBy('createdAt','desc'),limit(21));
+    const feedback = doc(alice,'feedback','playtest');
+    const opinion = {title:'라인업 화면',body:'후보를 선택하기 쉬웠습니다.\n개선 의견도 남길 수 있습니다.',
+      authorId:'alice',clubName:'alice',ownerName:'alice',version:0,createdAt:serverTimestamp(),updatedAt:serverTimestamp()};
+    await assertFails(getDocs(board(guest)));
+    await assertFails(getDocs(board(nonMember)));
+    await assertFails(getDocs(collection(alice,'feedback')));
+    await assertFails(setDoc(feedback,{...opinion,authorId:'bob'}));
+    await assertFails(setDoc(feedback,{...opinion,clubName:'bob'}));
+    await assertFails(setDoc(feedback,{...opinion,title:'x'.repeat(81)}));
+    await assertSucceeds(setDoc(feedback,opinion));
+    assert.equal((await assertSucceeds(getDocs(board(bob)))).docs[0].data().body,opinion.body);
+    const otherPost=doc(bob,'feedback','playtest');
+    await assertFails(updateDoc(otherPost,{body:'다른 구단 수정',version:1,updatedAt:serverTimestamp()}));
+    await assertFails(deleteDoc(otherPost));
+    await assertFails(updateDoc(feedback,{body:'작성자 위조',ownerName:'bob',version:1,updatedAt:serverTimestamp()}));
+    await assertFails(updateDoc(feedback,{body:'낡은 버전',version:0,updatedAt:serverTimestamp()}));
+    await assertSucceeds(updateDoc(feedback,{body:'작성자 수정',version:1,updatedAt:serverTimestamp()}));
+    assert.equal((await assertSucceeds(getDoc(otherPost))).data().body,'작성자 수정');
+    await assertSucceeds(deleteDoc(feedback));
+    assert.equal((await assertSucceeds(getDocs(board(bob)))).empty,true);
     const club=doc(alice,'clubs','alice');
     await assertFails(getDoc(doc(bob,'clubs','alice')));
     await assertFails(updateDoc(club,{name:'즉시 이름 바꾸기'}));
@@ -93,6 +115,70 @@ test('Firestore restricts club ownership, pack reveal, lineups and atomic result
     assert.equal((await getDoc(doc(bob,'seasons','s1','results',fixture.id))).data().homeGoals,result.homeGoals);
     await assertFails(updateDoc(official,{homeGoals:99}));
     await assertFails(updateDoc(doc(alice,'seasons','s1','table','alice'),{p:2,lastMatch:fixture.id}));
+  } finally {
+    await env.cleanup();
+  }
+});
+
+test('rolling season only opens with two clubs and atomically freezes the eligible teams for each round',async()=>{
+  const env=await initializeTestEnvironment({
+    projectId:'demo-touchline-rounds',
+    firestore:{host:'127.0.0.1',port:8280,rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')},
+  });
+  const first=nextMatchSlot(Date.now()-2*86400000);
+  const player=(id,at)=>({name:id,owner:id,at:Timestamp.fromMillis(at)});
+  const members={a:player('a',first-200),b:player('b',first-100),c:player('c',first)};
+  const season={id:'s1',number:1,rolling:true,engine:'1',firstKickoff:first,openedAt:first-100,openers:['a','b'],
+    seed:first-100,nextAt:first,rounds:14,published:0,fixtures:[],rests:[],roundFixtures:[],byMatch:{}};
+  try {
+    await env.clearFirestore();
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const db=ctx.firestore();
+      const batch=writeBatch(db);
+      batch.set(doc(db,'system','league'),{seasonId:'',starterIds:owned,keepers:data.filter(p=>p.position==='GK').map(p=>p.id)});
+      for (const [uid,member] of Object.entries(members)) {
+        batch.set(doc(db,'clubs',uid),{name:uid,owner:uid,owned,createdAt:member.at});
+      }
+      await batch.commit();
+    });
+    const a=env.authenticatedContext('a').firestore(), b=env.authenticatedContext('b').firestore(), c=env.authenticatedContext('c').firestore();
+    const addr=db=>doc(db,'system','roster');
+    const league=doc(a,'seasons','s1');
+    await assertSucceeds(setDoc(addr(a),{members:{a:members.a}},{merge:true}));
+    await assertFails(setDoc(league,season));
+    await assertFails(setDoc(addr(b),{members:{b:{...members.b,at:members.a.at}}},{merge:true}));
+    await assertSucceeds(setDoc(addr(b),{members:{b:members.b}},{merge:true}));
+    await assertSucceeds(setDoc(league,season));
+    await assertSucceeds(setDoc(addr(c),{members:{c:members.c}},{merge:true}));
+    await assertSucceeds(setDoc(doc(c,'seasons','s1','lineups','c','entries','own'),{at:serverTimestamp(),lineup}));
+    async function commitRound(current,plan,ok) {
+      const update={published:current.published+1,nextAt:roundKickoff(first,current.published+1),
+        fixtures:current.fixtures.concat(plan.fixtures),rests:current.rests.concat(plan.rest),roundFixtures:plan.fixtures,
+        activeIds:plan.fixtures.flatMap(f=>[f.home,f.away]).concat(plan.rest?[plan.rest]:[]),
+        byMatch:{...current.byMatch,...Object.fromEntries(plan.fixtures.map(f=>[f.id,f]))}};
+      await (ok?assertSucceeds:assertFails)(updateDoc(league,update));
+      return {...current,...update};
+    }
+    const r1=planOnlineRound(season,members);
+    await commitRound(season,{...r1,fixtures:[{...r1.fixtures[0],away:'c'}]},false);
+    await assertFails(updateDoc(league,{firstKickoff:first+3600000}));
+    const one=await commitRound(season,r1,true);
+    const r2=planOnlineRound(one,members);
+    await commitRound(one,{...r2,rest:''},false);
+    const two=await commitRound(one,r2,true);
+    assert(r2.fixtures.some(f=>f.home==='c'||f.away==='c'));
+    assert.equal((await getDoc(league)).data().fixtures.length,2);
+    const fixture=r1.fixtures[0], publication=simulateMatch(season,fixture,lineup,lineup,cards);
+    await assertSucceeds(setDoc(doc(a,'seasons','s1','leases',fixture.id),{uid:'a',tab:'slot-test',until:Date.now()+24000}));
+    const results=writeBatch(a);
+    results.set(doc(a,'seasons','s1','results',fixture.id),{...publication,tab:'slot-test',settledAt:serverTimestamp()});
+    for (const id of [fixture.home,fixture.away]) results.set(doc(a,'seasons','s1','table',id),{p:1,lastMatch:fixture.id});
+    await assertSucceeds(results.commit());
+    const newcomers=Object.fromEntries(['d','e','f','g','h'].map(id=>[id,player(id,r2.fixtures[0].kickoff)]));
+    await env.withSecurityRulesDisabled(ctx=>setDoc(addr(ctx.firestore()),{members:newcomers},{merge:true}));
+    const r3=planOnlineRound(two,{...members,...newcomers});
+    assert.equal(r3.fixtures.length,4);
+    await commitRound(two,r3,true);
   } finally {
     await env.cleanup();
   }
