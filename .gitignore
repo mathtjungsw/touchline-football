@@ -3,3 +3,4 @@ dist/
 firebase-debug.log
 firestore-debug.log
 .env.local
+invite-codes.local.txt

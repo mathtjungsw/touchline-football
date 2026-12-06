@@ -48,7 +48,7 @@ npm run test:rules
 
 ## 운영 배포
 
-웹 화면은 GitHub Actions가 `main`의 소스로 빌드하여 GitHub Pages에 배포한다. 온라인 데이터는 기존 Cloud 테스트 프로젝트를 전환한 Firebase Spark `tinywebdbstart-264506`에 저장한다. Google 로그인 허용 도메인은 `mathtjungsw.github.io`다. [Firebase 웹 설정](src/firebase-settings.js)은 공개 SDK 설정이다.
+웹 화면은 GitHub Actions가 `main`의 소스로 빌드하여 GitHub Pages에 배포한다. 온라인 데이터는 기존 Cloud 테스트 프로젝트를 전환한 Firebase Spark `tinywebdbstart-264506`의 오사카 리전 Firestore(`asia-northeast2`)에 저장한다. Google 로그인 허용 도메인은 `mathtjungsw.github.io`다. [Firebase 웹 설정](src/firebase-settings.js)은 공개 SDK 설정이다. 초대 코드는 별도의 비공개 파일에 보관한다.
 
 - Firestore 규칙을 변경하면 `npx firebase-tools deploy --only firestore:rules --project tinywebdbstart-264506`으로 적용한다.
 - `npm run league -- init --project=tinywebdbstart-264506 --invites=8`로 새 초대 코드를 준비할 수 있다. 관리 명령은 프로젝트 권한이 있는 Google Cloud ADC 인증을 사용한다. 코드별 카드팩을 미리 생성하고, 개봉할 때에만 팩의 내용을 읽을 수 있게 한다.
