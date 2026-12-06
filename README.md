@@ -4,7 +4,7 @@
 
 ## 바로 실행
 
-[온라인 리그](https://mathtjungsw.github.io/touchline-football/)에서 Google 로그인과 초대 코드로 참여한다. [브라우저 연습 리그](https://mathtjungsw.github.io/touchline-football/?practice=1)는 이 기기에 진행을 저장한다.
+[온라인 리그](https://mathtjungsw.github.io/touchline-football/)에서 Google 로그인 후 구단을 만들면 빈 참가 자리를 자동으로 배정받는다. [브라우저 연습 리그](https://mathtjungsw.github.io/touchline-football/?practice=1)는 이 기기에 진행을 저장한다.
 
 빌드한 [index.html](dist/index.html)을 브라우저에서 열면 내 컴퓨터의 연습 리그로 시작한다. 가상 상대 7개 구단과 경기하며 구단과 진행은 브라우저에 저장된다. **연습 경기 시작**으로 다음 라운드의 킥오프로 이동할 수 있다. 경기 중에는 정해진 약 2분 동안 함께 관전하는 화면이 진행되고, 끝난 경기의 다시 보기에는 1×·2×·4×가 표시된다.
 
@@ -33,11 +33,11 @@ Java 21 이상과 Firebase CLI를 사용한다. 운영 프로젝트와 구분된
 
 ~~~sh
 npx firebase-tools emulators:start --only auth,firestore --project demo-touchline
-npm run league -- init --emulator --invites=2
+npm run league -- init --emulator --seats=2
 npm run dev
 ~~~
 
-서로 다른 두 브라우저 프로필에서 http://127.0.0.1:4201/?online=emulator 에 들어가 각자 받은 초대 코드로 구단을 만든다. 구단을 만든 뒤 관리 명령을 실행하면 시즌이 생긴다.
+서로 다른 두 브라우저 프로필에서 http://127.0.0.1:4201/?online=emulator 에 들어가 로그인하고 각자 구단을 만든다. 구단을 만든 뒤 관리 명령을 실행하면 시즌이 생긴다.
 
 ~~~sh
 npm run league -- start --emulator
@@ -48,11 +48,11 @@ npm run test:rules
 
 ## 운영 배포
 
-웹 화면은 GitHub Actions가 `main`의 소스로 빌드하여 GitHub Pages에 배포한다. 온라인 데이터는 기존 Cloud 테스트 프로젝트를 전환한 Firebase Spark `tinywebdbstart-264506`의 오사카 리전 Firestore(`asia-northeast2`)에 저장한다. Google 로그인 허용 도메인은 `mathtjungsw.github.io`다. [Firebase 웹 설정](src/firebase-settings.js)은 공개 SDK 설정이다. 초대 코드는 별도의 비공개 파일에 보관한다.
+웹 화면은 GitHub Actions가 `main`의 소스로 빌드하여 GitHub Pages에 배포한다. 온라인 데이터는 기존 Cloud 테스트 프로젝트를 전환한 Firebase Spark `tinywebdbstart-264506`의 오사카 리전 Firestore(`asia-northeast2`)에 저장한다. Google 로그인 허용 도메인은 `mathtjungsw.github.io`다. [Firebase 웹 설정](src/firebase-settings.js)은 공개 SDK 설정이다.
 
 - Firestore 규칙을 변경하면 `npx firebase-tools deploy --only firestore:rules --project tinywebdbstart-264506`으로 적용한다.
-- `npm run league -- init --project=tinywebdbstart-264506 --invites=8`로 새 초대 코드를 준비할 수 있다. 관리 명령은 프로젝트 권한이 있는 Google Cloud ADC 인증을 사용한다. 코드별 카드팩을 미리 생성하고, 개봉할 때에만 팩의 내용을 읽을 수 있게 한다.
-- 초대받은 구단의 등록이 끝나면 `npm run league -- start --project=tinywebdbstart-264506`으로 시즌을 시작한다. 같은 명령으로 다음 시즌을 연다. 이전 시즌의 모든 경기를 마쳐야 하고, 예약된 이름은 그때 적용한다.
+- `npm run league -- init --project=tinywebdbstart-264506 --seats=8`로 최초 8개 참가 자리를 준비한다. 관리 명령은 프로젝트 권한이 있는 Google Cloud ADC 인증을 사용한다. 자리마다 가입 팩을 미리 만들고, 이용자가 개봉할 때에만 팩의 내용을 읽을 수 있다.
+- 구단 등록이 끝나면 `npm run league -- start --project=tinywebdbstart-264506`으로 시즌을 시작한다. 같은 명령으로 다음 시즌을 연다. 이전 시즌의 모든 경기를 마쳐야 하고, 예약된 이름은 그때 적용한다.
 - 과금 연결 없이 제공되는 Spark의 Firebase Authentication과 Firestore를 사용한다. 읽기·쓰기 사용량과 전송량은 접속자 수와 관전·리플레이 이용량에 따라 달라진다. 서버 예약 함수는 사용하지 않는다. [Firebase 요금제](https://firebase.google.com/docs/projects/billing/firebase-pricing-plans)
 
 카드 선정 기준과 원본 데이터 이용 조건은 [선수 카드 명단](data/PLAYER_CARDS_2010-11.md)에 있다.

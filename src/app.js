@@ -84,11 +84,9 @@ function renderStart() {
   q('#tl-start-mode').textContent=store.online ? '온라인 리그' : '내 컴퓨터 · 연습 리그';
   q('#tl-start-title').textContent=state.loading ? '리그 불러오는 중' : state.needsLogin ? '구단에 로그인하세요' : '구단을 만들어 보세요';
   q('#tl-start-description').textContent=state.error ||
-    (state.needsLogin ? '로그인하고 초대 코드로 리그에 가입하세요.' : '구단을 등록하면 C티어 선수 15명으로 시작합니다.');
+    (state.needsLogin ? 'Google로 로그인하면 구단을 등록할 수 있습니다.' : '구단을 등록하면 C티어 선수 15명으로 시작합니다.');
   q('#tl-register-form').hidden=!!(state.loading || state.needsLogin || state.error);
   q('[data-action=login]').hidden=!state.needsLogin;
-  q('#tl-invite-label').hidden=!store.online;
-  q('#tl-invite-label input').required=store.online;
 }
 function renderFixture() {
   const active = ownFixtures().find(f=>['live','pending'].includes(matchState(f,state.results[f.id],store.clock())));
@@ -289,7 +287,7 @@ function values(form) {
   const data = Object.fromEntries(new FormData(form));
   const name=data.name.trim(),owner=data.owner.trim();
   if (!name || !owner) throw new Error('구단명과 구단주명을 입력해 주세요.');
-  return {name,owner,invite:data.invite || ''};
+  return {name,owner};
 }
 
 function openFixture(fixtureId,archived=false) {

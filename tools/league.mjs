@@ -30,8 +30,8 @@ async function init() {
   if (!initial.exists) {
     await system.create({seasonId:'',starterIds:createStarter(dataset),keepers:dataset.filter(c=>c.position==='GK').map(c=>c.id)});
   }
-  const count = Number(args.invites||8);
-  if (!Number.isInteger(count) || count<1 || count>8) throw new Error('초대 코드 수는 1~8이어야 합니다.');
+  const count = Number(args.seats||args.invites||8);
+  if (!Number.isInteger(count) || count<1 || count>8) throw new Error('참가 자리 수는 1~8이어야 합니다.');
   const batch = db.batch();
   const codes = Array.from({length:count},()=>emulator ? 'touchline-test-'+randomBytes(7).toString('hex') : randomBytes(16).toString('hex'));
   for (const code of codes) {
@@ -39,8 +39,7 @@ async function init() {
     batch.create(db.doc('invites/'+code+'/packs/welcome'),{kind:'welcome',cards:generate()});
   }
   await batch.commit();
-  console.log('초대 코드');
-  for (const code of codes) console.log(code);
+  console.log('등록할 수 있는 참가 자리 '+count+'개를 준비했습니다.');
 }
 
 async function startSeason() {

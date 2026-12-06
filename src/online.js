@@ -43,6 +43,7 @@ export function createOnlineStore(dataset) {
   const clubRef = () => doc(db,'clubs',auth.currentUser.uid);
   const tab = crypto.randomUUID();
   let profile, config, season, submitted, listener, subscriptions = [], seasonSubscriptions = [];
+  let boundSeasonId = '';
   let resultMap = {}, error = '', loading = true, syncAt = -Infinity, baseTime = Date.now(), baseTick = performance.now();
   let clockReady = false, clockWork;
   const now = () => baseTime + performance.now() - baseTick;
@@ -65,6 +66,7 @@ export function createOnlineStore(dataset) {
   function unsubscribeSeason() {
     seasonSubscriptions.forEach(stop=>stop());
     seasonSubscriptions = [];
+    boundSeasonId = '';
     season = undefined;
     resultMap = {};
     submitted = undefined;
@@ -72,6 +74,7 @@ export function createOnlineStore(dataset) {
   function bindSeason(id) {
     unsubscribeSeason();
     if (!id) return;
+    boundSeasonId = id;
     seasonSubscriptions.push(onSnapshot(doc(db,'seasons',id),snap=>{
       season = snap.data();
       publish();
@@ -89,6 +92,10 @@ export function createOnlineStore(dataset) {
       submitted = snap.docs[0]?.data()?.lineup;
       publish();
     },failed));
+  }
+  function syncSeasonSubscription() {
+    const id = profile ? config?.seasonId || '' : '';
+    if (id!==boundSeasonId) bindSeason(id);
   }
   async function syncClock() {
     if (clockWork) return clockWork;
@@ -122,13 +129,13 @@ export function createOnlineStore(dataset) {
     const ready = () => { loading = !(ownRead && configRead); publish(); };
     subscriptions.push(onSnapshot(clubRef(),snap=>{
       profile = snap.data();
+      syncSeasonSubscription();
       ownRead = true;
       ready();
     },failed));
     subscriptions.push(onSnapshot(configRef,snap=>{
-      const next = snap.data();
-      if (config?.seasonId !== next?.seasonId || (next?.seasonId && !season && !seasonSubscriptions.length)) bindSeason(next?.seasonId);
-      config = next;
+      config = snap.data();
+      syncSeasonSubscription();
       if (!config) error = '아직 서버에 리그 설정이 없습니다.';
       configRead = true;
       ready();
@@ -204,22 +211,38 @@ export function createOnlineStore(dataset) {
       publish();
       onAuthStateChanged(auth,bindUser,failed);
     },
-    async register({name,owner,invite}) {
+    async register({name,owner}) {
       if (!config) throw new Error('리그 설정을 불러오지 못했습니다.');
-      const key = invite.trim().toLowerCase();
-      if (!/^[a-z0-9-]{6,48}$/.test(key)) throw new Error('초대 코드 형식을 확인해 주세요.');
       const uid = activeUid();
-      await runTransaction(db,async tx=>{
-        const inviteRef = doc(db,'invites',key);
-        const [existing,seat] = await Promise.all([tx.get(clubRef()),tx.get(inviteRef)]);
-        if (existing.exists()) return;
-        if (!seat.exists() || seat.data().ownerUid) throw new Error('사용할 수 없는 초대 코드입니다.');
-        tx.update(inviteRef,{ownerUid:uid});
-        tx.set(clubRef(),{
-          name,owner,nextName:'',nextOwner:'',invite:key,owned:config.starterIds,tickets:0,
-          receiptIds:[],pastPacks:[],pendingPack:'',createdAt:serverTimestamp(),
-        });
-      });
+      const profileRef = clubRef();
+      const available = query(collection(db,'invites'),where('ownerUid','==',''),limit(1));
+      for (let attempt=0;attempt<8;attempt++) {
+        const options = await timeout(getDocsFromServer(available));
+        const candidate = options.docs[0];
+        if (!candidate) {
+          if ((await timeout(getDocFromServer(profileRef))).exists()) return;
+          throw new Error('현재 리그의 참가 자리가 모두 찼습니다.');
+        }
+        try {
+          const registered = await timeout(runTransaction(db,async tx=>{
+            const [existing,seat] = await Promise.all([tx.get(profileRef),tx.get(candidate.ref)]);
+            if (existing.exists()) return true;
+            if (!seat.exists() || seat.data().ownerUid!=='') return false;
+            tx.update(candidate.ref,{ownerUid:uid});
+            tx.set(profileRef,{
+              name,owner,nextName:'',nextOwner:'',invite:candidate.id,owned:config.starterIds,tickets:0,
+              receiptIds:[],pastPacks:[],pendingPack:'',createdAt:serverTimestamp(),
+            });
+            return true;
+          }));
+          if (registered) return;
+        } catch (error) {
+          if (error.code!=='permission-denied' && error.code!=='aborted') throw error;
+          const latest = await timeout(getDocFromServer(candidate.ref));
+          if (latest.exists() && latest.data().ownerUid==='') throw error;
+        }
+      }
+      throw new Error('참가 자리를 확인하고 있습니다. 잠시 뒤 다시 시도해 주세요.');
     },
     async changeNames({name,owner}) {
       await timeout(updateDoc(clubRef(),{nextName:name,nextOwner:owner}));

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {assertFails,assertSucceeds,initializeTestEnvironment} from '@firebase/rules-unit-testing';
-import {collection,doc,getDoc,getDocs,serverTimestamp,setDoc,updateDoc,writeBatch} from 'firebase/firestore';
+import {collection,doc,getDoc,getDocs,limit,query,serverTimestamp,setDoc,updateDoc,where,writeBatch} from 'firebase/firestore';
 import {applyPack,createStarter,defaultLineup,makeSeason,simulateMatch} from '../src/game.js';
 
 const data=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8')).cards;
@@ -41,15 +41,22 @@ test('Firestore restricts club ownership, pack reveal, lineups and atomic result
     const bob=env.authenticatedContext('bob').firestore();
     const guest=env.unauthenticatedContext().firestore();
     await assertFails(getDoc(doc(guest,'system','league')));
+    const available = db => query(collection(db,'invites'),where('ownerUid','==',''),limit(1));
+    await assertFails(getDocs(available(guest)));
+    await assertFails(getDocs(query(collection(alice,'invites'),limit(1))));
+    await assertFails(getDocs(query(collection(alice,'invites'),where('ownerUid','==',''),limit(2))));
+    assert.equal((await assertSucceeds(getDocs(available(alice)))).docs[0].id,'alice-seat');
     for (const [db,uid] of [[alice,'alice'],[bob,'bob']]) {
+      const candidate=(await assertSucceeds(getDocs(available(db)))).docs[0];
       const batch=writeBatch(db);
-      batch.update(doc(db,'invites',uid+'-seat'),{ownerUid:uid});
+      batch.update(candidate.ref,{ownerUid:uid});
       batch.set(doc(db,'clubs',uid),{
-        name:uid,owner:uid,nextName:'',nextOwner:'',invite:uid+'-seat',owned,tickets:0,
+        name:uid,owner:uid,nextName:'',nextOwner:'',invite:candidate.id,owned,tickets:0,
         receiptIds:[],pastPacks:[],pendingPack:'',createdAt:serverTimestamp(),
       });
       await assertSucceeds(batch.commit());
     }
+    assert.equal((await assertSucceeds(getDocs(available(alice)))).empty,true);
     const club=doc(alice,'clubs','alice');
     await assertFails(getDoc(doc(bob,'clubs','alice')));
     await assertFails(updateDoc(club,{name:'즉시 이름 바꾸기'}));

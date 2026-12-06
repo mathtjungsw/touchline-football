@@ -35,6 +35,7 @@ service cloud.firestore {
     }
     match /invites/{code} {
       allow get: if signed();
+      allow list: if signed() && request.query.limit==1 && resource.data.ownerUid=='';
       allow update: if signed() && changes(['ownerUid']) && resource.data.ownerUid=='' &&
         request.resource.data.ownerUid==request.auth.uid && !exists(club(request.auth.uid)) &&
         getAfter(club(request.auth.uid)).data.invite==code;
