@@ -1,0 +1,22 @@
+{
+  "name": "touchline-football-league",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1 --port 4201",
+    "build": "node tools/build.mjs",
+    "test": "node --test tests/game.test.js",
+    "test:rules": "node --test tests/firestore.test.js",
+    "league": "node tools/league.mjs"
+  },
+  "dependencies": {
+    "firebase": "13.4.0"
+  },
+  "devDependencies": {
+    "@firebase/rules-unit-testing": "6.0.0",
+    "esbuild": "0.28.2",
+    "firebase-admin": "14.5.1",
+    "vite": "8.4.0"
+  }
+}

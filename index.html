@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>터치라인</title>
+<link rel="stylesheet" href="./src/style.css">
+</head>
+<body>
+
+<div id="touchline">
+  <div class="tl-shell">
+    <header class="tl-head">
+      <div class="tl-brand"><div class="tl-brand-mark" aria-hidden="true"><span></span></div><strong>터치라인</strong></div>
+      <nav class="tl-nav" aria-label="게임 메뉴" hidden>
+        <button type="button" data-view="lineup" aria-current="page">라인업</button>
+        <button type="button" data-view="roster">선수단</button>
+        <button type="button" data-view="packs">카드팩</button>
+        <button type="button" data-view="league">일정·순위</button>
+        <button type="button" data-view="match">경기실</button>
+      </nav>
+      <button type="button" class="tl-club" data-action="settings" aria-label="구단 설정" hidden>
+        <span class="tl-avatar" aria-hidden="true" data-initial>–</span>
+        <span class="tl-club-meta"><b data-club>내 구단</b><small data-owner>구단주</small></span>
+      </button>
+    </header>
+    <div class="tl-system" id="tl-system" role="status" aria-live="polite" hidden><span id="tl-system-message"></span><progress id="tl-system-progress" max="12" value="0" aria-label="밀린 경기 처리 진행률" hidden></progress></div>
+    <main class="tl-main">
+      <section data-page="start">
+        <div class="tl-start">
+          <div class="tl-start-pitch" aria-hidden="true"><div class="tl-start-line"></div><div class="tl-start-centre"></div></div>
+          <div class="tl-start-content">
+            <p class="tl-context" id="tl-start-mode"></p><h1 id="tl-start-title">리그 불러오는 중</h1>
+            <p class="tl-quiet" id="tl-start-description">구단을 등록하면 C티어 선수 15명으로 시작합니다.</p>
+            <button class="tl-btn tl-primary" type="button" data-action="login" hidden>로그인</button>
+            <form id="tl-register-form" class="tl-name-form" hidden>
+              <label>구단명<input name="name" autocomplete="off" maxlength="24" required></label>
+              <label>구단주명<input name="owner" autocomplete="off" maxlength="16" required></label>
+              <label id="tl-invite-label" hidden>초대 코드<input name="invite" autocomplete="off" maxlength="48"></label>
+              <button type="submit" class="tl-btn tl-primary">구단 만들기</button>
+            </form>
+          </div>
+        </div>
+      </section>
+      <section data-page="lineup" hidden>
+        <div class="tl-pagehead">
+          <div><p class="tl-context" id="tl-lineup-context"></p><h1>경기 준비</h1></div>
+          <div class="tl-head-actions"><button class="tl-btn tl-primary" type="button" data-action="submit">라인업 제출</button></div>
+        </div>
+        <div class="tl-grid">
+          <section class="tl-panel tl-formation-panel" aria-label="선발 라인업">
+            <div class="tl-panel-head">
+              <div class="tl-lockup"><h2>선발 라인업</h2><span class="tl-pill" id="tl-lineup-count">11 / 11</span></div>
+              <div class="tl-chips">
+                <label class="tl-select">포메이션 <select id="tl-formation-select"><option>4-4-2</option><option>4-3-3</option><option>4-2-3-1</option></select></label>
+                <label class="tl-select">전술 <select id="tl-tactic-select"><option>균형</option><option>점유</option><option>역습</option></select></label>
+              </div>
+            </div>
+            <div class="tl-pitch tl-formation" id="tl-formation" role="group" aria-label="선발 선수 배치">
+              <span class="tl-direction" aria-hidden="true">↑ 공격 방향</span>
+              <div class="tl-fieldlines" aria-hidden="true"><div class="tl-midline"></div><div class="tl-circle"></div><div class="tl-box top"><div class="tl-goalbox"></div></div><div class="tl-box bottom"><div class="tl-goalbox"></div></div></div>
+              <div id="tl-players"></div>
+            </div>
+            <div class="tl-pitch-foot">
+              <span class="tl-quiet" id="tl-lineup-hint">선발 선수를 누른 뒤 후보를 선택해 교체하세요.</span>
+              <span class="tl-status" id="tl-lineup-status" role="status" aria-live="polite"></span>
+            </div>
+          </section>
+          <aside class="tl-aside" aria-label="다음 경기와 후보 선수">
+            <section class="tl-panel tl-fixture">
+              <div id="tl-next-fixture"></div>
+            </section>
+            <section class="tl-panel tl-side-detail">
+              <div class="tl-split"><h2>선수 정보</h2><span class="tl-pill tl-neutral" id="tl-position-label">MF</span></div>
+              <div id="tl-player-detail"></div>
+              <div class="tl-bench" id="tl-bench"></div>
+            </section>
+          </aside>
+        </div>
+      </section>
+      <section data-page="roster" hidden>
+        <div class="tl-pagehead"><div><p class="tl-context">내 구단</p><h1>선수단</h1></div><button class="tl-btn" type="button" data-view="lineup">라인업 편집</button></div>
+        <div class="tl-panel">
+          <div class="tl-panel-head"><div class="tl-lockup"><h2>보유 선수</h2><span class="tl-pill" id="tl-roster-count">15명</span></div><label class="tl-select">포지션 <select id="tl-roster-position"><option value="">전체</option><option>GK</option><option>DF</option><option>MF</option><option>FW</option></select></label></div>
+          <div id="tl-roster-cards" class="tl-roster"></div>
+        </div>
+      </section>
+      <section data-page="packs" hidden>
+        <div class="tl-pagehead"><div><h1>카드팩</h1></div><span class="tl-pill tl-neutral" id="tl-inventory"></span></div>
+        <div class="tl-packs">
+          <div class="tl-panel tl-pack-box">
+            <div class="tl-pack-art tl-mono" id="tl-pack-art" aria-hidden="true">PREMIER<span>2010 / 11</span></div>
+            <div class="tl-pack-result" id="tl-pack-result" hidden></div>
+            <div><b>2010–11 프리미어리그</b><p class="tl-quiet">일반 팩 · 선수 카드 3장</p></div>
+            <div class="tl-pack-actions" id="tl-pack-actions"></div>
+            <p class="tl-status" id="tl-pack-status" role="status"></p>
+          </div>
+          <section class="tl-panel tl-odds" aria-label="카드 티어별 확률"><h2>등급별 확률</h2>
+            <div class="tl-split"><span class="tl-pill tl-s">S 티어</span><strong>3%</strong></div>
+            <div class="tl-split"><span class="tl-pill">A 티어</span><strong>12%</strong></div>
+            <div class="tl-split"><span class="tl-pill tl-neutral">B 티어</span><strong>35%</strong></div>
+            <div class="tl-split"><span class="tl-pill tl-neutral">C 티어</span><strong>50%</strong></div>
+            <p class="tl-quiet">이미 보유한 선수는 교환권 1장으로 바뀝니다.</p>
+          </section>
+        </div>
+      </section>
+      <section data-page="league" hidden>
+        <div class="tl-pagehead"><div><p class="tl-context" id="tl-league-context"></p><h1>일정·순위</h1></div><div class="tl-head-actions" id="tl-season-actions"></div></div>
+        <p class="tl-champion-note" id="tl-champions" hidden></p>
+        <div class="tl-league">
+          <section class="tl-panel">
+            <div class="tl-panel-head"><h2>리그 순위</h2><span class="tl-quiet" id="tl-table-round">4라운드 종료</span></div>
+            <table class="tl-table"><thead><tr><th>순위</th><th>구단</th><th>경기</th><th>승</th><th>무</th><th>패</th><th>승점</th></tr></thead><tbody id="tl-standings"></tbody></table>
+          </section>
+          <section class="tl-panel"><div class="tl-panel-head"><h2 id="tl-fixture-label">경기 일정</h2></div>
+            <div id="tl-schedule"></div>
+          </section>
+        </div>
+      </section>
+      <section data-page="match" hidden>
+        <div class="tl-pagehead">
+          <div><p class="tl-context" id="tl-match-context"></p><h1>경기실</h1></div>
+          <button class="tl-btn" type="button" data-view="league">경기 일정</button>
+        </div>
+        <div id="tl-match-empty" class="tl-panel tl-empty" hidden></div>
+        <div class="tl-matchgrid" id="tl-matchgrid" hidden>
+          <section class="tl-panel" aria-label="2D 경기 관전">
+            <div class="tl-scorehead">
+              <div class="tl-matchclub"><span class="tl-dot"></span><span id="tl-match-home"></span></div>
+              <div class="tl-score tl-mono"><span id="tl-score">0 — 0</span><small id="tl-match-time">00:00</small></div>
+              <div class="tl-matchclub away"><span class="tl-dot"></span><span id="tl-match-away"></span></div>
+            </div>
+            <div class="tl-pitch tl-matchpitch" id="tl-matchpitch">
+              <canvas id="tl-match-canvas" role="img" aria-label="2D 경기장. 연두색 홈팀 선수와 분홍색 원정팀 선수, 공의 위치를 표시합니다."></canvas>
+              <span class="tl-match-label" id="tl-match-label">경기 시작 전</span>
+            </div>
+            <div class="tl-controls">
+              <div id="tl-history-controls" hidden>
+                <label class="tl-screen-reader" for="tl-seek">리플레이 시간 이동</label><input id="tl-seek" type="range" min="0" max="5400" step="1" value="0">
+                <div class="tl-chips tl-replay-actions"><button class="tl-btn tl-primary" type="button" data-action="play">재생</button><button class="tl-btn" type="button" data-action="speed" aria-label="리플레이 배속">1×</button></div>
+              </div>
+              <p class="tl-quiet" id="tl-match-note"></p>
+            </div>
+          </section>
+          <section class="tl-panel"><div class="tl-panel-head"><h2 id="tl-event-title">주요 장면</h2></div><div id="tl-highlights"></div></section>
+        </div>
+      </section>
+    </main>
+    <footer class="tl-credits">선수 명단 <a href="https://github.com/florentfougeres/OpenFootballBase-Data/releases/tag/data-1.38.1" target="_blank" rel="noopener">OpenFootballBase · 위키백과 기여자</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>. 구단별 편성과 능력치는 게임용으로 편집했습니다.</footer>
+    <div class="tl-overlay" id="tl-overlay" hidden>
+      <section class="tl-dialog" role="dialog" aria-modal="true" aria-labelledby="tl-dialog-title" id="tl-dialog"></section>
+    </div>
+  </div>
+</div>
+<script type="module" src="./src/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,283 @@
+export const LIVE_MS = 120_000;
+export const MATCH_SECONDS = 90 * 60;
+export const ENGINE_VERSION = '1';
+export const POSITIONS = ['GK', 'DF', 'MF', 'FW'];
+export const POSITION_NAMES = {GK:'골키퍼', DF:'수비수', MF:'미드필더', FW:'공격수'};
+export const TACTICS = ['균형', '점유', '역습'];
+export const FORMATIONS = {
+  '4-4-2':[['GK',.85,[.5]],['DF',.65,[.18,.39,.61,.82]],['MF',.43,[.18,.39,.61,.82]],['FW',.20,[.38,.62]]],
+  '4-3-3':[['GK',.85,[.5]],['DF',.65,[.18,.39,.61,.82]],['MF',.43,[.26,.50,.74]],['FW',.20,[.23,.50,.77]]],
+  '4-2-3-1':[['GK',.87,[.5]],['DF',.68,[.18,.39,.61,.82]],['MF',.50,[.37,.63]],['MF',.34,[.23,.50,.77]],['FW',.15,[.50]]],
+};
+export const ODDS = [['S',3],['A',12],['B',35],['C',50]];
+export const MILESTONES = [4,8,12];
+export const EXCHANGES_PER_POSITION = 8;
+export const STARTER_COUNTS = {GK:2, DF:5, MF:5, FW:3};
+
+export function slots(formation) {
+  return FORMATIONS[formation].flatMap(([pos,y,xs]) => xs.map(x => ({pos,x,y})));
+}
+
+export function createStarter(cards) {
+  const names = {
+    GK:['Tomasz Kuszczak','Shay Given'],
+    DF:["John O'Shea",'Chris Smalling','David Luiz','Emmanuel Eboué','Rafael'],
+    MF:['Antonio Valencia','Anderson','Tomáš Rosický','Joe Cole','Sandro'],
+    FW:['Daniel Sturridge','Nicklas Bendtner','Demba Ba']
+  };
+  return POSITIONS.flatMap(pos => names[pos].map(name => {
+    const player = cards.find(p => p.name === name && p.tier === 'C' && p.position === pos);
+    if (!player) throw new Error('시작 선수 자료가 없습니다. ' + name);
+    return player.id;
+  }));
+}
+
+export function defaultLineup(ids, cards, formation = '4-4-2', tactic = '균형') {
+  const byPosition = Object.fromEntries(POSITIONS.map(pos => [pos,ids.filter(id => cards.get(id)?.position === pos)]));
+  const picks = slots(formation).map(slot => byPosition[slot.pos].shift());
+  return {formation,tactic,ids:picks};
+}
+
+export function validateLineup(lineup, owned, cards) {
+  return !!lineup && Object.hasOwn(FORMATIONS,lineup.formation) && TACTICS.includes(lineup.tactic) &&
+    Array.isArray(lineup.ids) && lineup.ids.length === 11 && new Set(lineup.ids).size === 11 &&
+    lineup.ids.every(id => owned.includes(id) && cards.has(id)) && cards.get(lineup.ids[0]).position === 'GK' &&
+    lineup.ids.slice(1).every(id => cards.get(id).position !== 'GK');
+}
+
+export function editFormation(lineup, formation, owned, cards) {
+  const next = defaultLineup([...new Set([...lineup.ids,...owned])],cards,formation,lineup.tactic);
+  const used = new Set(next.ids.filter(Boolean));
+  const spare = owned.filter(id => !used.has(id) && cards.get(id).position !== 'GK');
+  return {...next, ids:next.ids.map(id => id || spare.shift())};
+}
+
+export function packFor(cards, random = Math.random, position = '') {
+  return Array.from({length:3}, () => {
+    const roll = random() * 100;
+    let cutoff = 0;
+    const [tier] = ODDS.find(([,chance]) => (cutoff += chance) > roll);
+    const pool = cards.filter(p => p.tier === tier && (!position || p.position === position));
+    if (!pool.length) throw new Error('이 포지션의 카드가 없습니다.');
+    return pool[Math.floor(random()*pool.length)].id;
+  });
+}
+
+export function applyPack(owned, cards) {
+  const next = [...new Set([...owned,...cards])];
+  return {owned:next, duplicates:cards.length - (next.length-owned.length)};
+}
+
+const DAY = 86_400_000;
+const HOUR = 3_600_000;
+const SEOUL = 9 * HOUR;
+function openingAfter(now) {
+  const localMidnight = Math.floor((now + SEOUL) / DAY) * DAY - SEOUL;
+  const firstEvening = localMidnight + 19 * HOUR;
+  return firstEvening > now ? firstEvening : firstEvening + DAY;
+}
+
+export function makeSeason(number, teams, now, firstKickoff = openingAfter(now)) {
+  const fixed = [...teams.map(team => team.id)];
+  if (fixed.length < 2 || fixed.length > 8 || new Set(fixed).size !== fixed.length) {
+    throw new Error('시즌에는 서로 다른 구단이 2~8개 필요합니다.');
+  }
+  if (fixed.length % 2) fixed.push(null);
+  const rotation = [...fixed];
+  const rounds = [];
+  for (let round=0;round<rotation.length-1;round++) {
+    const pairs = [];
+    for (let i=0;i<rotation.length/2;i++) {
+      const a = rotation[i], b = rotation[rotation.length-1-i];
+      if (a && b) pairs.push((round+i)%2===0 ? [a,b] : [b,a]);
+    }
+    rounds.push(pairs);
+    rotation.splice(1,0,rotation.pop());
+  }
+  const legs = [...rounds,...rounds.map(pairs => pairs.map(([a,b]) => [b,a]))];
+  const id = 's' + number;
+  const seed = Math.floor(now);
+  const fixtures = legs.flatMap((pairs,i) => pairs.map(([home,away],j) => ({
+    id:'r'+(i+1)+'m'+(j+1), round:i+1, home, away,
+    kickoff:firstKickoff + Math.floor(i/4)*DAY + (i%4)*HOUR,
+  })));
+  return {id,number,seed,engine:ENGINE_VERSION,teams,fixtures,rounds:legs.length};
+}
+
+export function matchState(fixture, result, now) {
+  if (now < fixture.kickoff) return 'scheduled';
+  if (!result) return 'pending';
+  return now < fixture.kickoff + LIVE_MS ? 'live' : 'past';
+}
+
+export function liveSeconds(kickoff, now) {
+  return Math.max(0,Math.min(MATCH_SECONDS,(now-kickoff)*MATCH_SECONDS/LIVE_MS));
+}
+
+export function visibleResults(season, results, now) {
+  return season.fixtures.flatMap(f => matchState(f,results[f.id],now) === 'past' ? [{...results[f.id],fixture:f}] : []);
+}
+
+export function seasonFinished(season, results, now) {
+  return season.fixtures.every(f => matchState(f,results[f.id],now) === 'past');
+}
+
+export function standings(season, results, now) {
+  const rows = season.teams.map(team => ({...team,p:0,w:0,d:0,l:0,gf:0,ga:0,gd:0,pts:0,miniPoints:0,miniGD:0}));
+  const byId = new Map(rows.map(row => [row.id,row]));
+  const matches = visibleResults(season,results,now);
+  for (const {fixture, homeGoals, awayGoals} of matches) {
+    record(byId.get(fixture.home),homeGoals,awayGoals);
+    record(byId.get(fixture.away),awayGoals,homeGoals);
+  }
+  const primary = row => [row.pts,row.gd,row.gf].join('/');
+  for (const {fixture,homeGoals,awayGoals} of matches) {
+    const home = byId.get(fixture.home), away = byId.get(fixture.away);
+    if (primary(home) === primary(away)) {
+      home.miniPoints += points(homeGoals,awayGoals);
+      away.miniPoints += points(awayGoals,homeGoals);
+      home.miniGD += homeGoals-awayGoals;
+      away.miniGD += awayGoals-homeGoals;
+    }
+  }
+  const order = (a,b) => b.pts-a.pts || b.gd-a.gd || b.gf-a.gf || b.miniPoints-a.miniPoints || b.miniGD-a.miniGD;
+  rows.sort((a,b) => order(a,b) || a.id.localeCompare(b.id));
+  rows.forEach((row,i) => { row.rank = i && order(row,rows[i-1])===0 ? rows[i-1].rank : i+1; });
+  return rows;
+}
+
+const points = (goals,allowed) => goals > allowed ? 3 : goals === allowed ? 1 : 0;
+function record(table,goals,allowed) {
+  table.p++;
+  table.gf += goals;
+  table.ga += allowed;
+  table.gd = table.gf-table.ga;
+  table[goals > allowed ? 'w' : goals === allowed ? 'd' : 'l']++;
+  table.pts += points(goals,allowed);
+}
+
+export function latestLineup(history, cutoff, fallback) {
+  let latest;
+  for (const entry of history) {
+    if (entry.at < cutoff && (!latest || entry.at >= latest.at)) latest = entry;
+  }
+  return latest?.lineup || fallback;
+}
+
+export function randomFrom(seed) {
+  let value = 2166136261;
+  for (const char of String(seed)) value = Math.imul(value ^ char.charCodeAt(0),16777619);
+  return () => {
+    value = (value + 0x6D2B79F5)|0;
+    let r = Math.imul(value^(value>>>15),value|1);
+    r ^= r + Math.imul(r^(r>>>7),r|61);
+    return ((r^(r>>>14))>>>0)/4294967296;
+  };
+}
+
+const clamp = (v,min,max) => Math.max(min,Math.min(max,v));
+function rate(player, ...keys) {
+  return keys.reduce((sum,key) => sum + player.attributes[key],0)/keys.length;
+}
+
+function unit(lineup,cards) {
+  const positions = slots(lineup.formation);
+  const players = lineup.ids.map((id,i) => {
+    const {pos,x,y} = positions[i];
+    const player = cards.get(id);
+    const factor = player.position === pos ? 1 : .74;
+    return {player,id,pos,x,y,factor};
+  });
+  const mids = players.filter(p => p.pos === 'MF');
+  const defense = players.filter(p => p.pos === 'DF');
+  const forwards = players.filter(p => p.pos === 'FW');
+  const mean = (group, ...keys) => group.reduce((sum,p) => sum+rate(p.player,...keys)*p.factor,0)/group.length;
+  return {
+    players,mids,forwards,tactic:lineup.tactic,
+    links:mean(mids,'passing','vision','decisions','ballControl'),
+    work:mean(mids,'workRate','stamina','positioning'),
+    defense:mean(defense,'tackling','positioning','decisions'),
+    speed:mean(forwards,'acceleration','speed'),
+    keeper:rate(players[0].player,'reflexes','handling','oneOnOne','positioning')
+  };
+}
+
+export function simulateMatch(season,fixture,homeLineup,awayLineup,cards) {
+  if (season.engine !== ENGINE_VERSION) throw new Error('이 시즌의 경기 엔진 버전을 열 수 없습니다.');
+  const rand = randomFrom([season.seed,season.id,fixture.id,homeLineup.ids,awayLineup.ids,homeLineup.tactic,awayLineup.tactic].join('|'));
+  const teams = [unit(homeLineup,cards),unit(awayLineup,cards)];
+  const counts = [0,0];
+  const possession = [0,0];
+  const shots = [0,0];
+  const events = [];
+  const moves = [];
+  const total = 33;
+  for (let i=0;i<total;i++) {
+    const edge = (teams[0].links-teams[1].links)*.022 + (teams[0].work-teams[1].work)*.011;
+    const possessionBias = teams[0].tactic === '점유' ? .037 : teams[0].tactic === '역습' ? -.027 : 0;
+    const otherBias = teams[1].tactic === '점유' ? .046 : teams[1].tactic === '역습' ? -.025 : 0;
+    const side = rand() < clamp(.518 + edge + possessionBias-otherBias,.25,.75) ? 0 : 1;
+    const own = teams[side], other = teams[1-side];
+    const support = own.mids[Math.floor(rand()*own.mids.length)];
+    const pool = [...own.forwards,...(rand() < .34 ? [support] : [])];
+    const attacker = pool[Math.floor(rand()*pool.length)];
+    const start = Math.floor(i*MATCH_SECONDS/total);
+    const end = Math.floor((i+1)*MATCH_SECONDS/total);
+    const quick = own.tactic === '역습';
+    const shotChance = .34 + (own.links-other.defense)*.02 + (quick ? (own.speed-11)*.02 : 0);
+    const finish = rate(attacker.player,'finishing','composure','positioning') * attacker.factor;
+    const chance = clamp(.22+(finish-other.keeper)*.018+(rate(support.player,'vision','passing')-12)*.006,.08,.42);
+    const farSide = rand() < .5 ? -1 : 1;
+    const lane = Math.round(50 + 22*farSide + rand()*14 - 7);
+    let kind = 'build';
+    if (rand() < clamp(shotChance,.19,.62)) {
+      shots[side]++;
+      const outcome = rand();
+      kind = outcome < chance ? 'goal' : outcome < chance + .42 ? 'save' : 'shot';
+      if (kind === 'goal') counts[side]++;
+      events.push({at:end-13,kind,side,playerId:kind==='save' ? other.players[0].id : attacker.id,assistId:kind==='save' ? attacker.id : support.id});
+    }
+    possession[side] += end-start;
+    moves.push({start,end,side,lane,kind,quick});
+  }
+  if (!events.length) events.push({at:MATCH_SECONDS-60,kind:'build',side:moves.at(-1).side,playerId:'',assistId:''});
+  return {
+    home:fixture.home,away:fixture.away,kickoff:fixture.kickoff,homeLineup,awayLineup,engine:season.engine,
+    homeGoals:counts[0],awayGoals:counts[1],shots,homePossession:Math.round(possession[0]*100/MATCH_SECONDS),events,moves
+  };
+}
+
+export function scoreAt(result, second) {
+  const goals = [0,0];
+  for (const event of result.events) {
+    if (event.at > second) break;
+    if (event.kind === 'goal') goals[event.side]++;
+  }
+  return goals;
+}
+
+export function ballAt(result, second) {
+  const moves = result.moves;
+  const phase = moves.findIndex(move => second < move.end);
+  const i = phase < 0 ? moves.length-1 : phase;
+  const current = moves[i];
+  const progress = clamp((second-current.start)/(current.end-current.start),0,1);
+  const direction = current.side === 0 ? 1 : -1;
+  const lane = current.lane/100;
+  const finish = current.kind==='goal' ? .978 : current.kind==='save' ? .902 : current.kind==='shot' ? .962 : .67;
+  const linger = 1-13/(current.end-current.start);
+  const points = current.quick ? [[0,.22,.51],[.42,.55,lane],[.66,.76,lane],[linger,finish,.51],[1,finish,.51]] :
+    [[0,.27,.51],[.24,.39,lane],[.46,.52,1-lane],[.68,.72,lane],[linger,finish,.5],[1,finish,.5]];
+  const previous = moves[i-1];
+  if (previous) {
+    const priorDir = previous.side === 0 ? 1 : -1;
+    const priorEnd = previous.kind==='goal' ? .978 : previous.kind==='save' ? .902 : previous.kind==='shot' ? .962 : .67;
+    points[0][1] = priorDir===direction ? priorEnd : 1-priorEnd;
+  }
+  const upper = points.findIndex(point => point[0] >= progress);
+  const end = points[Math.max(1,upper)], begin = points[Math.max(1,upper)-1];
+  const t = (progress-begin[0])/(end[0]-begin[0]);
+  const x = begin[1]+(end[1]-begin[1])*t;
+  const y = begin[2]+(end[2]-begin[2])*t;
+  return {x:direction===1 ? x : 1-x,y,side:current.side};
+}

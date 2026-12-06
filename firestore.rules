@@ -1,0 +1,127 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{db}/documents {
+    function signed() { return request.auth != null; }
+    function own(uid) { return signed() && uid == request.auth.uid; }
+    function club(uid) { return /databases/$(db)/documents/clubs/$(uid); }
+    function member() { return signed() && exists(club(request.auth.uid)); }
+    function config() { return get(/databases/$(db)/documents/system/league).data; }
+    function seat(code) { return /databases/$(db)/documents/invites/$(code); }
+    function deck(code,id) { return get(/databases/$(db)/documents/invites/$(code)/packs/$(id)).data; }
+    function fixture(sid,mid) { return /databases/$(db)/documents/seasons/$(sid)/fixtures/$(mid); }
+    function lease(sid,mid) { return /databases/$(db)/documents/seasons/$(sid)/leases/$(mid); }
+    function result(sid,mid) { return /databases/$(db)/documents/seasons/$(sid)/results/$(mid); }
+    function table(sid,uid) { return /databases/$(db)/documents/seasons/$(sid)/table/$(uid); }
+    function changes(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+    function names(name,owner) {
+      return name is string && name.size() >= 1 && name.size() <= 24 &&
+        owner is string && owner.size() >= 1 && owner.size() <= 16;
+    }
+    function clockMs() { return request.time.toMillis(); }
+    function current(sid) { return config().seasonId == sid; }
+    function lineup(l,owned) {
+      return l.keys().hasOnly(['formation','tactic','ids']) && l.formation in ['4-4-2','4-3-3','4-2-3-1'] &&
+        l.tactic in ['균형','점유','역습'] && l.ids is list && l.ids.size()==11 && l.ids.toSet().size()==11 &&
+        l.ids.toSet().hasOnly(owned) && l.ids[0] in config().keepers &&
+        l.ids.toSet().intersection(config().keepers.toSet()).size()==1;
+    }
+
+    match /system/league {
+      allow get: if signed();
+    }
+    match /clock/{uid} {
+      allow get: if own(uid);
+      allow create, update: if own(uid) && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at==request.time;
+    }
+    match /invites/{code} {
+      allow get: if signed();
+      allow update: if signed() && changes(['ownerUid']) && resource.data.ownerUid=='' &&
+        request.resource.data.ownerUid==request.auth.uid && !exists(club(request.auth.uid)) &&
+        getAfter(club(request.auth.uid)).data.invite==code;
+      match /packs/{id} {
+        allow get: if member() && get(club(request.auth.uid)).data.invite==code &&
+          get(club(request.auth.uid)).data.pendingPack==id;
+      }
+    }
+    match /clubs/{uid} {
+      function initial(c) {
+        return c.keys().hasOnly(['name','owner','nextName','nextOwner','invite','owned','tickets','receiptIds','pastPacks','pendingPack','createdAt']) &&
+          names(c.name,c.owner) && c.nextName=='' && c.nextOwner=='' &&
+          c.invite is string && c.owned==config().starterIds && c.tickets==0 && c.receiptIds==[] && c.pastPacks==[] &&
+          c.pendingPack=='' && c.createdAt==request.time &&
+          get(seat(c.invite)).data.ownerUid=='' && getAfter(seat(c.invite)).data.ownerUid==uid;
+      }
+      function canOpen(old,c,pack) {
+        return pack.kind=='welcome' ||
+          (pack.kind=='reward' && (c.pendingPack in old.pastPacks ||
+            (current(pack.seasonId) && clockMs()>=pack.unlockAt && get(table(pack.seasonId,uid)).data.p>=pack.milestone))) ||
+          (pack.kind=='position' && current(pack.seasonId) && old.tickets>=4);
+      }
+      function openPack(old,c) {
+        let pack = deck(old.invite,c.pendingPack);
+        return old.pendingPack=='' && c.pendingPack!='' && !(c.pendingPack in old.receiptIds) &&
+          changes(['pendingPack','tickets']) && canOpen(old,c,pack) &&
+          c.tickets==old.tickets-(pack.kind=='position' ? 4 : 0);
+      }
+      function redeemPack(old,c) {
+        let pack = deck(old.invite,old.pendingPack);
+        let owned = old.owned.toSet().union(pack.cards.toSet());
+        return old.pendingPack!='' && c.pendingPack=='' && !(old.pendingPack in old.receiptIds) &&
+          changes(['owned','receiptIds','pendingPack','tickets']) && c.receiptIds==old.receiptIds.concat([old.pendingPack]) &&
+          c.owned.toSet()==owned && c.owned.size()==owned.size() && c.tickets==old.tickets+3-(owned.size()-old.owned.size());
+      }
+      allow get: if own(uid);
+      allow create: if own(uid) && initial(request.resource.data);
+      allow update: if own(uid) && (
+        (changes(['nextName','nextOwner']) && names(request.resource.data.nextName,request.resource.data.nextOwner)) ||
+        (request.resource.data.pendingPack!='' && openPack(resource.data,request.resource.data)) ||
+        (resource.data.pendingPack!='' && redeemPack(resource.data,request.resource.data))
+      );
+    }
+    match /seasons/{sid} {
+      allow get: if member();
+      match /fixtures/{mid} { allow get: if member(); }
+      match /lineups/{uid}/entries/{entry} {
+        allow read: if member();
+        allow create: if own(uid) && current(sid) && exists(table(sid,uid)) &&
+          request.resource.data.keys().hasOnly(['at','lineup']) && request.resource.data.at==request.time &&
+          lineup(request.resource.data.lineup,get(club(uid)).data.owned);
+      }
+      match /leases/{mid} {
+        function validLease(c) {
+          return member() && current(sid) && c.keys().hasOnly(['uid','tab','until']) && c.uid==request.auth.uid &&
+            c.tab is string && c.tab.size()<=48 && c.until>clockMs() && c.until<=clockMs()+30000 &&
+            get(fixture(sid,mid)).data.kickoff<=clockMs() && !exists(result(sid,mid));
+        }
+        allow get: if member();
+        allow create: if validLease(request.resource.data);
+        allow update: if validLease(request.resource.data) &&
+          (resource.data.until<=clockMs() || (resource.data.uid==request.auth.uid && resource.data.tab==request.resource.data.tab));
+      }
+      match /results/{mid} {
+        function settled(c,f,l) {
+          return c.keys().hasOnly(['home','away','kickoff','homeLineup','awayLineup','engine','homeGoals','awayGoals',
+            'shots','homePossession','events','moves','settledAt','tab']) && c.home==f.home && c.away==f.away &&
+            c.kickoff==f.kickoff && f.kickoff<=clockMs() && c.settledAt==request.time &&
+            l.uid==request.auth.uid && l.tab==c.tab && l.until>=clockMs() &&
+            c.homeGoals is int && c.awayGoals is int && c.homeGoals>=0 && c.awayGoals>=0 &&
+            c.homeGoals<=33 && c.awayGoals<=33 && c.moves.size()==33 && c.events.size()<=33 &&
+            getAfter(table(sid,f.home)).data.lastMatch==mid && getAfter(table(sid,f.away)).data.lastMatch==mid;
+        }
+        allow read: if member();
+        allow create: if member() && current(sid) &&
+          settled(request.resource.data,get(fixture(sid,mid)).data,get(lease(sid,mid)).data);
+      }
+      match /table/{uid} {
+        function increment(mid) {
+          let old = result(sid,mid);
+          let played = getAfter(old).data;
+          return !exists(old) && (played.home==uid || played.away==uid) &&
+            changes(['p','lastMatch']) && request.resource.data.p==resource.data.p+1;
+        }
+        allow get: if member();
+        allow update: if member() && current(sid) && increment(request.resource.data.lastMatch);
+      }
+    }
+  }
+}
