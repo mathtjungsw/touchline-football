@@ -1,5 +1,6 @@
 // Season documents may carry administrator-written lineups by club id and the
 // first kickoff they apply to. Entry documents keep an immutable server timestamp.
+// Lineups keep the passing style and an optional mentality for older submissions.
 // Results use a fixed legacy move list or a bounded, numeric tactical action log.
 rules_version = '2';
 service cloud.firestore {
@@ -28,10 +29,13 @@ service cloud.firestore {
     }
     function clockMs() { return request.time.toMillis(); }
     function current(sid) { return config().seasonId == sid || (config().seasonId=='' && sid=='s1'); }
+    function lineupShape(l) {
+      return l is map && l.keys().hasOnly(['formation','tactic','ids','mentality']) && l.formation in ['4-4-2','4-3-3','4-2-3-1'] &&
+        l.tactic in ['균형','점유','역습','다이렉트','측면'] && l.get('mentality','균형') in ['수비적','균형','공격적'] &&
+        l.ids is list && l.ids.size()==11 && l.ids.toSet().size()==11;
+    }
     function lineup(l,owned) {
-      return l.keys().hasOnly(['formation','tactic','ids']) && l.formation in ['4-4-2','4-3-3','4-2-3-1'] &&
-        l.tactic in ['균형','점유','역습'] && l.ids is list && l.ids.size()==11 && l.ids.toSet().size()==11 &&
-        l.ids.toSet().hasOnly(owned) && l.ids[0] in config().keepers &&
+      return lineupShape(l) && l.ids.toSet().hasOnly(owned) && l.ids[0] in config().keepers &&
         l.ids.toSet().intersection(config().keepers.toSet()).size()==1;
     }
 
@@ -415,7 +419,7 @@ service cloud.firestore {
           let action = '[0-9]{1,4},[0-9]{1,2},[0-9]{1,2},[0-9]{1,2},[0-9]{1,4},[0-9]{1,4}';
           return c.events is list && (c.engine=='1' ?
             c.moves is list && c.moves.size()==33 && c.events.size()<=33 :
-            c.engine=='2' && c.moves is string && c.moves.size()<=8192 && c.events.size()<=40 &&
+            c.engine in ['2','3'] && c.moves is string && c.moves.size()<=8192 && c.events.size()<=40 &&
               c.moves.matches(action+'(;'+action+')*'));
         }
         function settled(c,f,l) {
@@ -425,6 +429,7 @@ service cloud.firestore {
             l.uid==request.auth.uid && l.tab==c.tab && l.until>=clockMs() &&
             c.homeGoals is int && c.awayGoals is int && c.homeGoals>=0 && c.awayGoals>=0 &&
             c.homeGoals<=33 && c.awayGoals<=33 && validReplay(c) &&
+            (c.engine!='3' || (lineupShape(c.homeLineup) && lineupShape(c.awayLineup))) &&
             validShootout(c,f) && counted(c,f);
         }
         allow read: if member();

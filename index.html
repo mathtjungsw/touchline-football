@@ -54,9 +54,18 @@
               <div class="tl-lockup"><h2>선발 라인업</h2><span class="tl-pill" id="tl-lineup-count">11 / 11</span></div>
               <div class="tl-chips">
                 <label class="tl-select">포메이션 <select id="tl-formation-select"><option>4-4-2</option><option>4-3-3</option><option>4-2-3-1</option></select></label>
-                <label class="tl-select">전술 <select id="tl-tactic-select"><option>균형</option><option>점유</option><option>역습</option></select></label>
               </div>
             </div>
+            <section class="tl-coaching" aria-labelledby="tl-coaching-title">
+              <h3 id="tl-coaching-title">감독 전술</h3>
+              <div class="tl-coaching-fields">
+                <label class="tl-select">패스 전개 <select id="tl-tactic-select" aria-describedby="tl-pass-help"><option>균형</option><option value="점유">티키타카</option><option value="다이렉트">다이렉트 패스</option><option>역습</option><option value="측면">측면 전개</option></select></label>
+                <label class="tl-select">공격 성향 <select id="tl-mentality-select" aria-describedby="tl-mentality-help"><option>수비적</option><option>균형</option><option>공격적</option></select></label>
+              </div>
+              <p class="tl-quiet" id="tl-pass-help"></p>
+              <p class="tl-quiet" id="tl-mentality-help"></p>
+              <p class="tl-quiet" id="tl-coaching-legacy" hidden>제출한 새 전술 조합은 다음 시즌부터 적용됩니다.</p>
+            </section>
             <div class="tl-pitch tl-formation" id="tl-formation" role="group" aria-label="선발 선수 배치">
               <span class="tl-direction" aria-hidden="true">↑ 공격 방향</span>
               <div class="tl-fieldlines" aria-hidden="true"><div class="tl-midline"></div><div class="tl-circle"></div><div class="tl-box top"><div class="tl-goalbox"></div></div><div class="tl-box bottom"><div class="tl-goalbox"></div></div></div>

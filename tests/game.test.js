@@ -150,7 +150,7 @@ test('tactical matches reproduce actions, move supporting players and keep goals
     const fixture={...season.fixtures[0],id:'tactics-'+i};
     const result=simulateMatch(season,fixture,home,away,cards);
     assert.deepEqual(result,simulateMatch(season,fixture,home,away,cards));
-    assert.equal(result.engine,'2');
+    assert.equal(result.engine,'3');
     assert(result.moves.length<8192);
     const scene=buildScene(result,cards);
     assert.deepEqual(scene,buildScene(result,cards));
@@ -169,6 +169,51 @@ test('tactical matches reproduce actions, move supporting players and keep goals
     }
   }
   for (const kind of ['pass','through','switch','cross','carry','tackle','intercept','shot','save','goal']) assert(kinds.has(kind),kind);
+});
+
+test('passing styles, defensive lines and off-ball routes change independently',()=>{
+  const season=makeSeason(1,teams,time);
+  const fixture=season.fixtures[0];
+  const tiki={...base,tactic:'점유',mentality:'수비적'};
+  const direct={...base,tactic:'다이렉트',mentality:'공격적'};
+  assert(validateLineup(direct,starter,cards));
+  assert(!validateLineup({...direct,mentality:'압박만'},starter,cards));
+  assert.equal(editFormation(direct,'4-3-3',starter,cards).mentality,'공격적');
+  assert.equal(autoLineup(tiki,starter,cards).tactic,'점유');
+
+  function averagePassLength(result) {
+    let last=[500,500];
+    const distances=[];
+    for (const record of result.moves.split(';')) {
+      const [,kind,actor,,x,y]=record.split(',').map(Number);
+      if (actor<11 && [1,2,3,4].includes(kind)) distances.push(Math.hypot(x-last[0],y-last[1]));
+      last=[x,y];
+    }
+    assert(distances.length>10);
+    return distances.reduce((a,b)=>a+b)/distances.length;
+  }
+
+  const short=simulateMatch(season,fixture,{...tiki,mentality:'균형'},base,cards);
+  const long=simulateMatch(season,fixture,{...direct,mentality:'균형'},base,cards);
+  assert(averagePassLength(long)>averagePassLength(short)*1.45);
+  const centered=buildScene(short,cards);
+  const attack=buildScene({...short,homeLineup:{...short.homeLineup,mentality:'공격적'}},cards);
+  const defense=buildScene({...short,homeLineup:{...short.homeLineup,mentality:'수비적'}},cards);
+  const averageBackLine=scene=>scene.frames.reduce((total,frame)=>total+(frame.players[2][0]+frame.players[3][0])/2,0)/scene.frames.length;
+  assert(averageBackLine(attack)>averageBackLine(defense)+.07);
+  assert(centered.frames.some((middle,index)=>{
+    if (index%2!==1) return false;
+    const [start,end]=[centered.frames[index-1],centered.frames[index+1]];
+    const fraction=(middle.at-start.at)/(end.at-start.at);
+    return middle.players.filter(([x,y],player)=>{
+      const [a,b]=start.players[player];
+      const [c,d]=end.players[player];
+      return Math.hypot(x-(a+(c-a)*fraction),y-(b+(d-b)*fraction))>.004;
+    }).length>=4;
+  }));
+  const legacy=simulateMatch({...season,engine:'2'},fixture,base,base,cards);
+  assert.equal(legacy.engine,'2');
+  assert.equal(buildScene(legacy,cards).frames.length,legacy.moves.split(';').length+1);
 });
 
 test('a carried submission starts at the forward-only activation time',()=>{

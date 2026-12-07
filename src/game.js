@@ -1,12 +1,13 @@
 import {simulateTactical} from './tactical.js';
+import {MENTALITIES,PASS_STYLES} from './coaching.js';
 
 export const LIVE_MS = 120_000;
 export const MATCH_SECONDS = 90 * 60;
 export const LEGACY_ENGINE_VERSION = '1';
-export const ENGINE_VERSION = '2';
+export const TACTICAL_ENGINE_VERSION = '2';
+export const ENGINE_VERSION = '3';
 export const POSITIONS = ['GK', 'DF', 'MF', 'FW'];
 export const POSITION_NAMES = {GK:'골키퍼', DF:'수비수', MF:'미드필더', FW:'공격수'};
-export const TACTICS = ['균형', '점유', '역습'];
 export const FORMATIONS = {
   '4-4-2':[['GK',.85,[.5]],['DF',.65,[.18,.39,.61,.82]],['MF',.43,[.18,.39,.61,.82]],['FW',.20,[.38,.62]]],
   '4-3-3':[['GK',.85,[.5]],['DF',.65,[.18,.39,.61,.82]],['MF',.43,[.26,.50,.74]],['FW',.20,[.23,.50,.77]]],
@@ -42,7 +43,8 @@ export function defaultLineup(ids, cards, formation = '4-4-2', tactic = '균형'
 }
 
 export function validateLineup(lineup, owned, cards) {
-  return !!lineup && Object.hasOwn(FORMATIONS,lineup.formation) && TACTICS.includes(lineup.tactic) &&
+  return !!lineup && Object.hasOwn(FORMATIONS,lineup.formation) && Object.hasOwn(PASS_STYLES,lineup.tactic) &&
+    (!Object.hasOwn(lineup,'mentality') || Object.hasOwn(MENTALITIES,lineup.mentality)) &&
     Array.isArray(lineup.ids) && lineup.ids.length === 11 && new Set(lineup.ids).size === 11 &&
     lineup.ids.every(id => owned.includes(id) && cards.has(id)) && cards.get(lineup.ids[0]).position === 'GK' &&
     lineup.ids.slice(1).every(id => cards.get(id).position !== 'GK');
@@ -79,7 +81,7 @@ export function editFormation(lineup, formation, owned, cards) {
   const next = defaultLineup([...new Set([...lineup.ids,...owned])],cards,formation,lineup.tactic);
   const used = new Set(next.ids.filter(Boolean));
   const spare = owned.filter(id => !used.has(id) && cards.get(id).position !== 'GK');
-  return {...next, ids:next.ids.map(id => id || spare.shift())};
+  return {...lineup,formation,ids:next.ids.map(id => id || spare.shift())};
 }
 
 export function packFor(cards, random = Math.random, position = '') {
@@ -317,11 +319,13 @@ function unit(lineup,cards) {
 }
 
 export function simulateMatch(season,fixture,homeLineup,awayLineup,cards) {
-  if (![LEGACY_ENGINE_VERSION,ENGINE_VERSION].includes(season.engine)) throw new Error('이 시즌의 경기 엔진 버전을 열 수 없습니다.');
-  const rand = randomFrom([season.seed,season.id,fixture.id,homeLineup.ids,awayLineup.ids,homeLineup.tactic,awayLineup.tactic].join('|'));
-  if (season.engine===ENGINE_VERSION) {
+  if (![LEGACY_ENGINE_VERSION,TACTICAL_ENGINE_VERSION,ENGINE_VERSION].includes(season.engine)) throw new Error('이 시즌의 경기 엔진 버전을 열 수 없습니다.');
+  const seed=[season.seed,season.id,fixture.id,homeLineup.ids,awayLineup.ids];
+  if (season.engine!==ENGINE_VERSION) seed.push(homeLineup.tactic,awayLineup.tactic);
+  const rand=randomFrom(seed.join('|'));
+  if (season.engine!==LEGACY_ENGINE_VERSION) {
     const lineups=[homeLineup,awayLineup];
-    return simulateTactical(fixture,lineups,lineups.map(lineup=>slots(lineup.formation)),cards,rand,MATCH_SECONDS);
+    return simulateTactical(fixture,lineups,lineups.map(lineup=>slots(lineup.formation)),cards,rand,MATCH_SECONDS,season.engine);
   }
   const teams = [unit(homeLineup,cards),unit(awayLineup,cards)];
   const counts = [0,0];

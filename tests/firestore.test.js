@@ -57,15 +57,16 @@ test('regular quotas, last-minute entrants and playoff winners are saved atomica
     assert.equal(online.regularEnd,lastKickoff+120000);
     const played={alice:0,bob:0};
     async function settle(fixture) {
-      const tab='v2-rules-test';
+      const tab='tactical-rules-test';
       const lease=doc(user,'seasons','s2','leases',fixture.id);
       const leaseData={uid:'alice',tab,until:Date.now()+20000,engine:online.engine,lineupPolicy:2};
       if (fixture===online.fixtures[0]) {
         await assertFails(setDoc(lease,{...leaseData,engine:'1'}));
+        await assertFails(setDoc(lease,{...leaseData,engine:'2'}));
         await assertFails(setDoc(lease,{...leaseData,lineupPolicy:0}));
       }
       await assertSucceeds(setDoc(lease,leaseData));
-      const result=playoffResult(simulateMatch(online,fixture,lineup,lineup,cards),fixture);
+      const result=playoffResult(simulateMatch(online,fixture,{...lineup,tactic:'다이렉트',mentality:'공격적'},lineup,cards),fixture);
       function publish(overrides={}) {
         const batch=writeBatch(user);
         batch.set(doc(user,'seasons','s2','results',fixture.id),{...result,tab,settledAt:serverTimestamp(),lineupPolicy:2,...overrides});
@@ -79,6 +80,7 @@ test('regular quotas, last-minute entrants and playoff winners are saved atomica
         await assertFails(publish({moves:'x'}));
         await assertFails(publish({moves:'1'.repeat(8193)}));
         await assertFails(publish({lineupPolicy:0}));
+        await assertFails(publish({homeLineup:{...result.homeLineup,mentality:'기타'}}));
       }
       await assertSucceeds(publish());
       if (!fixture.playoff) for (const id of [fixture.home,fixture.away]) played[id]++;
@@ -265,6 +267,10 @@ test('Firestore restricts club ownership, pack reveal, lineups and atomic result
     await assertFails(getDoc(hidden));
     const entry=doc(alice,'seasons','s1','lineups','alice','entries','own');
     await assertSucceeds(setDoc(entry,{at:serverTimestamp(),lineup}));
+    const ownLineups=collection(alice,'seasons','s1','lineups','alice','entries');
+    await assertFails(setDoc(doc(ownLineups,'other-style'),{at:serverTimestamp(),lineup:{...lineup,tactic:'기타'}}));
+    await assertFails(setDoc(doc(ownLineups,'other-mentality'),{at:serverTimestamp(),lineup:{...lineup,mentality:'기타'}}));
+    await assertSucceeds(setDoc(doc(ownLineups,'coach'),{at:serverTimestamp(),lineup:{...lineup,tactic:'측면',mentality:'수비적'}}));
     await assertFails(setDoc(entry,{at:serverTimestamp(),lineup:{...lineup,tactic:'점유'}}));
     await assertFails(setDoc(doc(alice,'seasons','s1','lineups','bob','entries','another'),{at:serverTimestamp(),lineup}));
     const lease=doc(alice,'seasons','s1','leases',fixture.id);

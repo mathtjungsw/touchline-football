@@ -1,7 +1,8 @@
 import dataset from '../data/players-2010-11.json';
 import {
-  autoLineup, createStarter, defaultLineup, editFormation, LIVE_MS, matchState, POSITION_NAMES, seasonFinished, slots, standings, validateLineup
+  autoLineup, createStarter, defaultLineup, editFormation, ENGINE_VERSION, LIVE_MS, matchState, POSITION_NAMES, seasonFinished, slots, standings, validateLineup
 } from './game.js';
+import {MENTALITIES,PASS_STYLES} from './coaching.js';
 import {bracketRounds,nextSeasonOpening,playoffName} from './league.js';
 import {createLocalStore, packOptions} from './local.js';
 import {createOnlineStore, onlineEnabled} from './online.js';
@@ -148,6 +149,10 @@ function renderLineup() {
   const selected=cards.get(draft.ids[state.selected]);
   q('#tl-formation-select').value=draft.formation;
   q('#tl-tactic-select').value=draft.tactic;
+  q('#tl-mentality-select').value=draft.mentality || '균형';
+  q('#tl-pass-help').textContent=PASS_STYLES[draft.tactic].help;
+  q('#tl-mentality-help').textContent=MENTALITIES[draft.mentality || '균형'].help;
+  q('#tl-coaching-legacy').hidden=!store.online || !state.season || state.season.engine===ENGINE_VERSION;
   q('#tl-players').innerHTML=formSlots.map((slot,i)=>{
     const player=cards.get(draft.ids[i]);
     const playerName=player?short(player):'빈 자리';
@@ -497,6 +502,7 @@ root.addEventListener('change',event=>{
   const value=event.target.value;
   if (id==='tl-formation-select') changeDraft(editFormation(state.draft,value,state.club.owned,cards));
   else if (id==='tl-tactic-select') changeDraft({...state.draft,tactic:value});
+  else if (id==='tl-mentality-select') changeDraft({...state.draft,mentality:value});
   else if (id==='tl-roster-position') renderRoster();
   else if (id==='tl-schedule-filter') { state.scheduleAll=value==='all'; renderLeague(); }
   else if (id==='tl-archive-select') void perform(async()=>{

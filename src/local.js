@@ -1,5 +1,5 @@
 import {
-  applyPack, carriedLineup, defaultLineup, EXCHANGES_PER_POSITION, latestLineup, LIVE_MS, makeSeason, MILESTONES,
+  applyPack, carriedLineup, defaultLineup, ENGINE_VERSION, EXCHANGES_PER_POSITION, latestLineup, LIVE_MS, makeSeason, MILESTONES,
   packFor, POSITIONS, randomFrom, seasonFinished, standings, simulateMatch, validateLineup
 } from './game.js';
 
@@ -161,7 +161,7 @@ export function createLocalStore(dataset, starters, {clock = Date.now, storage =
             return team==='local' ? latestLineup(history(saved,season),fixture.kickoff,
               carriedLineup(season,team,fixture.kickoff)?.lineup || fallback) : fallback;
           };
-          results[fixture.id] = simulateMatch(season,fixture,clubLineup(fixture.home),clubLineup(fixture.away),cards);
+          results[fixture.id] = simulateMatch({...season,engine:ENGINE_VERSION},fixture,clubLineup(fixture.home),clubLineup(fixture.away),cards);
           return [saved];
         });
         onProgress(i+1,due.length);
