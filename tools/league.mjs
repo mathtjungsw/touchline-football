@@ -4,7 +4,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { applicationDefault, initializeApp } from 'firebase-admin/app';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import {
-  createStarter,defaultLineup,EXCHANGES_PER_POSITION,LIVE_MS,MILESTONES,packFor,POSITIONS,roundKickoff,seasonFinished,simulateMatch,
+  carriedLineup,createStarter,defaultLineup,EXCHANGES_PER_POSITION,lineupPolicy,LIVE_MS,MILESTONES,packFor,
+  POSITIONS,roundKickoff,seasonFinished,simulateMatch,validateLineup,
 } from '../src/game.js';
 import {matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,playoffResult,seasonMembers} from '../src/league.js';
 
@@ -38,6 +39,30 @@ function prepareSeasonPacks(batch,code,seasonId,format=1) {
       kind:'position',seasonId,position:pos,cards:generate(pos),
     });
   }
+}
+
+async function carrySubmissions(tx,people,fromNumber,knownSeason) {
+  const snapshots=new Map(knownSeason ? [[knownSeason.number,Promise.resolve(knownSeason)]] : []);
+  const getSeason=number=>{
+    if (!snapshots.has(number)) snapshots.set(number,tx.get(db.doc('seasons/s'+number)).then(snap=>snap.data()));
+    return snapshots.get(number);
+  };
+  const carries=await Promise.all(people.map(async doc=>{
+    const uid=doc.id;
+    const club=doc.data();
+    for (let number=fromNumber;number>0;number--) {
+      const season=await getSeason(number);
+      if (!season) continue;
+      if (season.closedAt && club.createdAt?.toMillis()>season.closedAt) break;
+      const ref=db.collection('seasons').doc(season.id).collection('lineups').doc(uid).collection('entries');
+      const latest=(await tx.get(ref.orderBy('at','desc').limit(1))).docs[0]?.data();
+      const options=[{lineup:latest?.lineup,at:latest?.at?.toMillis()},carriedLineup(season,uid)];
+      const saved=options.find(entry=>Number.isFinite(entry?.at) && validateLineup(entry.lineup,club.owned,cards));
+      if (saved) return [uid,saved];
+    }
+    return null;
+  }));
+  return Object.fromEntries(carries.filter(Boolean));
 }
 
 async function init() {
@@ -102,12 +127,13 @@ async function startSeason(expectedSeasonId) {
     if (started.some(f=>f.kickoff+LIVE_MS>now)) throw new Error('진행 중인 생중계가 끝난 뒤 다시 실행해 주세요.');
     const entries = (id,fixture)=>previousDoc.ref.collection('lineups').doc(id).collection('entries')
       .where('at','<',Timestamp.fromMillis(fixture.kickoff)).orderBy('at','desc').limit(1);
-    const fallback = id=>previous.teams?.find(team=>team.id===id)?.lineup || defaultLineup(current.starterIds,cards);
+    const fallback = (id,kickoff)=>carriedLineup(previous,id,kickoff)?.lineup ||
+      previous.teams?.find(team=>team.id===id)?.lineup || defaultLineup(current.starterIds,cards);
     const missing = await Promise.all(started.filter(f=>!results[f.id]).map(async fixture=>{
       const [home,away] = await Promise.all([tx.get(entries(fixture.home,fixture)),tx.get(entries(fixture.away,fixture))]);
-      const match = playoffResult(simulateMatch(previous,fixture,home.docs[0]?.data().lineup || fallback(fixture.home),
-        away.docs[0]?.data().lineup || fallback(fixture.away),cards),fixture);
-      return [fixture.id,{...match,settledAt:FieldValue.serverTimestamp(),tab:'season-close'}];
+      const match = playoffResult(simulateMatch(previous,fixture,home.docs[0]?.data().lineup || fallback(fixture.home,fixture.kickoff),
+        away.docs[0]?.data().lineup || fallback(fixture.away,fixture.kickoff),cards),fixture);
+      return [fixture.id,{...match,...lineupPolicy(previous,fixture.kickoff),settledAt:FieldValue.serverTimestamp(),tab:'season-close'}];
     }));
     const complete = {...results,...Object.fromEntries(missing)};
     const regularPlayed = new Map();
@@ -116,7 +142,8 @@ async function startSeason(expectedSeasonId) {
         for (const id of [fixture.home,fixture.away]) regularPlayed.set(id,(regularPlayed.get(id)||0)+1);
       }
     }
-    const season = newOnlineSeason(previous ? previous.number+1 : 1,now,firstKickoff);
+    const season = {...newOnlineSeason(previous ? previous.number+1 : 1,now,firstKickoff),
+      lineupEffectiveAt:firstKickoff,carriedLineups:await carrySubmissions(tx,people,previous?.number || 0,previous)};
     if (previous) {
       const oldRoster=roster.data()?.members || {};
       const cutoff=finished && !(previous.format>=2) && previous.rolling ?
@@ -205,12 +232,29 @@ async function updateOpponentSchedule() {
     firstKickoff:new Date(outcome.season.firstKickoff).toISOString()}));
 }
 
+async function backfillLineups() {
+  const result=await db.runTransaction(async tx=>{
+    const id=(await tx.get(system)).data()?.seasonId || 's1';
+    const path=db.doc('seasons/'+id);
+    const season=(await tx.get(path)).data();
+    if (!season || season.closedAt) throw new Error('라인업을 이월할 활성 시즌이 없습니다.');
+    if (season.lineupEffectiveAt) return {id,effectiveAt:season.lineupEffectiveAt,total:Object.keys(season.carriedLineups || {}).length,changed:false};
+    const people=(await tx.get(db.collection('clubs').orderBy('createdAt').limit(8))).docs;
+    const carriedLineups=await carrySubmissions(tx,people,season.number-1);
+    const lineupEffectiveAt=nextOnlineSlot(Date.now()+5000);
+    tx.update(path,{carriedLineups,lineupEffectiveAt});
+    return {id,effectiveAt:lineupEffectiveAt,total:Object.keys(carriedLineups).length,changed:true};
+  });
+  console.log(JSON.stringify({...result,effectiveAt:new Date(result.effectiveAt).toISOString()}));
+}
+
 try {
   if (command==='init') await init();
   else if (command==='start') await startSeason();
   else if (command==='auto-start') await autoStartSeason();
+  else if (command==='carry-lineups') await backfillLineups();
   else if (command==='per-opponent') await updateOpponentSchedule();
-  else throw new Error('init, start, auto-start 또는 per-opponent를 지정해 주세요.');
+  else throw new Error('init, start, auto-start, carry-lineups 또는 per-opponent를 지정해 주세요.');
 } finally {
   await db.terminate();
 }

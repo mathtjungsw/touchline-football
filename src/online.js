@@ -9,7 +9,7 @@ import {
   Timestamp, updateDoc, where,
 } from 'firebase/firestore';
 import {
-  applyPack,defaultLineup,ENGINE_VERSION,nextMatchSlot,ONLINE_ROUNDS,planOnlineRound,roundKickoff,simulateMatch,validateLineup,
+  applyPack,carriedLineup,defaultLineup,LEGACY_ENGINE_VERSION,lineupPolicy,nextMatchSlot,ONLINE_ROUNDS,planOnlineRound,roundKickoff,simulateMatch,validateLineup,
 } from './game.js';
 import {advancePlayoff,phaseDue,planRegularRound,playoffResult,regularSlot,seasonMembers} from './league.js';
 import { emulatorProject, firebaseConfig } from './firebase-settings.js';
@@ -98,8 +98,11 @@ export function createOnlineStore(dataset) {
 
   function publish() {
     const display = viewSeason();
+    const inherited=carriedLineup(season,activeUid());
+    const selected=submitted || inherited;
     listener?.({
-      club:profile,season:display,results:resultMap,submitted,loading,error,schedulePending:!!scheduleDue(),
+      club:profile,season:display,results:resultMap,submitted:selected?.lineup,submittedAt:selected?.at,
+      inherited:!!inherited && !submitted,loading,error,schedulePending:!!scheduleDue(),
       needsLogin:!activeUid() && !loading, waiting:!!profile && !display?.teams?.some(team=>team.id===activeUid()),
       archives:season ? Array.from({length:season.number-1},(_,i)=>({id:'s'+(season.number-i-1),number:season.number-i-1})) : [],
     });
@@ -135,7 +138,8 @@ export function createOnlineStore(dataset) {
       publish();
     },failed));
     seasonSubscriptions.push(onSnapshot(query(entries(id,activeUid()),orderBy('at','desc'),limit(1)),snap=>{
-      submitted = snap.docs[0]?.data()?.lineup;
+      const latest=snap.docs[0]?.data();
+      submitted=latest && {lineup:latest.lineup,at:latest.at?.toMillis()};
       publish();
     },failed));
   }
@@ -209,10 +213,10 @@ export function createOnlineStore(dataset) {
     },failed));
     syncClock().catch(()=>{});
   }
-  async function findLineup(seasonId,team,cutoff) {
-    const latest = query(entries(seasonId,team.id),where('at','<',Timestamp.fromMillis(cutoff)),orderBy('at','desc'),limit(1));
+  async function findLineup(active,team,cutoff) {
+    const latest = query(entries(active.id,team.id),where('at','<',Timestamp.fromMillis(cutoff)),orderBy('at','desc'),limit(1));
     const snap = await getDocsFromServer(latest);
-    return snap.docs[0]?.data()?.lineup || team.lineup;
+    return snap.docs[0]?.data()?.lineup || carriedLineup(active,team.id,cutoff)?.lineup || team.lineup;
   }
   async function publishSchedule() {
     const id=activeId();
@@ -225,7 +229,7 @@ export function createOnlineStore(dataset) {
         const first=Object.entries(registered).sort((a,b)=>a[1].at.toMillis()-b[1].at.toMillis()||a[0].localeCompare(b[0])).slice(0,2);
         if (id!=='s1' || first.length<2) return null;
         const openedAt=Math.max(first[1][1].at.toMillis(),config.scheduleFrom||0), firstKickoff=nextMatchSlot(openedAt);
-        const initial={id,number:1,seed:openedAt,engine:ENGINE_VERSION,rolling:true,openedAt,firstKickoff,
+        const initial={id,number:1,seed:openedAt,engine:LEGACY_ENGINE_VERSION,rolling:true,openedAt,firstKickoff,
           openers:first.map(([uid])=>uid),rounds:ONLINE_ROUNDS,published:0,nextAt:firstKickoff,fixtures:[],rests:[],roundFixtures:[],byMatch:{}};
         tx.set(path,initial);
         return {season:initial,registered,changed:true};
@@ -274,11 +278,12 @@ export function createOnlineStore(dataset) {
       if (result.exists()) return false;
       const holder = lease.data();
       if (holder && holder.until>now() && holder.tab!==tab) return false;
-      tx.set(leaseRef,{uid:activeUid(),tab,until:Math.floor(now()+LEASE_MS)});
+      tx.set(leaseRef,{uid:activeUid(),tab,until:Math.floor(now()+LEASE_MS),engine:active.engine,
+        ...lineupPolicy(active,fixture.kickoff)});
       return true;
     });
     if (!claimed) return false;
-    const [home,away] = await Promise.all([fixture.home,fixture.away].map(teamId=>findLineup(id,
+    const [home,away] = await Promise.all([fixture.home,fixture.away].map(teamId=>findLineup(active,
       active.teams?.find(team=>team.id===teamId) || {id:teamId,lineup:defaultLineup(config.starterIds,cards)},fixture.kickoff)));
     const match = playoffResult(simulateMatch(active,fixture,home,away,cards),fixture);
     return runTransaction(db,async tx=>{
@@ -289,7 +294,7 @@ export function createOnlineStore(dataset) {
       if (old.exists()) return true;
       const held = lease.data();
       if (!held || held.tab!==tab || held.until<=now()) return false;
-      tx.set(resultRef,{...match,settledAt:serverTimestamp(),tab});
+      tx.set(resultRef,{...match,...lineupPolicy(active,fixture.kickoff),settledAt:serverTimestamp(),tab});
       tableRefs.forEach((record,index)=>tx.set(record,{p:(table[index].data()?.p||0)+1,lastMatch:fixture.id}));
       if (current) tx.update(seasonRef,{pending:current.data().pending-1,lastSavedMatch:fixture.id});
       return true;

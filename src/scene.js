@@ -1,12 +1,14 @@
 import {MATCH_SECONDS,slots} from './game.js';
+import {tacticalScene} from './tactical.js';
 
 const mix = (a,b,t)=>a+(b-a)*t;
 const clamp = (value,low,high)=>Math.min(high,Math.max(low,value));
 const halfway = (a,b,t)=>a.map((value,index)=>mix(value,b[index],t));
 
-export function buildScene(result) {
+export function buildScene(result,cards=new Map()) {
   const teams = [result.homeLineup,result.awayLineup];
   const formations = teams.map(lineup=>slots(lineup.formation));
+  if (result.engine==='2') return tacticalScene(result,formations,cards,MATCH_SECONDS);
   const frames = [];
   const calls = [];
   const player = (side,index)=>side*11+index;

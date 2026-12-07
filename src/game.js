@@ -1,6 +1,9 @@
+import {simulateTactical} from './tactical.js';
+
 export const LIVE_MS = 120_000;
 export const MATCH_SECONDS = 90 * 60;
-export const ENGINE_VERSION = '1';
+export const LEGACY_ENGINE_VERSION = '1';
+export const ENGINE_VERSION = '2';
 export const POSITIONS = ['GK', 'DF', 'MF', 'FW'];
 export const POSITION_NAMES = {GK:'골키퍼', DF:'수비수', MF:'미드필더', FW:'공격수'};
 export const TACTICS = ['균형', '점유', '역습'];
@@ -266,6 +269,15 @@ export function latestLineup(history, cutoff, fallback) {
   return latest?.lineup || fallback;
 }
 
+export function carriedLineup(season,uid,cutoff=Infinity) {
+  const entry=season?.carriedLineups?.[uid];
+  return entry && entry.at<cutoff && season.lineupEffectiveAt<=cutoff ? entry : undefined;
+}
+
+export function lineupPolicy(season,kickoff) {
+  return Number.isFinite(season.lineupEffectiveAt) && season.lineupEffectiveAt<=kickoff ? {lineupPolicy:2} : {};
+}
+
 export function randomFrom(seed) {
   let value = 2166136261;
   for (const char of String(seed)) value = Math.imul(value ^ char.charCodeAt(0),16777619);
@@ -305,8 +317,12 @@ function unit(lineup,cards) {
 }
 
 export function simulateMatch(season,fixture,homeLineup,awayLineup,cards) {
-  if (season.engine !== ENGINE_VERSION) throw new Error('이 시즌의 경기 엔진 버전을 열 수 없습니다.');
+  if (![LEGACY_ENGINE_VERSION,ENGINE_VERSION].includes(season.engine)) throw new Error('이 시즌의 경기 엔진 버전을 열 수 없습니다.');
   const rand = randomFrom([season.seed,season.id,fixture.id,homeLineup.ids,awayLineup.ids,homeLineup.tactic,awayLineup.tactic].join('|'));
+  if (season.engine===ENGINE_VERSION) {
+    const lineups=[homeLineup,awayLineup];
+    return simulateTactical(fixture,lineups,lineups.map(lineup=>slots(lineup.formation)),cards,rand,MATCH_SECONDS);
+  }
   const teams = [unit(homeLineup,cards),unit(awayLineup,cards)];
   const counts = [0,0];
   const possession = [0,0];

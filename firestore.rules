@@ -1,3 +1,6 @@
+// Season documents may carry administrator-written lineups by club id and the
+// first kickoff they apply to. Entry documents keep an immutable server timestamp.
+// Results use a fixed legacy move list or a bounded, numeric tactical action log.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{db}/documents {
@@ -375,11 +378,17 @@ service cloud.firestore {
           request.resource.data.keys().hasOnly(['at','lineup']) && request.resource.data.at==request.time &&
           lineup(request.resource.data.lineup,get(club(uid)).data.owned);
       }
+      function lineupVersion(s,kickoff) {
+        return 'lineupEffectiveAt' in s && s.lineupEffectiveAt<=kickoff ? 2 : 0;
+      }
       match /leases/{mid} {
         function validLease(c) {
-          return member() && current(sid) && c.keys().hasOnly(['uid','tab','until']) && c.uid==request.auth.uid &&
+          let s = get(seasonDoc(sid)).data;
+          let f = matchFixture(sid,mid);
+          return member() && current(sid) && c.keys().hasOnly(['uid','tab','until','engine','lineupPolicy']) && c.uid==request.auth.uid &&
             c.tab is string && c.tab.size()<=48 && c.until>clockMs() && c.until<=clockMs()+30000 &&
-            matchFixture(sid,mid).kickoff<=clockMs() && !exists(result(sid,mid));
+            c.get('engine','1')==s.engine && c.get('lineupPolicy',0)==lineupVersion(s,f.kickoff) &&
+            f.kickoff<=clockMs() && !exists(result(sid,mid));
         }
         allow get: if member();
         allow create: if validLease(request.resource.data);
@@ -393,22 +402,30 @@ service cloud.firestore {
             c.kicks[0]>=2 && c.kicks[1]>=2 && c.kicks[0]<=6 && c.kicks[1]<=6 &&
             (c.kicks[0]==c.kicks[1]+1 || c.kicks[1]==c.kicks[0]+1) : !('kicks' in c);
         }
-        function counted(f) {
+        function counted(c,f) {
           let season = get(seasonDoc(sid)).data;
           let after = getAfter(seasonDoc(sid)).data;
-          return season.get('closedAt',0)==0 &&
+          return season.get('closedAt',0)==0 && c.engine==season.engine &&
+            c.get('lineupPolicy',0)==lineupVersion(season,f.kickoff) &&
             (!(season.get('format',1) in [2,3]) || (after.lastSavedMatch==mid && after.pending==season.pending-1)) &&
             (f.get('playoff',0)>0 || (getAfter(table(sid,f.home)).data.lastMatch==mid &&
               getAfter(table(sid,f.away)).data.lastMatch==mid));
         }
+        function validReplay(c) {
+          let action = '[0-9]{1,4},[0-9]{1,2},[0-9]{1,2},[0-9]{1,2},[0-9]{1,4},[0-9]{1,4}';
+          return c.events is list && (c.engine=='1' ?
+            c.moves is list && c.moves.size()==33 && c.events.size()<=33 :
+            c.engine=='2' && c.moves is string && c.moves.size()<=8192 && c.events.size()<=40 &&
+              c.moves.matches(action+'(;'+action+')*'));
+        }
         function settled(c,f,l) {
           return c.keys().hasOnly(['home','away','kickoff','homeLineup','awayLineup','engine','homeGoals','awayGoals',
-            'shots','homePossession','events','moves','settledAt','tab','kicks']) && c.home==f.home && c.away==f.away &&
+            'shots','homePossession','events','moves','settledAt','tab','kicks','lineupPolicy']) && c.home==f.home && c.away==f.away &&
             c.kickoff==f.kickoff && f.kickoff<=clockMs() && c.settledAt==request.time &&
             l.uid==request.auth.uid && l.tab==c.tab && l.until>=clockMs() &&
             c.homeGoals is int && c.awayGoals is int && c.homeGoals>=0 && c.awayGoals>=0 &&
-            c.homeGoals<=33 && c.awayGoals<=33 && c.moves.size()==33 && c.events.size()<=33 &&
-            validShootout(c,f) && counted(f);
+            c.homeGoals<=33 && c.awayGoals<=33 && validReplay(c) &&
+            validShootout(c,f) && counted(c,f);
         }
         allow read: if member();
         allow create: if member() && current(sid) &&

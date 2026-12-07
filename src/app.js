@@ -112,7 +112,8 @@ function renderFixture() {
   const home=f.home===store.uid;
   const opponent=teamName(state.season,home?f.away:f.home);
   const phase=matchState(f,state.results[f.id],store.clock());
-  const submitted=state.dirty ? '변경 사항 있음' : state.submitted ? '제출 완료' : '기본 선발 사용';
+  const submitted=active ? '선발 확정' : state.dirty ? '편집 중' : state.inherited ?
+    '이전 시즌 제출 유지' : state.submitted ? '마지막 제출 유지' : '기본 선발 사용';
   const extra=(phase==='live' ? '<button type="button" class="tl-btn tl-primary" data-action="watch" data-id="'+f.id+'">실시간 경기 관전</button>' :
     phase==='pending' ? '<button type="button" class="tl-btn" data-action="watch" data-id="'+f.id+'">경기 상태 보기</button>' :
     !store.online ? '<button type="button" class="tl-btn" data-action="advance">연습 경기 시작</button>' : '');
@@ -168,6 +169,9 @@ function renderLineup() {
   const submit=q('[data-action=submit]');
   submit.disabled=state.waiting || state.saving || !validateLineup(draft,club.owned,cards) || (!state.dirty && !!state.submitted);
   submit.textContent=state.saving?'저장 중':!state.dirty && state.submitted?'제출 완료':'라인업 제출';
+  const applied=state.inherited ? '이전 시즌 제출 유지' : state.submitted ? '마지막 제출 유지' : '';
+  q('#tl-lineup-saved').textContent=(state.dirty ? '편집 중 · ' : '')+(applied ?
+    applied+(Number.isFinite(state.submittedAt) ? ' · '+dateTime(state.submittedAt) : '') : '기본 선발 사용');
   renderFixture();
 }
 function changeDraft(lineup,message='라인업을 변경했습니다.') {
@@ -447,7 +451,9 @@ root.addEventListener('click',event=>{
       state.saving=true; renderLineup();
       try {
         await store.saveLineup(draft);
+        if (!same(state.submitted,draft)) state.submittedAt=undefined;
         state.submitted=draft;
+        state.inherited=false;
         state.dirty=!same(state.draft,draft);
         q('#tl-lineup-status').textContent='라인업을 제출했습니다. 마감 전까지 수정할 수 있어요.';
       } finally { state.saving=false; renderLineup(); }

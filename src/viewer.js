@@ -7,7 +7,9 @@ const timeText = second => String(Math.floor(second/60)).padStart(2,'0')+':'+Str
 const CAPTION = {goal:'골',save:'골키퍼 선방',shot:'슈팅',build:'공격 전개'};
 const CALL = {
   pass:'선수가 패스했습니다.',intercept:'선수가 공을 가로챘습니다.',shot:'선수가 슈팅했습니다.',
-  goal:'선수가 골을 넣었습니다!',save:'선수가 슈팅을 막았습니다.',
+  goal:'선수가 골을 넣었습니다!',save:'선수가 슈팅을 막았습니다.',carry:'선수가 공을 몰고 전진합니다.',
+  switch:'선수가 반대편으로 공을 돌렸습니다.',through:'선수가 수비 뒷공간으로 패스했습니다.',
+  cross:'선수가 문전으로 크로스를 올렸습니다.',tackle:'선수가 태클로 공을 빼앗았습니다.',
 };
 
 export function createViewer(root, cards, clock, nameOf, onEnded) {
@@ -256,7 +258,7 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
       }
       q('#tl-matchgrid').hidden=false;
       if (differentResult || !scene) {
-        scene=buildScene(result);
+        scene=buildScene(result,cards);
         nameLabels=null;
         q('#tl-match-player').hidden=true;
       }

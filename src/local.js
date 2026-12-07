@@ -1,5 +1,5 @@
 import {
-  applyPack, defaultLineup, EXCHANGES_PER_POSITION, latestLineup, LIVE_MS, makeSeason, MILESTONES,
+  applyPack, carriedLineup, defaultLineup, EXCHANGES_PER_POSITION, latestLineup, LIVE_MS, makeSeason, MILESTONES,
   packFor, POSITIONS, randomFrom, seasonFinished, standings, simulateMatch, validateLineup
 } from './game.js';
 
@@ -78,10 +78,13 @@ export function createLocalStore(dataset, starters, {clock = Date.now, storage =
   function publish() {
     const state = read();
     const season = active(state);
+    const latest=history(state,season).at(-1);
+    const inherited=carriedLineup(season,'local');
+    const submission=latest || inherited;
     listener({
       club:state?.club,season,results:resultList(state,season),
       archives:(state?.seasons || []).slice(0,-1).map(s => ({id:s.id,number:s.number})).reverse(),
-      submitted:history(state,season).at(-1)?.lineup,
+      submitted:submission?.lineup,submittedAt:submission?.at,inherited:!!inherited && !latest,
       error:readError,
     });
   }
@@ -155,7 +158,8 @@ export function createLocalStore(dataset, starters, {clock = Date.now, storage =
           if (results[fixture.id]) return [null];
           const clubLineup = team => {
             const fallback = season.teams.find(t => t.id===team).lineup;
-            return team==='local' ? latestLineup(history(saved,season),fixture.kickoff,fallback) : fallback;
+            return team==='local' ? latestLineup(history(saved,season),fixture.kickoff,
+              carriedLineup(season,team,fixture.kickoff)?.lineup || fallback) : fallback;
           };
           results[fixture.id] = simulateMatch(season,fixture,clubLineup(fixture.home),clubLineup(fixture.away),cards);
           return [saved];
@@ -218,9 +222,12 @@ export function createLocalStore(dataset, starters, {clock = Date.now, storage =
         club.nextName = club.nextOwner = '';
         const number = previous.number+1;
         const next = makeSeason(number,teamList(club,number),now);
+        const prior=history(saved,previous).at(-1) || carriedLineup(previous,'local');
+        if (validateLineup(prior?.lineup,club.owned,cards)) {
+          next.lineupEffectiveAt=now;
+          next.carriedLineups={local:prior};
+        }
         saved.seasons.push(next);
-        const lineup = history(saved,previous).at(-1)?.lineup;
-        if (validateLineup(lineup,club.owned,cards)) saved.lineups[next.id] = [{at:now,lineup}];
         return [saved];
       });
       publish();

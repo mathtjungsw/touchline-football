@@ -12,7 +12,7 @@ const owned=createStarter(data);
 const lineup=defaultLineup(owned,cards);
 const origin=Date.now()-100_000;
 const teams=['alice','bob'].map(id=>({id,name:id,owner:id,lineup}));
-const season=makeSeason(1,teams,origin,origin);
+const season={...makeSeason(1,teams,origin,origin),engine:'1'};
 const fixture=season.fixtures[0];
 const result=simulateMatch(season,fixture,lineup,lineup,cards);
 const pack=[owned[0],owned[0],data.find(card=>!owned.includes(card.id)).id];
@@ -35,7 +35,7 @@ test('regular quotas, last-minute entrants and playoff winners are saved atomica
     const lastKickoff=[1,2,3].reduce(at=>nextOnlineSlot(at),kickoff);
     const member=(name,at)=>({name,owner:name,at:Timestamp.fromMillis(at)});
     const members={alice:member('alice',kickoff-2000),bob:member('bob',kickoff-1000),carol:member('carol',lastKickoff)};
-    let online=newOnlineSeason(2,kickoff-1000,kickoff,2);
+    let online={...newOnlineSeason(2,kickoff-1000,kickoff,2),lineupEffectiveAt:kickoff,carriedLineups:{}};
     const user=env.authenticatedContext('alice').firestore();
     const seasonPath=doc(user,'seasons','s2');
     const records={};
@@ -58,15 +58,30 @@ test('regular quotas, last-minute entrants and playoff winners are saved atomica
     const played={alice:0,bob:0};
     async function settle(fixture) {
       const tab='v2-rules-test';
-      await assertSucceeds(setDoc(doc(user,'seasons','s2','leases',fixture.id),{uid:'alice',tab,until:Date.now()+20000}));
-      const result=playoffResult(simulateMatch(online,fixture,lineup,lineup,cards),fixture);
-      const batch=writeBatch(user);
-      batch.set(doc(user,'seasons','s2','results',fixture.id),{...result,tab,settledAt:serverTimestamp()});
-      batch.update(seasonPath,{pending:online.pending-1,lastSavedMatch:fixture.id});
-      if (!fixture.playoff) for (const id of [fixture.home,fixture.away]) {
-        batch.set(doc(user,'seasons','s2','table',id),{p:++played[id],lastMatch:fixture.id});
+      const lease=doc(user,'seasons','s2','leases',fixture.id);
+      const leaseData={uid:'alice',tab,until:Date.now()+20000,engine:online.engine,lineupPolicy:2};
+      if (fixture===online.fixtures[0]) {
+        await assertFails(setDoc(lease,{...leaseData,engine:'1'}));
+        await assertFails(setDoc(lease,{...leaseData,lineupPolicy:0}));
       }
-      await assertSucceeds(batch.commit());
+      await assertSucceeds(setDoc(lease,leaseData));
+      const result=playoffResult(simulateMatch(online,fixture,lineup,lineup,cards),fixture);
+      function publish(overrides={}) {
+        const batch=writeBatch(user);
+        batch.set(doc(user,'seasons','s2','results',fixture.id),{...result,tab,settledAt:serverTimestamp(),lineupPolicy:2,...overrides});
+        batch.update(seasonPath,{pending:online.pending-1,lastSavedMatch:fixture.id});
+        if (!fixture.playoff) for (const id of [fixture.home,fixture.away]) {
+          batch.set(doc(user,'seasons','s2','table',id),{p:played[id]+1,lastMatch:fixture.id});
+        }
+        return batch.commit();
+      }
+      if (fixture===online.fixtures[0]) {
+        await assertFails(publish({moves:'x'}));
+        await assertFails(publish({moves:'1'.repeat(8193)}));
+        await assertFails(publish({lineupPolicy:0}));
+      }
+      await assertSucceeds(publish());
+      if (!fixture.playoff) for (const id of [fixture.home,fixture.away]) played[id]++;
       online={...online,pending:online.pending-1,lastSavedMatch:fixture.id};
       records[fixture.id]=result;
     }

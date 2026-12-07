@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {
-  applyPack, autoLineup, ballAt, createStarter, defaultLineup, editFormation, latestLineup, LIVE_MS, liveSeconds,
+  applyPack, autoLineup, ballAt, carriedLineup, createStarter, defaultLineup, editFormation, latestLineup, lineupPolicy, LIVE_MS, liveSeconds,
   makeSeason, MATCH_SECONDS, matchState, nextMatchSlot, packFor, planOnlineRound, roundKickoff,
   scoreAt, seasonFinished, simulateMatch, slots, standings, validateLineup,
 } from '../src/game.js';
@@ -121,7 +121,7 @@ test('playoff brackets produce a single champion and n-1 matches for 2–8 seeds
 });
 
 test('each scene shot and save touches the player named by the official event',()=>{
-  const season=makeSeason(1,teams,time);
+  const season={...makeSeason(1,teams,time),engine:'1'};
   const result=simulateMatch(season,season.fixtures[0],base,base,cards);
   const scene=buildScene(result);
   assert.deepEqual(scene,buildScene(result));
@@ -139,6 +139,46 @@ test('each scene shot and save touches the player named by the official event',(
     assert.equal(scene.ids[call.actor],event.playerId);
     assert.equal(call.actor<11 ? 0 : 1,event.kind==='save' ? 1-event.side : event.side);
   }
+});
+
+test('tactical matches reproduce actions, move supporting players and keep goals in sync',()=>{
+  const season=makeSeason(1,teams,time);
+  const home={...base,tactic:'역습'};
+  const away={...base,tactic:'점유'};
+  const kinds=new Set();
+  for (let i=0;i<8;i++) {
+    const fixture={...season.fixtures[0],id:'tactics-'+i};
+    const result=simulateMatch(season,fixture,home,away,cards);
+    assert.deepEqual(result,simulateMatch(season,fixture,home,away,cards));
+    assert.equal(result.engine,'2');
+    assert(result.moves.length<8192);
+    const scene=buildScene(result,cards);
+    assert.deepEqual(scene,buildScene(result,cards));
+    for (const call of scene.calls) kinds.add(call.kind);
+    const moved=scene.frames.slice(1).some(frame=>frame.players.filter((point,index)=>index!==frame.owner &&
+      Math.hypot(point[0]-scene.frames[0].players[index][0],point[1]-scene.frames[0].players[index][1])>.09).length>=8);
+    assert(moved);
+    assert(scene.frames.every(frame=>frame.players.every(point=>point.every(n=>n>=0 && n<=1))));
+    assert.deepEqual(scoreAt(result,MATCH_SECONDS),[result.homeGoals,result.awayGoals]);
+    for (const event of result.events.filter(event=>['goal','save'].includes(event.kind))) {
+      const sample=sceneAt(scene,event.at);
+      assert.equal(sample.call.kind,event.kind);
+      assert.equal(scene.ids[sample.call.actor],event.playerId);
+      if (event.kind==='goal') assert([0,1].includes(sample.ball[0]));
+      else assert(Math.hypot(sample.ball[0]-sample.players[sample.call.actor][0],sample.ball[1]-sample.players[sample.call.actor][1])<.02);
+    }
+  }
+  for (const kind of ['pass','through','switch','cross','carry','tackle','intercept','shot','save','goal']) assert(kinds.has(kind),kind);
+});
+
+test('a carried submission starts at the forward-only activation time',()=>{
+  const entry={at:time-1000,lineup:{...base,tactic:'역습'}};
+  const season={lineupEffectiveAt:time,carriedLineups:{local:entry}};
+  assert.equal(carriedLineup(season,'local',time-1),undefined);
+  assert.deepEqual(carriedLineup(season,'local',time),entry);
+  assert.deepEqual(lineupPolicy(season,time-1),{});
+  assert.deepEqual(lineupPolicy(season,time),{lineupPolicy:2});
+  assert.deepEqual(latestLineup([{at:time,lineup:base}],time,carriedLineup(season,'local',time).lineup),entry.lineup);
 });
 
 test('15 different C-tier cards cover the starting positions and all formations',()=>{
@@ -216,7 +256,7 @@ test('all live viewers use kickoff and wall time and convert to replay at full t
 });
 
 test('engine is repeatable and every goal and shot contributes to score and playback',()=>{
-  const season=makeSeason(1,teams,time);
+  const season={...makeSeason(1,teams,time),engine:'1'};
   const fixture=season.fixtures[0];
   const match=simulateMatch(season,fixture,base,base,cards);
   assert.deepEqual(match,simulateMatch(season,fixture,base,base,cards));
