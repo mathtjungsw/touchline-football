@@ -53,7 +53,8 @@
             <div class="tl-panel-head">
               <div class="tl-lockup"><h2>선발 라인업</h2><span class="tl-pill" id="tl-lineup-count">11 / 11</span></div>
               <div class="tl-chips">
-                <label class="tl-select">포메이션 <select id="tl-formation-select"><option>4-4-2</option><option>4-3-3</option><option>4-2-3-1</option></select></label>
+                <label class="tl-select tl-formation-choice">포메이션 <select id="tl-formation-select"></select></label>
+                <button class="tl-btn" type="button" data-action="position-mode" aria-pressed="false" hidden>포지션 수정</button>
               </div>
             </div>
             <section class="tl-coaching" aria-labelledby="tl-coaching-title">
@@ -65,11 +66,20 @@
               <p class="tl-quiet" id="tl-pass-help"></p>
               <p class="tl-quiet" id="tl-mentality-help"></p>
               <p class="tl-quiet" id="tl-coaching-legacy" hidden>제출한 새 전술 조합은 다음 시즌부터 적용됩니다.</p>
+              <details class="tl-extra-tactics" id="tl-extra-tactics" hidden>
+                <summary>추가 전술</summary>
+                <div class="tl-coaching-fields" id="tl-team-instructions"></div>
+              </details>
             </section>
             <div class="tl-pitch tl-formation" id="tl-formation" role="group" aria-label="선발 선수 배치">
               <span class="tl-direction" aria-hidden="true">↑ 공격 방향</span>
               <div class="tl-fieldlines" aria-hidden="true"><div class="tl-midline"></div><div class="tl-circle"></div><div class="tl-box top"><div class="tl-goalbox"></div></div><div class="tl-box bottom"><div class="tl-goalbox"></div></div></div>
+              <div id="tl-destinations" aria-label="이동 가능한 자리"></div>
               <div id="tl-players"></div>
+            </div>
+            <div class="tl-position-tools" id="tl-position-tools" hidden>
+              <label class="tl-select">선택한 선수 역할 <select id="tl-role-select"></select></label>
+              <button class="tl-btn" type="button" data-action="reset-positions" hidden>기본 배치로</button>
             </div>
             <div class="tl-pitch-foot">
               <span class="tl-quiet" id="tl-lineup-hint">선발 선수를 누른 뒤 후보를 선택해 교체하세요.</span>

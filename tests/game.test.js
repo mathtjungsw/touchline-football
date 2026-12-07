@@ -2,13 +2,14 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {
-  applyPack, autoLineup, ballAt, carriedLineup, createStarter, defaultLineup, editFormation, latestLineup, lineupPolicy, LIVE_MS, liveSeconds,
+  applyPack, autoLineup, ballAt, carriedLineup, createStarter, defaultLineup, editFormation, ENGINE_VERSION, latestLineup, lineupPolicy, LIVE_MS, liveSeconds,
   makeSeason, MATCH_SECONDS, matchState, nextMatchSlot, packFor, planOnlineRound, roundKickoff,
   scoreAt, seasonFinished, simulateMatch, slots, standings, validateLineup,
 } from '../src/game.js';
 import {createLocalStore} from '../src/local.js';
 import {advancePlayoff,bracketRounds,matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,planRegularRound,playoffResult,regularSlot} from '../src/league.js';
 import {buildScene,sceneAt} from '../src/scene.js';
+import {FORMATIONS,legalCells,lineupSlots,moveLineupSlot,nearbyCells} from '../src/formation.js';
 
 const data=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8')).cards;
 const cards=new Map(data.map(card=>[card.id,card]));
@@ -40,7 +41,7 @@ test('automatic selection ranks owned players by position for every formation',(
   assert.equal(data.length,400);
   assert(data.every(card=>/^[가-힣 ]+$/.test(card.nameKo)));
   const owned = data.map(card=>card.id);
-  for (const formation of ['4-4-2','4-3-3','4-2-3-1']) {
+  for (const formation of Object.keys(FORMATIONS)) {
     const lineup=autoLineup({...base,formation},owned,cards);
     assert(validateLineup(lineup,owned,cards));
     for (const position of ['GK','DF','MF','FW']) {
@@ -142,7 +143,7 @@ test('each scene shot and save touches the player named by the official event',(
 });
 
 test('tactical matches reproduce actions, move supporting players and keep goals in sync',()=>{
-  const season=makeSeason(1,teams,time);
+  const season={...makeSeason(1,teams,time),engine:'3'};
   const home={...base,tactic:'역습'};
   const away={...base,tactic:'점유'};
   const kinds=new Set();
@@ -172,7 +173,7 @@ test('tactical matches reproduce actions, move supporting players and keep goals
 });
 
 test('passing styles, defensive lines and off-ball routes change independently',()=>{
-  const season=makeSeason(1,teams,time);
+  const season={...makeSeason(1,teams,time),engine:'3'};
   const fixture=season.fixtures[0];
   const tiki={...base,tactic:'점유',mentality:'수비적'};
   const direct={...base,tactic:'다이렉트',mentality:'공격적'};
@@ -216,6 +217,116 @@ test('passing styles, defensive lines and off-ball routes change independently',
   assert.equal(buildScene(legacy,cards).frames.length,legacy.moves.split(';').length+1);
 });
 
+test('nine presets support a limited asymmetric layout, retain valid roles, and still auto-select starters',()=>{
+  assert.equal(Object.keys(FORMATIONS).length,9);
+  for (const [formation,cells] of Object.entries(FORMATIONS)) {
+    const original=editFormation(base,formation,starter,cards);
+    assert(validateLineup(original,starter,cards));
+    assert.deepEqual(legalCells(original,0),[35]);
+    const index=cells.findIndex((cell,index)=>index>0 && legalCells(original,index).length>1);
+    const moved=moveLineupSlot(original,index,legalCells(original,index).find(cell=>cell!==cells[index]));
+    assert(validateLineup(moved,starter,cards));
+    assert.deepEqual(autoLineup(moved,starter,cards).cells,moved.cells);
+    assert.equal(moveLineupSlot(moved,index,35),null);
+  }
+  const roles=Array(11).fill('기본');
+  roles[1]='오버래핑';
+  const moved=moveLineupSlot({...base,roles},1,21);
+  assert.equal(moved.roles[1],'오버래핑');
+  assert.equal(lineupSlots(moved)[1].pos,'MF');
+  assert.equal(lineupSlots(moved)[4].pos,'DF');
+  assert.equal(moveLineupSlot(moved,1,14),null);
+  assert.equal(moveLineupSlot(moved,2,21),null);
+  assert(!validateLineup({...moved,roles:roles.with(0,'수비 대기')},starter,cards));
+  assert(!validateLineup({...moved,cells:moved.cells.with(0,27)},starter,cards));
+  assert(!validateLineup({...moved,instructions:{tempo:'최대'}},starter,cards));
+  assert.deepEqual(autoLineup(moved,starter,cards).roles,moved.roles);
+  assert.equal(editFormation(moved,'4-3-3',starter,cards).cells,undefined);
+});
+
+test('Firestore placement patterns match the allowed cells for every preset',()=>{
+  const rules=readFileSync(new URL('../firestore.rules',import.meta.url),'utf8');
+  const patterns=Object.fromEntries([...rules.matchAll(/formation=='([^']+)' \? '(35,[^']+)'/g)].map(([,name,pattern])=>[name,new RegExp('^'+pattern+'$')]));
+  for (const [name,cells] of Object.entries(FORMATIONS)) {
+    assert(patterns[name]);
+    for (const [index,origin] of cells.entries()) {
+      for (let candidate=0;candidate<=35;candidate++) {
+        assert.equal(patterns[name].test(cells.with(index,candidate).join(',')),nearbyCells(origin).includes(candidate));
+      }
+    }
+  }
+});
+
+test('team instructions and individual roles change a repeatable match at the chosen moments',()=>{
+  const season=makeSeason(1,teams,time);
+  const fixture=season.fixtures[0];
+  const match=simulateMatch(season,fixture,base,base,cards);
+  assert.equal(match.engine,ENGINE_VERSION);
+  // The home team attacks down the left, loses possession, and then recovers it.
+  const moves='56,1,5,6,594,230;112,1,6,5,661,175;168,5,5,16,659,184;224,0,16,16,635,204;280,5,16,5,603,246';
+  function scene(instructions={},roles) {
+    const homeLineup=roles ? {...base,instructions,roles} : {...base,instructions};
+    return buildScene({...match,moves,homeLineup},cards);
+  }
+  const normal=scene();
+  const high=scene({pressure:'전방',transition:'즉시 압박'});
+  const low=scene({pressure:'우리 진영',transition:'대형 복귀'});
+  const attackingWidth=(scene)=>sceneAt(scene,112).players.slice(1,11).reduce((sum,p)=>sum+Math.abs(p[1]-.5),0);
+  assert(attackingWidth(scene({width:'넓게'}))>attackingWidth(scene({width:'좁게'}))+.30);
+  const pressure=(scene)=>{
+    const frame=sceneAt(scene,168);
+    return frame.players.slice(1,11).map(p=>Math.hypot(p[0]-frame.ball[0],p[1]-frame.ball[1])).sort((a,b)=>a-b).slice(0,3).reduce((a,b)=>a+b,0);
+  };
+  assert(pressure(high)<pressure(low)-.06);
+  assert(pressure(scene({pressure:'전방'}))<pressure(scene({pressure:'우리 진영'})));
+  const roles=Array(11).fill('기본').with(1,'오버래핑').with(4,'수비 대기');
+  const moved=sceneAt(scene({},roles),112);
+  assert(moved.players[1][0]>sceneAt(normal,112).players[1][0]+.13);
+  assert(moved.players[4][0]<sceneAt(normal,112).players[4][0]);
+  const fastest=simulateMatch(season,fixture,{...base,instructions:{tempo:'빠르게'}},base,cards);
+  const slowest=simulateMatch(season,fixture,{...base,instructions:{tempo:'느리게'}},base,cards);
+  assert(Number(fastest.moves.split(',')[0])+16===Number(slowest.moves.split(',')[0]));
+  assert(fastest.moves.split(';').length>slowest.moves.split(';').length);
+});
+
+test('corner routines separate goal kicks, short delivery and both sides of the goal',()=>{
+  const season=makeSeason(1,teams,time);
+  const summaries={};
+  const visited=new Set();
+  for (const corner of ['짧게','가까운 골대','먼 골대']) {
+    const lineup={...base,instructions:{corner}};
+    const deliveries=[];
+    for (let seed=0;seed<12;seed++) {
+      const fixture={...season.fixtures[0],id:'corner-'+seed};
+      const result=simulateMatch(season,fixture,lineup,lineup,cards);
+      const scene=buildScene(result,cards);
+      assert(result.moves.length<8192);
+      assert.deepEqual(scoreAt(result,MATCH_SECONDS),[result.homeGoals,result.awayGoals]);
+      const plays=result.moves.split(';').map(row=>row.split(',').map(Number));
+      for (let index=1;index<plays.length-2;index++) {
+        const [at,kind,,keeper,,y]=plays[index];
+        if (kind===9) assert.equal(plays[index+1][1],15);
+        if (kind!==11) continue;
+        const [setupTime,setup]=plays[index+1];
+        const [kickTime,kick,,,,deliveryY]=plays[index+2];
+        assert.equal(setup,12);
+        assert([13,14].includes(kick));
+        const contact=sceneAt(scene,Math.floor((plays[index-1][0]+at)/2));
+        assert(Math.hypot(contact.players[keeper][0]-contact.ball[0],contact.players[keeper][1]-contact.ball[1])<.02);
+        assert.equal(sceneAt(scene,setupTime).call.kind,'corner');
+        if (kick===14) assert.equal(sceneAt(scene,kickTime).call.kind,'cornerClear');
+        else deliveries.push(y<500 ? deliveryY : 1000-deliveryY);
+        visited.add(y<500?'left':'right');
+      }
+    }
+    assert(deliveries.length>4);
+    summaries[corner]=deliveries.reduce((a,b)=>a+b,0)/deliveries.length;
+  }
+  assert.deepEqual([...visited].sort(),['left','right']);
+  assert(summaries['짧게']<summaries['가까운 골대']-100);
+  assert(summaries['가까운 골대']<summaries['먼 골대']-100);
+});
+
 test('a carried submission starts at the forward-only activation time',()=>{
   const entry={at:time-1000,lineup:{...base,tactic:'역습'}};
   const season={lineupEffectiveAt:time,carriedLineups:{local:entry}};
@@ -230,7 +341,7 @@ test('15 different C-tier cards cover the starting positions and all formations'
   assert.equal(new Set(starter).size,15);
   assert(starter.every(id=>cards.get(id).tier==='C'));
   assert.deepEqual(Object.fromEntries(['GK','DF','MF','FW'].map(pos=>[pos,starter.filter(id=>cards.get(id).position===pos).length])),{GK:2,DF:5,MF:5,FW:3});
-  for (const formation of ['4-4-2','4-3-3','4-2-3-1']) {
+  for (const formation of Object.keys(FORMATIONS)) {
     const selected=editFormation(base,formation,starter,cards);
     assert(validateLineup(selected,starter,cards));
     assert(selected.ids.every((id,i)=>cards.get(id).position===slots(formation)[i].pos));

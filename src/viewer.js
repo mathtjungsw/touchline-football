@@ -10,6 +10,8 @@ const CALL = {
   goal:'선수가 골을 넣었습니다!',save:'선수가 슈팅을 막았습니다.',carry:'선수가 공을 몰고 전진합니다.',
   switch:'선수가 반대편으로 공을 돌렸습니다.',through:'선수가 수비 뒷공간으로 패스했습니다.',
   cross:'선수가 문전으로 크로스를 올렸습니다.',tackle:'선수가 태클로 공을 빼앗았습니다.',
+  deflect:'선수에게 맞고 나가 코너킥이 됐습니다.',cornerSetup:'선수가 코너킥을 준비합니다.',
+  corner:'선수가 코너킥을 연결했습니다.',cornerClear:'선수가 코너킥을 걷어냈습니다.',goalKick:'선수가 골킥으로 경기를 이어 갑니다.',
 };
 
 export function createViewer(root, cards, clock, nameOf, onEnded) {

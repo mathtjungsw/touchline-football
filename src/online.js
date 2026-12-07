@@ -9,8 +9,9 @@ import {
   Timestamp, updateDoc, where,
 } from 'firebase/firestore';
 import {
-  applyPack,carriedLineup,defaultLineup,LEGACY_ENGINE_VERSION,lineupPolicy,nextMatchSlot,ONLINE_ROUNDS,planOnlineRound,roundKickoff,simulateMatch,validateLineup,
+  applyPack,carriedLineup,defaultLineup,ENGINE_VERSION,LEGACY_ENGINE_VERSION,lineupPolicy,nextMatchSlot,ONLINE_ROUNDS,planOnlineRound,roundKickoff,simulateMatch,validateLineup,
 } from './game.js';
+import {LEGACY_FORMATIONS} from './formation.js';
 import {advancePlayoff,phaseDue,planRegularRound,playoffResult,regularSlot,seasonMembers} from './league.js';
 import { emulatorProject, firebaseConfig } from './firebase-settings.js';
 
@@ -380,6 +381,10 @@ export function createOnlineStore(dataset) {
         throw new Error('이번 시즌에 참가한 구단만 라인업을 제출할 수 있습니다.');
       }
       if (!validateLineup(lineup,profile.owned,cards)) throw new Error('선발 선수를 확인해 주세요.');
+      if (season.engine!==ENGINE_VERSION && (!LEGACY_FORMATIONS.includes(lineup.formation) ||
+          ['cells','roles','instructions'].some(field=>Object.hasOwn(lineup,field)))) {
+        throw new Error('새 포메이션과 추가 전술은 다음 시즌부터 사용할 수 있습니다.');
+      }
       await timeout(addDoc(entries(season.id,activeUid()),{at:serverTimestamp(),lineup}));
     },
     async settle(onProgress) {

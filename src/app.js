@@ -2,7 +2,8 @@ import dataset from '../data/players-2010-11.json';
 import {
   autoLineup, createStarter, defaultLineup, editFormation, ENGINE_VERSION, LIVE_MS, matchState, POSITION_NAMES, seasonFinished, slots, standings, validateLineup
 } from './game.js';
-import {MENTALITIES,PASS_STYLES} from './coaching.js';
+import {MENTALITIES,PASS_STYLES,TEAM_INSTRUCTIONS,teamInstructions} from './coaching.js';
+import {cellName,cellSlot,FORMATIONS,legalCells,LEGACY_FORMATIONS,lineupSlots,moveLineupSlot,rolesAt} from './formation.js';
 import {bracketRounds,nextSeasonOpening,playoffName} from './league.js';
 import {createLocalStore, packOptions} from './local.js';
 import {createOnlineStore, onlineEnabled} from './online.js';
@@ -21,9 +22,9 @@ const dateTime = ms=>qDate.format(ms)+' '+qTime.format(ms);
 const teamName = (season,id) => season?.teams.find(team=>team.id===id)?.name || '구단';
 const state = {
   page:'start',draft:null,club:null,season:null,results:{},archives:[],archive:null,privateKey:'',
-  match:null,selected:0,dirty:false,pack:null,busy:false,settling:false,scheduleAll:false,leagueTab:'regular',bracketLevel:0,
+  match:null,selected:0,editingPositions:false,dirty:false,pack:null,busy:false,settling:false,scheduleAll:false,leagueTab:'regular',bracketLevel:0,
 };
-let timelineKey = '', statusTimer=0, lastSettleAttempt=-Infinity, dialogOpener;
+let timelineKey = '', statusTimer=0, lastSettleAttempt=-Infinity, dialogOpener, draggedSlot=null;
 const label = card => card.nameKo;
 const short = card => card.nameKo.length<=8 ? card.nameKo : card.nameKo.split(' ').at(-1);
 const escape = input => String(input).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
@@ -33,6 +34,10 @@ const ownRest = season => (season?.byeSlots || []).filter(rest=>rest.id===store.
 const gameWord = {scheduled:'예정',pending:'처리 대기',live:'경기 중',past:'종료',cancelled:'취소'};
 const roundName = fixture=>fixture.playoff ? '플레이오프 '+playoffName[fixture.playoff] : fixture.round+'라운드';
 const same = (a,b) => JSON.stringify(a)===JSON.stringify(b);
+const expandedTactics = () => !store.online || state.season?.engine===ENGINE_VERSION;
+const option = label=>'<option>'+escape(label)+'</option>';
+q('#tl-team-instructions').innerHTML=Object.entries(TEAM_INSTRUCTIONS).map(([key,setting])=>
+  '<label class="tl-select">'+escape(setting.label)+' <select data-team-instruction="'+key+'">'+setting.choices.map(option).join('')+'</select></label>').join('');
 const viewer = createViewer(root,cards,store.clock,teamName,()=>{
   if (state.match && !state.match.archived) {
     updateMatchPanel();
@@ -138,27 +143,75 @@ function playerInfo(card, detailed=false) {
   return '<div class="tl-profile"><b>'+escape(label(card))+'</b><span class="tl-overall tl-mono">'+card.overall+
     '</span><span class="tl-quiet">'+escape(clubs.get(card.clubId))+' · '+card.tier+' 티어</span></div><div style="margin-top:7px">'+rows+'</div>';
 }
+function renderDestinations() {
+  const {draft,selected}=state;
+  const current=lineupSlots(draft)[selected].cell;
+  const choices=state.editingPositions ? legalCells(draft,selected).filter(cell=>cell!==current) : [];
+  q('#tl-destinations').innerHTML=choices.map(cell=>{
+    const {x,y}=cellSlot(cell);
+    return '<button type="button" class="tl-destination" data-action="move-cell" data-id="'+cell+'" style="left:'+x*100+'%;top:'+y*100+'%" aria-label="'+cellName(cell)+'으로 이동">+</button>';
+  }).join('');
+}
+
+function placeSelected(cell) {
+  const before=state.draft;
+  const result=moveLineupSlot(before,state.selected,cell);
+  if (!result) {
+    q('#tl-lineup-status').textContent='비어 있는 이동 가능 칸을 선택하세요.';
+    return;
+  }
+  const reset=before.roles?.[state.selected]!==result.roles?.[state.selected];
+  changeDraft(result,cellName(cell)+'에 배치했습니다.'+(reset?' 새 자리에 맞춰 기본 역할을 적용했습니다.':''));
+  q('[data-action=pick][aria-pressed=true]')?.focus({preventScroll:true});
+}
+
 function renderLineup() {
   const {draft,club} = state;
   if (!draft || !club) return;
   const next=nextOwn();
   q('#tl-lineup-context').textContent=state.season ? '시즌 '+state.season.number+(next?' · '+roundName(next):'') :
     (store.online?'온라인 리그 · 시즌 시작 전':'연습 리그');
-  const formSlots=slots(draft.formation);
+  const expanded=expandedTactics();
+  if (!expanded) state.editingPositions=false;
+  const formSlots=expanded ? lineupSlots(draft) : slots(draft.formation);
   const position=formSlots[state.selected].pos;
   const selected=cards.get(draft.ids[state.selected]);
-  q('#tl-formation-select').value=draft.formation;
+  const formations=expanded ? Object.keys(FORMATIONS) : LEGACY_FORMATIONS;
+  const formationSelect=q('#tl-formation-select');
+  if (formationSelect.options.length!==formations.length) formationSelect.innerHTML=formations.map(option).join('');
+  formationSelect.value=draft.formation;
   q('#tl-tactic-select').value=draft.tactic;
   q('#tl-mentality-select').value=draft.mentality || '균형';
   q('#tl-pass-help').textContent=PASS_STYLES[draft.tactic].help;
   q('#tl-mentality-help').textContent=MENTALITIES[draft.mentality || '균형'].help;
-  q('#tl-coaching-legacy').hidden=!store.online || !state.season || state.season.engine===ENGINE_VERSION;
+  q('#tl-coaching-legacy').hidden=!store.online || expanded;
+  q('#tl-coaching-legacy').textContent='새 포메이션과 추가 전술은 다음 시즌부터 사용할 수 있습니다.';
+  q('#tl-extra-tactics').hidden=!expanded;
+  q('#tl-position-tools').hidden=!expanded;
+  const mode=q('[data-action=position-mode]');
+  mode.hidden=!expanded;
+  mode.setAttribute('aria-pressed',String(state.editingPositions));
+  mode.textContent=state.editingPositions ? '위치 수정 닫기' : '포지션 수정';
+  q('[data-action=reset-positions]').hidden=!state.editingPositions;
+  q('[data-action=reset-positions]').disabled=!draft.cells;
+  q('#tl-lineup-hint').textContent=state.editingPositions ? '선수를 선택한 뒤 표시된 칸으로 옮기세요.' : '선발 선수를 누른 뒤 후보를 선택해 교체하세요.';
+  if (expanded) {
+    const instructions=teamInstructions(draft);
+    qa('[data-team-instruction]').forEach(select=>select.value=instructions[select.dataset.teamInstruction]);
+    const current=formSlots[state.selected];
+    const role=q('#tl-role-select');
+    role.innerHTML=rolesAt(current.cell).map(option).join('');
+    role.value=current.role;
+    role.disabled=role.options.length===1;
+  }
+  renderDestinations();
   q('#tl-players').innerHTML=formSlots.map((slot,i)=>{
     const player=cards.get(draft.ids[i]);
     const playerName=player?short(player):'빈 자리';
     const mismatch=player && player.position!==slot.pos ? ' · 주 포지션 '+player.position : '';
     return '<button type="button" class="tl-token'+(mismatch?' tl-out-of-position':'')+'" style="left:'+slot.x*100+'%;top:'+slot.y*100+'%" data-action="pick" data-index="'+i+
-      '" aria-pressed="'+(i===state.selected)+'" aria-label="'+escape(POSITION_NAMES[slot.pos]+' 자리 '+playerName+mismatch)+'"><span class="tl-marker tl-mono">'+
+      '"'+(state.editingPositions && i>0?' draggable="true"':'')+' aria-pressed="'+(i===state.selected)+'" aria-label="'+
+      escape((expanded?cellName(slot.cell):POSITION_NAMES[slot.pos])+' 자리 '+playerName+mismatch)+'"><span class="tl-marker tl-mono">'+
       (i+1)+'</span><span class="tl-token-label">'+escape(playerName)+'</span></button>';
   }).join('');
   q('#tl-lineup-count').textContent=draft.ids.filter(Boolean).length+' / 11';
@@ -397,6 +450,8 @@ function receive(update) {
     state.draft=state.submitted || state.season?.teams.find(t=>t.id===store.uid)?.lineup || defaultLineup(state.club.owned,cards);
     state.dirty=false;
     state.selected=5;
+    state.editingPositions=false;
+    draggedSlot=null;
     state.archive=null;
     if (state.page==='match') state.match=null;
   } else if (state.club && update.submitted && !state.dirty) {
@@ -433,9 +488,20 @@ root.addEventListener('click',event=>{
     case 'close':closeDialog(); break;
     case 'auto-lineup': {
       const lineup=autoLineup(state.draft,state.club.owned,cards);
-      const missing=slots(lineup.formation).flatMap((slot,i)=>lineup.ids[i] ? [] : [POSITION_NAMES[slot.pos]]);
+      const missing=lineupSlots(lineup).flatMap((slot,i)=>lineup.ids[i] ? [] : [POSITION_NAMES[slot.pos]]);
       changeDraft(lineup,missing.length ? '선수가 부족한 자리 · '+[...new Set(missing)].join(', ') :
         '자동 배치했습니다. 선발을 확인한 뒤 제출하세요.');
+      break;
+    }
+    case 'position-mode':
+      state.editingPositions=!state.editingPositions;
+      renderLineup();
+      break;
+    case 'move-cell': placeSelected(Number(id)); break;
+    case 'reset-positions': {
+      const {cells,...draft}=state.draft;
+      if (draft.roles) draft.roles=draft.roles.map((role,index)=>rolesAt(FORMATIONS[draft.formation][index]).includes(role)?role:'기본');
+      changeDraft(draft,'기본 위치로 되돌렸습니다.');
       break;
     }
     case 'pick':
@@ -503,12 +569,47 @@ root.addEventListener('change',event=>{
   if (id==='tl-formation-select') changeDraft(editFormation(state.draft,value,state.club.owned,cards));
   else if (id==='tl-tactic-select') changeDraft({...state.draft,tactic:value});
   else if (id==='tl-mentality-select') changeDraft({...state.draft,mentality:value});
+  else if (id==='tl-role-select') {
+    const roles=lineupSlots(state.draft).map(slot=>slot.role);
+    roles[state.selected]=value;
+    changeDraft({...state.draft,roles});
+  } else if (event.target.dataset.teamInstruction) {
+    const instructions={...state.draft.instructions,[event.target.dataset.teamInstruction]:value};
+    changeDraft({...state.draft,instructions});
+  }
   else if (id==='tl-roster-position') renderRoster();
   else if (id==='tl-schedule-filter') { state.scheduleAll=value==='all'; renderLeague(); }
   else if (id==='tl-archive-select') void perform(async()=>{
     state.archive=value===state.season.id ? null : await store.archive(value);
     renderLeague();
   });
+});
+q('#tl-formation').addEventListener('dragstart',event=>{
+  const token=event.target.closest('[data-action=pick][draggable=true]');
+  if (!token || !state.editingPositions) return;
+  draggedSlot=Number(token.dataset.index);
+  state.selected=draggedSlot;
+  event.dataTransfer.setData('text/plain',token.dataset.index);
+  event.dataTransfer.effectAllowed='move';
+  renderDestinations();
+});
+q('#tl-formation').addEventListener('dragover',event=>{
+  if (state.editingPositions && draggedSlot!==null && event.target.closest('[data-action=move-cell]')) event.preventDefault();
+});
+q('#tl-formation').addEventListener('drop',event=>{
+  const destination=event.target.closest('[data-action=move-cell]');
+  if (!destination || !state.editingPositions || draggedSlot===null) return;
+  event.preventDefault();
+  state.selected=draggedSlot;
+  draggedSlot=null;
+  placeSelected(Number(destination.dataset.id));
+});
+q('#tl-formation').addEventListener('dragend',()=>{
+  if (draggedSlot!==null && state.editingPositions) {
+    renderLineup();
+    q('#tl-lineup-status').textContent='비어 있는 이동 가능 칸에 놓으세요.';
+  }
+  draggedSlot=null;
 });
 root.addEventListener('keydown',event=>{
   if (event.key==='Escape' && !q('#tl-overlay').hidden) closeDialog();

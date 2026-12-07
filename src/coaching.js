@@ -11,3 +11,25 @@ export const MENTALITIES = {
   '균형':{help:'공의 위치에 맞춰 공격 가담과 수비 복귀를 조절합니다.',line:0,press:2,run:0,shot:0},
   '공격적':{help:'수비 라인을 올리고, 전방 압박과 문전 가담을 늘립니다.',line:.085,press:3,run:1,shot:-.042},
 };
+
+export const TEAM_INSTRUCTIONS = {
+  transition:{label:'공을 잃은 직후',choices:['공격 성향 따름','즉시 압박','대형 복귀'],initial:'공격 성향 따름'},
+  width:{label:'공격 폭',choices:['좁게','보통','넓게'],initial:'보통'},
+  pressure:{label:'압박 시작 위치',choices:['전방','중원','우리 진영'],initial:'중원'},
+  tempo:{label:'경기 템포',choices:['느리게','보통','빠르게'],initial:'보통'},
+  corner:{label:'코너킥 전개',choices:['짧게','가까운 골대','먼 골대'],initial:'가까운 골대'},
+};
+
+export function teamInstructions(lineup) {
+  return Object.fromEntries(Object.entries(TEAM_INSTRUCTIONS).map(([key,item])=>{
+    const saved=lineup.instructions?.[key];
+    return [key,item.choices.includes(saved) ? saved : item.initial];
+  }));
+}
+
+export function validInstructions(lineup) {
+  if (!Object.hasOwn(lineup,'instructions')) return true;
+  const value=lineup.instructions;
+  return !!value && typeof value==='object' && !Array.isArray(value) &&
+    Object.entries(value).every(([key,choice])=>Object.hasOwn(TEAM_INSTRUCTIONS,key) && TEAM_INSTRUCTIONS[key].choices.includes(choice));
+}

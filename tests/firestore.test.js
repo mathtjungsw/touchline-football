@@ -5,6 +5,7 @@ import {assertFails,assertSucceeds,initializeTestEnvironment} from '@firebase/ru
 import {collection,deleteDoc,doc,getDoc,getDocs,limit,orderBy,query,serverTimestamp,setDoc,Timestamp,updateDoc,where,writeBatch} from 'firebase/firestore';
 import {applyPack,createStarter,defaultLineup,makeSeason,nextMatchSlot,planOnlineRound,roundKickoff,simulateMatch} from '../src/game.js';
 import {advancePlayoff,newOnlineSeason,nextOnlineSlot,planRegularRound,playoffResult} from '../src/league.js';
+import {FORMATIONS,moveLineupSlot} from '../src/formation.js';
 
 const data=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8')).cards;
 const cards=new Map(data.map(card=>[card.id,card]));
@@ -39,15 +40,28 @@ test('regular quotas, last-minute entrants and playoff winners are saved atomica
     const user=env.authenticatedContext('alice').firestore();
     const seasonPath=doc(user,'seasons','s2');
     const records={};
+    const wide=defaultLineup(owned,cards,'5-4-1','다이렉트');
+    const roles=Array(11).fill('기본').with(1,'오버래핑').with(5,'수비 대기');
+    const custom=moveLineupSlot({...wide,roles,mentality:'공격적',instructions:{
+      pressure:'전방',width:'넓게',tempo:'빠르게',transition:'대형 복귀',corner:'먼 골대',
+    }},1,21);
     await env.withSecurityRulesDisabled(async ctx=>{
       const admin=ctx.firestore();
       const batch=writeBatch(admin);
-      batch.set(doc(admin,'system','league'),{seasonId:'s2',starterIds:owned,keepers:[]});
+      batch.set(doc(admin,'system','league'),{seasonId:'s2',starterIds:owned,keepers:owned.filter(id=>cards.get(id).position==='GK')});
       batch.set(doc(admin,'system','roster'),{members});
       for (const id of Object.keys(members)) batch.set(doc(admin,'clubs',id),{owned});
       batch.set(doc(admin,'seasons','s2'),online);
       await batch.commit();
     });
+    const submit=(id,value)=>setDoc(doc(user,'seasons','s2','lineups','alice','entries',id),{at:serverTimestamp(),lineup:value});
+    for (const shape of Object.keys(FORMATIONS)) await assertSucceeds(submit(shape,defaultLineup(owned,cards,shape)));
+    await assertSucceeds(submit('custom',custom));
+    await assertFails(submit('duplicate', {...custom,cells:custom.cells.with(2,custom.cells[1])}));
+    await assertFails(submit('outside-range', {...custom,cells:custom.cells.with(1,7)}));
+    await assertFails(submit('shifted-keeper', {...custom,cells:custom.cells.with(0,27)}));
+    await assertFails(submit('bad-role', {...custom,roles:roles.with(3,'오버래핑')}));
+    await assertFails(submit('bad-option', {...custom,instructions:{...custom.instructions,tempo:'최대'}}));
     for (let index=0;index<4;index++) {
       const change=planRegularRound(online,members);
       if (!index) await assertFails(publishOnline(user,{...change,counts:{...change.counts,alice:[3,0]}}));
@@ -66,7 +80,7 @@ test('regular quotas, last-minute entrants and playoff winners are saved atomica
         await assertFails(setDoc(lease,{...leaseData,lineupPolicy:0}));
       }
       await assertSucceeds(setDoc(lease,leaseData));
-      const result=playoffResult(simulateMatch(online,fixture,{...lineup,tactic:'다이렉트',mentality:'공격적'},lineup,cards),fixture);
+      const result=playoffResult(simulateMatch(online,fixture,custom,custom,cards),fixture);
       function publish(overrides={}) {
         const batch=writeBatch(user);
         batch.set(doc(user,'seasons','s2','results',fixture.id),{...result,tab,settledAt:serverTimestamp(),lineupPolicy:2,...overrides});
@@ -81,6 +95,10 @@ test('regular quotas, last-minute entrants and playoff winners are saved atomica
         await assertFails(publish({moves:'1'.repeat(8193)}));
         await assertFails(publish({lineupPolicy:0}));
         await assertFails(publish({homeLineup:{...result.homeLineup,mentality:'기타'}}));
+        await assertFails(publish({awayLineup:{...custom,roles:roles.with(0,'오버래핑')}}));
+        await assertFails(publish({awayLineup:{...custom,cells:custom.cells.with(1,99)}}));
+        await assertFails(publish({awayLineup:{...custom,instructions:{width:'최대'}}}));
+        await assertFails(publish({moves:'26,16,0,9,123,234'}));
       }
       await assertSucceeds(publish());
       if (!fixture.playoff) for (const id of [fixture.home,fixture.away]) played[id]++;
@@ -271,6 +289,7 @@ test('Firestore restricts club ownership, pack reveal, lineups and atomic result
     await assertFails(setDoc(doc(ownLineups,'other-style'),{at:serverTimestamp(),lineup:{...lineup,tactic:'기타'}}));
     await assertFails(setDoc(doc(ownLineups,'other-mentality'),{at:serverTimestamp(),lineup:{...lineup,mentality:'기타'}}));
     await assertSucceeds(setDoc(doc(ownLineups,'coach'),{at:serverTimestamp(),lineup:{...lineup,tactic:'측면',mentality:'수비적'}}));
+    await assertFails(setDoc(doc(ownLineups,'future'),{at:serverTimestamp(),lineup:{...lineup,instructions:{width:'넓게'}}}));
     await assertFails(setDoc(entry,{at:serverTimestamp(),lineup:{...lineup,tactic:'점유'}}));
     await assertFails(setDoc(doc(alice,'seasons','s1','lineups','bob','entries','another'),{at:serverTimestamp(),lineup}));
     const lease=doc(alice,'seasons','s1','leases',fixture.id);

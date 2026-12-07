@@ -80,6 +80,14 @@
   #touchline .tl-coaching-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
   #touchline .tl-coaching .tl-select{display:grid;gap:4px}
   #touchline .tl-coaching .tl-select select{width:100%;max-width:none}
+  #touchline .tl-extra-tactics{border-top:1px solid var(--line);margin-top:4px;padding-top:6px}
+  #touchline .tl-extra-tactics summary{font-size:12px;font-weight:750;cursor:pointer}
+  #touchline .tl-extra-tactics .tl-coaching-fields{margin-top:8px}
+  #touchline .tl-position-tools{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:8px 13px 0}
+  #touchline .tl-formation-choice select,#touchline #tl-role-select{max-width:145px}
+  #touchline .tl-destination{position:absolute;z-index:2;transform:translate(-50%,-50%);width:34px;height:34px;padding:0;border:1px dashed #edfcb2;border-radius:50%;background:#d7ff9c35;color:#f4ffd3;font:700 18px/1 system-ui;cursor:pointer}
+  #touchline .tl-destination:focus-visible,#touchline .tl-destination:hover{outline:2px solid #f5ffca;background:#3c673c}
+  #touchline .tl-token[draggable="true"]{cursor:grab}
   #touchline .tl-pitch{position:relative;isolation:isolate;background-color:#1b5137;background-image:repeating-linear-gradient(to bottom,#ffffff06 0 10%,#071e1010 10% 20%),radial-gradient(ellipse at 50% 35%,#3c7850,#255b3d 65%,#204b34);overflow:hidden}
   #touchline .tl-formation{width:calc(100% - 18px);aspect-ratio:1.48;margin:0 9px;border-radius:7px;min-height:326px}
   #touchline .tl-fieldlines{position:absolute;inset:8% 7%;border:1px solid var(--pitch-line);border-radius:2px;pointer-events:none;z-index:0}
