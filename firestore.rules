@@ -1,5 +1,6 @@
 // Season documents may carry administrator-written lineups by club id and the
 // first kickoff they apply to. Entry documents keep an immutable server timestamp.
+// An optional administrator-written engine change uses the server commit time as its cutoff.
 // Lineups keep a passing style, optional mentality and, for engine 4, grid cells, roles and instructions.
 // Results use a fixed legacy move list or a bounded, numeric tactical action log.
 rules_version = '2';
@@ -444,13 +445,16 @@ service cloud.firestore {
       function lineupVersion(s,kickoff) {
         return 'lineupEffectiveAt' in s && s.lineupEffectiveAt<=kickoff ? 2 : 0;
       }
+      function engineAt(s,kickoff) {
+        return 'engineEffectiveAt' in s && timestamp.value(kickoff)<s.engineEffectiveAt ? s.previousEngine : s.engine;
+      }
       match /leases/{mid} {
         function validLease(c) {
           let s = get(seasonDoc(sid)).data;
           let f = matchFixture(sid,mid);
           return member() && current(sid) && c.keys().hasOnly(['uid','tab','until','engine','lineupPolicy']) && c.uid==request.auth.uid &&
             c.tab is string && c.tab.size()<=48 && c.until>clockMs() && c.until<=clockMs()+30000 &&
-            c.get('engine','1')==s.engine && c.get('lineupPolicy',0)==lineupVersion(s,f.kickoff) &&
+            c.get('engine','1')==engineAt(s,f.kickoff) && c.get('lineupPolicy',0)==lineupVersion(s,f.kickoff) &&
             f.kickoff<=clockMs() && !exists(result(sid,mid));
         }
         allow get: if member();
@@ -468,7 +472,7 @@ service cloud.firestore {
         function counted(c,f) {
           let season = get(seasonDoc(sid)).data;
           let after = getAfter(seasonDoc(sid)).data;
-          return season.get('closedAt',0)==0 && c.engine==season.engine &&
+          return season.get('closedAt',0)==0 && c.engine==engineAt(season,f.kickoff) &&
             c.get('lineupPolicy',0)==lineupVersion(season,f.kickoff) &&
             (!(season.get('format',1) in [2,3]) || (after.lastSavedMatch==mid && after.pending==season.pending-1)) &&
             (f.get('playoff',0)>0 || (getAfter(table(sid,f.home)).data.lastMatch==mid &&

@@ -36,7 +36,8 @@ test('regular quotas, last-minute entrants and playoff winners are saved atomica
     const lastKickoff=[1,2,3].reduce(at=>nextOnlineSlot(at),kickoff);
     const member=(name,at)=>({name,owner:name,at:Timestamp.fromMillis(at)});
     const members={alice:member('alice',kickoff-2000),bob:member('bob',kickoff-1000),carol:member('carol',lastKickoff)};
-    let online={...newOnlineSeason(2,kickoff-1000,kickoff,2),lineupEffectiveAt:kickoff,carriedLineups:{}};
+    let online={...newOnlineSeason(2,kickoff-1000,kickoff,2),lineupEffectiveAt:kickoff,carriedLineups:{},
+      previousEngine:'1',engineEffectiveAt:Timestamp.fromMillis(kickoff)};
     const user=env.authenticatedContext('alice').firestore();
     const seasonPath=doc(user,'seasons','s2');
     const records={};
@@ -295,6 +296,11 @@ test('Firestore restricts club ownership, pack reveal, lineups and atomic result
     const lease=doc(alice,'seasons','s1','leases',fixture.id);
     await assertFails(setDoc(doc(alice,'seasons','s1','leases',season.fixtures[1].id),{uid:'alice',tab:'a',until:Date.now()+24000}));
     await assertSucceeds(setDoc(lease,{uid:'alice',tab:'a',until:Date.now()+24000}));
+    const upgrade={engine:'4',previousEngine:'1',engineEffectiveAt:new Timestamp(Math.floor(fixture.kickoff/1000),
+      fixture.kickoff%1000*1_000_000+1000)};
+    await assertFails(updateDoc(doc(alice,'seasons','s1'),upgrade));
+    await env.withSecurityRulesDisabled(ctx=>updateDoc(doc(ctx.firestore(),'seasons','s1'),upgrade));
+    await assertFails(setDoc(lease,{uid:'alice',tab:'a',until:Date.now()+23000,engine:'4'}));
     await assertFails(setDoc(doc(bob,'seasons','s1','leases',fixture.id),{uid:'bob',tab:'b',until:Date.now()+24000}));
     const official=doc(alice,'seasons','s1','results',fixture.id);
     const publication={...result,settledAt:serverTimestamp(),tab:'a'};

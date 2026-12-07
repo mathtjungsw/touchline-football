@@ -276,6 +276,12 @@ export function lineupPolicy(season,kickoff) {
   return Number.isFinite(season.lineupEffectiveAt) && season.lineupEffectiveAt<=kickoff ? {lineupPolicy:2} : {};
 }
 
+export function fixtureEngine(season,kickoff) {
+  const activation=season.engineEffectiveAt;
+  const cutoff=activation ? activation.seconds*1000+activation.nanoseconds/1_000_000 : -Infinity;
+  return kickoff<cutoff ? season.previousEngine : season.engine;
+}
+
 export function randomFrom(seed) {
   let value = 2166136261;
   for (const char of String(seed)) value = Math.imul(value ^ char.charCodeAt(0),16777619);
@@ -315,14 +321,15 @@ function unit(lineup,cards) {
 }
 
 export function simulateMatch(season,fixture,homeLineup,awayLineup,cards) {
-  if (![LEGACY_ENGINE_VERSION,TACTICAL_ENGINE_VERSION,COACHING_ENGINE_VERSION,ENGINE_VERSION].includes(season.engine)) throw new Error('이 시즌의 경기 엔진 버전을 열 수 없습니다.');
+  const engine=fixtureEngine(season,fixture.kickoff);
+  if (![LEGACY_ENGINE_VERSION,TACTICAL_ENGINE_VERSION,COACHING_ENGINE_VERSION,ENGINE_VERSION].includes(engine)) throw new Error('이 경기의 엔진 버전을 열 수 없습니다.');
   const seed=[season.seed,season.id,fixture.id,homeLineup.ids,awayLineup.ids];
-  if ([LEGACY_ENGINE_VERSION,TACTICAL_ENGINE_VERSION].includes(season.engine)) seed.push(homeLineup.tactic,awayLineup.tactic);
+  if ([LEGACY_ENGINE_VERSION,TACTICAL_ENGINE_VERSION].includes(engine)) seed.push(homeLineup.tactic,awayLineup.tactic);
   const rand=randomFrom(seed.join('|'));
-  if (season.engine!==LEGACY_ENGINE_VERSION) {
+  if (engine!==LEGACY_ENGINE_VERSION) {
     const lineups=[homeLineup,awayLineup];
-    const positions=lineups.map(lineup=>season.engine===ENGINE_VERSION ? lineupSlots(lineup) : slots(lineup.formation));
-    return simulateTactical(fixture,lineups,positions,cards,rand,MATCH_SECONDS,season.engine);
+    const positions=lineups.map(lineup=>engine===ENGINE_VERSION ? lineupSlots(lineup) : slots(lineup.formation));
+    return simulateTactical(fixture,lineups,positions,cards,rand,MATCH_SECONDS,engine);
   }
   const teams = [unit(homeLineup,cards),unit(awayLineup,cards)];
   const counts = [0,0];
@@ -361,7 +368,7 @@ export function simulateMatch(season,fixture,homeLineup,awayLineup,cards) {
   }
   if (!events.length) events.push({at:MATCH_SECONDS-60,kind:'build',side:moves.at(-1).side,playerId:'',assistId:''});
   return {
-    home:fixture.home,away:fixture.away,kickoff:fixture.kickoff,homeLineup,awayLineup,engine:season.engine,
+    home:fixture.home,away:fixture.away,kickoff:fixture.kickoff,homeLineup,awayLineup,engine,
     homeGoals:counts[0],awayGoals:counts[1],shots,homePossession:Math.round(possession[0]*100/MATCH_SECONDS),events,moves
   };
 }

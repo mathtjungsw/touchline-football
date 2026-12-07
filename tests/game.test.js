@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {
-  applyPack, autoLineup, ballAt, carriedLineup, createStarter, defaultLineup, editFormation, ENGINE_VERSION, latestLineup, lineupPolicy, LIVE_MS, liveSeconds,
+  applyPack, autoLineup, ballAt, carriedLineup, createStarter, defaultLineup, editFormation, ENGINE_VERSION, fixtureEngine, latestLineup, lineupPolicy, LIVE_MS, liveSeconds,
   makeSeason, MATCH_SECONDS, matchState, nextMatchSlot, packFor, planOnlineRound, roundKickoff,
   scoreAt, seasonFinished, simulateMatch, slots, standings, validateLineup,
 } from '../src/game.js';
@@ -335,6 +335,20 @@ test('a carried submission starts at the forward-only activation time',()=>{
   assert.deepEqual(lineupPolicy(season,time-1),{});
   assert.deepEqual(lineupPolicy(season,time),{lineupPolicy:2});
   assert.deepEqual(latestLineup([{at:time,lineup:base}],time,carriedLineup(season,'local',time).lineup),entry.lineup);
+});
+
+test('an active season switches engine at kickoff without changing a match already underway or overdue',()=>{
+  const legacy={...makeSeason(3,teams,time),engine:'1'};
+  const effective={seconds:time/1000,nanoseconds:0};
+  const switched={...legacy,engine:ENGINE_VERSION,previousEngine:legacy.engine,engineEffectiveAt:effective};
+  const overdue={...legacy.fixtures[0],kickoff:time-1};
+  assert.deepEqual(simulateMatch(switched,overdue,base,base,cards),simulateMatch(legacy,overdue,base,base,cards));
+  const next={...legacy.fixtures[1],kickoff:time};
+  const custom=moveLineupSlot(editFormation(base,'5-4-1',starter,cards),1,21);
+  const upgraded=simulateMatch(switched,next,custom,base,cards);
+  assert.equal(upgraded.engine,ENGINE_VERSION);
+  assert.deepEqual(upgraded.homeLineup,custom);
+  assert.equal(fixtureEngine({...switched,engineEffectiveAt:{...effective,nanoseconds:1000}},time),'1');
 });
 
 test('15 different C-tier cards cover the starting positions and all formations',()=>{

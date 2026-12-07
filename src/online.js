@@ -9,7 +9,7 @@ import {
   Timestamp, updateDoc, where,
 } from 'firebase/firestore';
 import {
-  applyPack,carriedLineup,defaultLineup,ENGINE_VERSION,LEGACY_ENGINE_VERSION,lineupPolicy,nextMatchSlot,ONLINE_ROUNDS,planOnlineRound,roundKickoff,simulateMatch,validateLineup,
+  applyPack,carriedLineup,defaultLineup,ENGINE_VERSION,fixtureEngine,LEGACY_ENGINE_VERSION,lineupPolicy,nextMatchSlot,ONLINE_ROUNDS,planOnlineRound,roundKickoff,simulateMatch,validateLineup,
 } from './game.js';
 import {LEGACY_FORMATIONS} from './formation.js';
 import {advancePlayoff,phaseDue,planRegularRound,playoffResult,regularSlot,seasonMembers} from './league.js';
@@ -279,7 +279,7 @@ export function createOnlineStore(dataset) {
       if (result.exists()) return false;
       const holder = lease.data();
       if (holder && holder.until>now() && holder.tab!==tab) return false;
-      tx.set(leaseRef,{uid:activeUid(),tab,until:Math.floor(now()+LEASE_MS),engine:active.engine,
+      tx.set(leaseRef,{uid:activeUid(),tab,until:Math.floor(now()+LEASE_MS),engine:fixtureEngine(active,fixture.kickoff),
         ...lineupPolicy(active,fixture.kickoff)});
       return true;
     });

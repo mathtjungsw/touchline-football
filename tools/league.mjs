@@ -4,7 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { applicationDefault, initializeApp } from 'firebase-admin/app';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import {
-  carriedLineup,createStarter,defaultLineup,EXCHANGES_PER_POSITION,lineupPolicy,LIVE_MS,MILESTONES,packFor,
+  carriedLineup,createStarter,defaultLineup,ENGINE_VERSION,EXCHANGES_PER_POSITION,lineupPolicy,LIVE_MS,MILESTONES,packFor,
   POSITIONS,roundKickoff,seasonFinished,simulateMatch,validateLineup,
 } from '../src/game.js';
 import {matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,playoffResult,seasonMembers} from '../src/league.js';
@@ -248,13 +248,31 @@ async function backfillLineups() {
   console.log(JSON.stringify({...result,effectiveAt:new Date(result.effectiveAt).toISOString()}));
 }
 
+async function activateMatchEngine() {
+  const outcome=await db.runTransaction(async tx=>{
+    const id=(await tx.get(system)).data()?.seasonId;
+    if (!id) throw new Error('현재 온라인 시즌을 찾을 수 없습니다.');
+    const ref=db.doc('seasons/'+id);
+    const season=(await tx.get(ref)).data();
+    if (!season || season.closedAt) throw new Error('새 경기 엔진을 적용할 활성 시즌이 없습니다.');
+    if (season.engine===ENGINE_VERSION) return {id,ref,changed:false};
+    if (!['1','2','3'].includes(season.engine) || season.engineEffectiveAt) throw new Error('현재 시즌의 엔진 전환 이력을 확인해 주세요.');
+    tx.update(ref,{engine:ENGINE_VERSION,previousEngine:season.engine,engineEffectiveAt:FieldValue.serverTimestamp()});
+    return {id,ref,changed:true};
+  });
+  const season=(await outcome.ref.get()).data();
+  console.log(JSON.stringify({season:outcome.id,engine:season.engine,previousEngine:season.previousEngine,
+    changed:outcome.changed,effectiveAt:season.engineEffectiveAt?.toDate().toISOString()}));
+}
+
 try {
   if (command==='init') await init();
   else if (command==='start') await startSeason();
   else if (command==='auto-start') await autoStartSeason();
   else if (command==='carry-lineups') await backfillLineups();
+  else if (command==='activate-engine') await activateMatchEngine();
   else if (command==='per-opponent') await updateOpponentSchedule();
-  else throw new Error('init, start, auto-start, carry-lineups 또는 per-opponent를 지정해 주세요.');
+  else throw new Error('init, start, auto-start, carry-lineups, activate-engine 또는 per-opponent를 지정해 주세요.');
 } finally {
   await db.terminate();
 }
