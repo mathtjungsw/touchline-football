@@ -108,6 +108,13 @@
       <section data-page="league" hidden>
         <div class="tl-pagehead"><div><p class="tl-context" id="tl-league-context"></p><h1>일정·순위</h1></div><div class="tl-head-actions" id="tl-season-actions"></div></div>
         <p class="tl-champion-note" id="tl-champions" hidden></p>
+        <section class="tl-panel tl-next-season" id="tl-next-season" aria-label="다음 시즌 참가 안내" hidden>
+          <p id="tl-next-season-time"></p>
+          <div id="tl-waiting-teams" hidden>
+            <h2>다음 시즌 참가 대기</h2>
+            <ul id="tl-waiting-names"></ul>
+          </div>
+        </section>
         <div class="tl-chips tl-league-tabs" id="tl-league-tabs" aria-label="시즌 구분" hidden>
           <button type="button" class="tl-btn" data-action="regular" aria-pressed="true">정규 시즌</button>
           <button type="button" class="tl-btn" data-action="playoffs" aria-pressed="false">플레이오프 대진표</button>

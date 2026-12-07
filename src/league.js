@@ -6,6 +6,14 @@ const SEOUL = 9 * HOUR;
 const HOME_AWAY_LIMIT = 2;
 export const playoffName = {8:'8강',4:'준결승',2:'결승'};
 
+export function nextSeasonOpening(season,finalResult) {
+  const final=season?.byMatch?.p2m1;
+  if (!final || !finalResult || season.closedAt || season.pending!==0 ||
+      !['playoff','finished'].includes(season.phase) || !matchWinner(finalResult)) return null;
+  const settled=finalResult.settledAt?.toMillis?.() || 0;
+  return Math.max(final.kickoff+LIVE_MS,settled)+HOUR;
+}
+
 export function nextOnlineSlot(now) {
   const midnight = Math.floor((now+SEOUL)/DAY)*DAY-SEOUL;
   const hour = Math.max(8,Math.floor((now-midnight)/HOUR)+1);

@@ -82,7 +82,11 @@ export function createOnlineStore(dataset) {
         plannedRoster=members;
         plannedRound=season.phase==='regular' && !season.closedAt ? planRegularRound(season,members) : null;
       }
-      return {...season,teams:currentTeams(season,members),nextAt:plannedRound?.roundFixtures[0].kickoff || season.nextAt,
+      const teams=currentTeams(season,members);
+      const admitted=new Set(teams.map(team=>team.id));
+      const waitingTeams=Object.entries(members).filter(([id])=>!admitted.has(id))
+        .map(([id,member])=>({id,name:member.name}));
+      return {...season,teams,waitingTeams,nextAt:plannedRound?.roundFixtures[0].kickoff || season.nextAt,
         fixtures:plannedRound?.fixtures || season.fixtures,byeSlots:plannedRound?.byeSlots || season.byeSlots};
     }
     const teams = teamsFor(members,roundKickoff(season.firstKickoff,season.rounds-1));

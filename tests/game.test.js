@@ -7,7 +7,7 @@ import {
   scoreAt, seasonFinished, simulateMatch, slots, standings, validateLineup,
 } from '../src/game.js';
 import {createLocalStore} from '../src/local.js';
-import {advancePlayoff,bracketRounds,matchWinner,newOnlineSeason,nextOnlineSlot,planRegularRound,playoffResult,regularSlot} from '../src/league.js';
+import {advancePlayoff,bracketRounds,matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,planRegularRound,playoffResult,regularSlot} from '../src/league.js';
 import {buildScene,sceneAt} from '../src/scene.js';
 
 const data=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8')).cards;
@@ -20,6 +20,21 @@ const memory=()=>{
   const values=new Map();
   return {getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)};
 };
+
+test('the next season opens an hour after the last official match is over and saved',()=>{
+  const kickoff=Date.parse('2026-12-07T13:00:00+09:00');
+  const fixture={id:'p2m1',kickoff,home:'t0',away:'t1'};
+  const season={phase:'playoff',playoff:2,pending:0,byMatch:{p2m1:fixture}};
+  const result={home:fixture.home,away:fixture.away,homeGoals:1,awayGoals:0,
+    settledAt:{toMillis:()=>kickoff+5000}};
+  assert.equal(nextSeasonOpening(season,result),Date.parse('2026-12-07T14:02:00+09:00'));
+  assert.equal(nextSeasonOpening({...season,phase:'finished'},{...result,settledAt:{toMillis:()=>kickoff+LIVE_MS+5000}}),
+    kickoff+LIVE_MS+5000+3600000);
+  assert.equal(nextSeasonOpening({...season,pending:1},result),null);
+  assert.equal(nextSeasonOpening({...season,closedAt:kickoff+LIVE_MS},result),null);
+  assert.equal(nextSeasonOpening(season,{...result,homeGoals:0}),null);
+  assert.equal(nextSeasonOpening(season,null),null);
+});
 
 test('automatic selection ranks owned players by position for every formation',()=>{
   assert.equal(data.length,400);

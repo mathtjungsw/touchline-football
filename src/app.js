@@ -2,7 +2,7 @@ import dataset from '../data/players-2010-11.json';
 import {
   autoLineup, createStarter, defaultLineup, editFormation, LIVE_MS, matchState, POSITION_NAMES, seasonFinished, slots, standings, validateLineup
 } from './game.js';
-import {bracketRounds,playoffName} from './league.js';
+import {bracketRounds,nextSeasonOpening,playoffName} from './league.js';
 import {createLocalStore, packOptions} from './local.js';
 import {createOnlineStore, onlineEnabled} from './online.js';
 import {createViewer} from './viewer.js';
@@ -97,7 +97,11 @@ function renderFixture() {
     return;
   }
   if (!f) {
+    const opensAt=nextSeasonOpening(state.season,state.results.p2m1);
+    const registered=state.season?.waitingTeams?.some(team=>team.id===store.uid);
     const seasonNote = !state.season && store.online ? '구단이 두 팀 모이면 시즌이 열립니다.' :
+      registered ? '구단 등록 완료 · 다음 시즌부터 참가합니다.'+
+        (opensAt>now ? ' '+dateTime(opensAt)+' 개막 예정입니다.' : opensAt ? ' 개막을 준비 중입니다.' : '') :
       state.waiting ? '다음 시즌 편성을 기다리고 있습니다.' :
       state.season?.format>=2 && !state.season.published ? dateTime(state.season.firstKickoff)+' 개막 · 참가 구단과 대진을 기다리고 있습니다.' :
       state.season?.format>=2 && state.season.phase!=='finished' ? '다음 경기 편성을 기다리고 있습니다.' :
@@ -238,6 +242,13 @@ function renderLeague() {
   const archived=!!state.archive;
   const hasPlayoffs = season?.format>=2;
   const showPlayoffs = hasPlayoffs && state.leagueTab==='playoffs';
+  const opensAt=archived ? null : nextSeasonOpening(season,results.p2m1);
+  const waiting=archived ? [] : season?.waitingTeams || [];
+  q('#tl-next-season').hidden=!opensAt && !waiting.length;
+  q('#tl-next-season-time').hidden=!opensAt;
+  q('#tl-next-season-time').textContent=opensAt>now ? '다음 시즌 개막 예정 · '+dateTime(opensAt) : '다음 시즌 개막을 준비 중입니다.';
+  q('#tl-waiting-teams').hidden=!waiting.length;
+  q('#tl-waiting-names').innerHTML=waiting.map(team=>'<li>'+escape(team.name)+'</li>').join('');
   q('#tl-regular-format').hidden=season?.format!==3;
   q('#tl-league-tabs').hidden=!hasPlayoffs;
   q('#tl-regular').hidden=showPlayoffs;
@@ -493,7 +504,9 @@ root.addEventListener('keydown',event=>{
 
 setInterval(()=>{
   if (!state.club) return;
-  const currentKey=state.season?.fixtures.map(f=>matchState(f,state.results[f.id],store.clock())).join('|') || '';
+  const now=store.clock();
+  const opensAt=nextSeasonOpening(state.season,state.results.p2m1);
+  const currentKey=(state.season?.fixtures.map(f=>matchState(f,state.results[f.id],now)).join('|') || '')+'|'+(!!opensAt && opensAt<=now);
   if (currentKey!==timelineKey) {
     timelineKey=currentKey;
     if (state.page==='lineup') renderFixture();
