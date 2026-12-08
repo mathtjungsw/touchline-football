@@ -12,12 +12,33 @@ import {buildScene,sceneAt} from '../src/scene.js';
 import {FORMATIONS,legalCells,lineupSlots,moveLineupSlot,nearbyCells} from '../src/formation.js';
 import {contractLineup,quoteRenewal} from '../src/contracts.js';
 import {DAY_MS,discountFor,growthAt,improveCard,trainingEnds} from '../src/training.js';
+import {crossedGoal} from '../src/viewer.js';
+import {lineupStrength} from '../src/lineup-strength.js';
 
 const dataset=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8'));
 const data=dataset.cards;
 const cards=new Map(data.map(card=>[card.id,card]));
 const starter=createStarter(data);
 const base=defaultLineup(starter,cards);
+test('goal effects start on a playback crossing and can play after rewinding',()=>{
+  const events=[{kind:'goal',at:90,side:0},{kind:'save',at:115,side:1},{kind:'goal',at:180,side:1}];
+  assert.equal(crossedGoal(events,undefined,90),undefined);
+  assert.equal(crossedGoal(events,89,92),events[0]);
+  assert.equal(crossedGoal(events,92,120),undefined);
+  assert.equal(crossedGoal(events,180,89),undefined);
+  assert.equal(crossedGoal(events,89,90),events[0]);
+  assert.equal(crossedGoal(events,175,190),events[2]);
+  assert.equal(crossedGoal(events,175,271),undefined);
+});
+test('team strength averages the actual 11 slots using the selected club cards',()=>{
+  const result=lineupStrength(base,id=>cards.get(id));
+  const scores=base.ids.map(id=>cards.get(id).overall);
+  assert.equal(result.total,(scores.reduce((sum,value)=>sum+value,0)/11).toFixed(1));
+  assert.equal(result.lines.GK,scores[0].toFixed(1));
+  const stronger=lineupStrength(base,id=>id===base.ids[0]?{...cards.get(id),overall:90}:cards.get(id));
+  assert.equal(stronger.lines.GK,'90.0');
+  assert.equal(stronger.lines.MF,result.lines.MF);
+});
 const teams=Array.from({length:8},(_,i)=>({id:'t'+i,name:'팀 '+i,owner:'구단주 '+i,lineup:base}));
 const time=Date.parse('2026-12-06T09:00:00Z');
 const memory=()=>{

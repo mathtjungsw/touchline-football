@@ -219,10 +219,16 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     },failed));
     syncClock().catch(()=>{});
   }
-  async function findLineup(active,team,cutoff) {
+  async function lineupEntryAt(active,team,cutoff) {
     const latest = query(entries(active.id,team.id),where('at','<',Timestamp.fromMillis(cutoff)),orderBy('at','desc'),limit(1));
     const snap = await getDocsFromServer(latest);
-    return snap.docs[0]?.data()?.lineup || carriedLineup(active,team.id,cutoff)?.lineup || team.lineup;
+    const selected=snap.docs[0]?.data();
+    if (selected) return {lineup:selected.lineup,at:selected.at.toMillis(),source:'submitted'};
+    const carried=carriedLineup(active,team.id,cutoff);
+    return carried ? {...carried,source:'carried'} : {lineup:team.lineup,source:'default'};
+  }
+  async function findLineup(active,team,cutoff) {
+    return (await lineupEntryAt(active,team,cutoff)).lineup;
   }
   async function publishSchedule() {
     const id=activeId();
@@ -338,7 +344,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     if (!pack) throw new Error('팩 내용을 불러오지 못했습니다. 개봉을 다시 눌러 주세요.');
     return runTransaction(db,async tx=>{
       const snap = (await tx.get(profileRef)).data();
-      if (snap.receiptIds.includes(id)) return {cards:pack.cards,duplicates:0};
+      if (snap.receiptIds.includes(id)) return {cards:pack.cards,alreadyRedeemed:true};
       if (snap.pendingPack!==id) throw new Error('팩 개봉 상태가 바뀌었습니다.');
       const {owned,duplicates} = applyPack(snap.owned,pack.cards);
       tx.update(profileRef,{owned,tickets:snap.tickets+duplicates,pendingPack:'',receiptIds:[...snap.receiptIds,id]});
@@ -350,6 +356,19 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     hireCoach:role=>timeout(workshop.hireCoach(role)),
     startTraining:(id,skill)=>timeout(workshop.startTraining(id,skill)),
     claimTraining:id=>timeout(workshop.claimTraining(id)),
+    cancelTraining:(id,started)=>timeout(workshop.cancelTraining(id,started)),
+    async publicLineup(id) {
+      const active=viewSeason();
+      const team=active?.teams.find(candidate=>candidate.id===id);
+      if (!team) return null;
+      const cutoff=Math.floor(now())+1;
+      const selection=await timeout(lineupEntryAt(active,team,cutoff));
+      const [growth]=await Promise.all([
+        config?.trainingEffectiveAt ? timeout(workshop.matchGrowth(id,selection.lineup,cutoff)) : {},
+        loadDetails(selection.lineup.ids),
+      ]);
+      return {...selection,growth};
+    },
     async extendContract(id,materials,requestId) {
       if (!contracts()) throw new Error('계약 연장이 비활성 상태입니다.');
       await syncClock();

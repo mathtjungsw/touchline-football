@@ -1,8 +1,8 @@
 import {initializeApp} from 'firebase/app';
 import {connectAuthEmulator,getAuth,GoogleAuthProvider,onAuthStateChanged,signInWithPopup,signOut} from 'firebase/auth';
-import {collection,connectFirestoreEmulator,doc,getDocFromServer,getDocsFromServer,getFirestore,limit,orderBy,query,runTransaction,serverTimestamp,startAfter} from 'firebase/firestore';
+import {collection,connectFirestoreEmulator,doc,getDocFromServer,getDocsFromServer,getFirestore,limit,orderBy,query,startAfter} from 'firebase/firestore';
 import {emulatorProject,firebaseConfig} from './firebase-settings.js';
-import {POSITION_NAMES} from './game.js';
+import {grantRandomCard,saveGrantJob} from './card-grants.js';
 import dataset from '../data/players-2010-11.json';
 
 const emulated=location.hostname==='127.0.0.1' && new URLSearchParams(location.search).get('online')==='emulator';
@@ -13,50 +13,36 @@ if (emulated) {
   connectFirestoreEmulator(db,'127.0.0.1',8280);
 }
 const byId=new Map(dataset.cards.map(card=>[card.id,card]));
+const deck=[...byId.keys()];
 const $=id=>document.getElementById(id);
 const grants=collection(db,'cardGrants');
 const errorText=error=>error.code==='permission-denied' || error.code==='auth/popup-blocked' ?
   (error.code==='permission-denied'?'지급 권한을 확인해 주세요.':'로그인 창 팝업을 허용해 주세요.') : '연결을 확인하고 다시 시도해 주세요.';
 const setStatus=text=>{$('status').textContent=text;};
-const opts=(element,items,first)=>{
-  const prior=element.value;
-  element.replaceChildren(new Option(first,''),...items.map(([value,label])=>new Option(label,value)));
-  if (items.some(([key])=>key===prior)) element.value=prior;
-};
-let clubs={}, ownership=new Set(), request, auditCursor, clubLoad=0;
+let clubs={}, selected=new Set(), request, pending, auditCursor, paying=false;
+const storageKey=operator=>'touchline-grants:'+operator;
+const clubLabel=uid=>clubs[uid]?.name||'구단';
+function selection() {
+  $('selection').textContent=Object.keys(clubs).length+'개 등록 구단 중 '+selected.size+'개 선택';
+  $('review').disabled=paying || !!pending || !selected.size;
+  $('all').disabled=paying || !!pending || !Object.keys(clubs).length;
+  $('resume').hidden=!pending;
+  $('resume').disabled=paying;
+}
 function filterClubs() {
   const term=$('club-search').value.trim().toLowerCase();
-  opts($('clubs'),Object.entries(clubs).filter(([,club])=>(club.name+' '+club.owner).toLowerCase().includes(term))
-    .map(([key,club])=>[key,club.name+' · '+club.owner]),'선택');
-  void loadOwnership();
-}
-function filterPlayers() {
-  const term=$('player-search').value.trim().toLowerCase(), league=$('league').value;
-  opts($('players'),dataset.cards.filter(card=>(!league||card.league===league) &&
-    (card.nameKo.toLowerCase().includes(term)||card.name.toLowerCase().includes(term)))
-    .sort((a,b)=>a.nameKo.localeCompare(b.nameKo,'ko'))
-    .map(card=>[card.id,card.nameKo+' · '+card.tier+' · '+POSITION_NAMES[card.position]+(ownership.has(card.id)?' · 보유 중':'')]),'선택');
+  const matches=Object.entries(clubs).filter(([,club])=>(club.name+' '+club.owner).toLowerCase().includes(term))
+    .sort(([,a],[,b])=>a.name.localeCompare(b.name,'ko'));
+  $('clubs').replaceChildren(...matches.map(([id,club])=>{
+    const label=document.createElement('label'), input=document.createElement('input');
+    input.type='checkbox';
+    input.checked=selected.has(id);
+    input.value=id;
+    label.append(input,club.name+' · '+club.owner);
+    return label;
+  }));
+  if (!matches.length) $('clubs').textContent='검색 조건에 맞는 구단이 없습니다.';
   selection();
-}
-function selection() {
-  const owned=ownership.has($('players').value);
-  $('selection').textContent=owned?'이 구단이 이미 보유한 카드입니다.':'';
-  $('review').disabled=owned;
-}
-async function loadOwnership() {
-  const key=$('clubs').value, serial=++clubLoad;
-  ownership=new Set();
-  filterPlayers();
-  if (!key) return;
-  try {
-    const snapshot=await getDocFromServer(doc(db,'clubs',key));
-    if (serial===clubLoad) {
-      ownership=new Set(snapshot.data()?.owned);
-      filterPlayers();
-    }
-  } catch (error) {
-    setStatus(errorText(error));
-  }
 }
 onAuthStateChanged(auth,async user=>{
   $('login').hidden=!!user;
@@ -64,6 +50,10 @@ onAuthStateChanged(auth,async user=>{
   $('workspace').hidden=true;
   $('entries').replaceChildren();
   $('older').hidden=true;
+  $('job-result').hidden=true;
+  selected=new Set();
+  request=pending=undefined;
+  auditCursor=undefined;
   if (!user) return setStatus('운영자 계정으로 로그인하세요.');
   try {
     const token=await user.getIdTokenResult(true);
@@ -72,54 +62,93 @@ onAuthStateChanged(auth,async user=>{
     const roster=await getDocFromServer(doc(db,'system','roster'));
     if (auth.currentUser?.uid!==user.uid) return;
     clubs=roster.data()?.members||{};
+    try { pending=JSON.parse(localStorage.getItem(storageKey(user.uid)))||undefined; } catch {}
     $('workspace').hidden=false;
-    setStatus('');
+    setStatus(pending?'처리 중인 지급을 이어갈 수 있습니다.':'');
     filterClubs();
   } catch (error) {
     setStatus(errorText(error));
   }
 });
-$('league').append(...Object.entries(dataset.leagues||{}).map(([key,label])=>new Option(label,key)));
 $('login').onclick=()=>{ void signInWithPopup(auth,new GoogleAuthProvider()).catch(error=>setStatus(errorText(error))); };
 $('logout').onclick=()=>{ void signOut(auth).catch(error=>setStatus(errorText(error))); };
 $('club-search').oninput=filterClubs;
-$('clubs').onchange=loadOwnership;
-$('player-search').oninput=filterPlayers;
-$('league').onchange=filterPlayers;
-$('players').onchange=selection;
-$('grant-form').onsubmit=event=>{
+$('clubs').onchange=event=>{
+  const {value,checked}=event.target;
+  if (checked) selected.add(value);
+  else selected.delete(value);
+  selection();
+};
+$('grant-form').onsubmit=async event=>{
   event.preventDefault();
-  const uid=$('clubs').value, card=$('players').value, reason=$('reason').value.trim();
-  if (!clubs[uid] || !byId.has(card) || !reason || ownership.has(card)) return;
-  const signature=JSON.stringify([uid,card,reason,auth.currentUser.uid]);
-  if (signature!==request?.signature) request={ref:doc(grants),uid,card,reason,signature};
-  $('confirmation').textContent=clubs[uid].name+' · '+byId.get(card).nameKo+' · '+reason;
+  const operator=auth.currentUser?.uid, reason=$('reason').value.trim(), all=event.submitter?.id==='all';
+  if (paying || pending || !operator) return;
+  if (!reason) { setStatus('지급 사유를 입력하세요.'); $('reason').focus(); return; }
+  const chosen=[...selected];
+  paying=true;
+  selection();
+  try {
+    const latest=await getDocFromServer(doc(db,'system','roster'));
+    if (auth.currentUser?.uid!==operator) return;
+    clubs=latest.data()?.members||{};
+  } catch (error) {
+    setStatus(errorText(error));
+    return;
+  } finally {
+    paying=false;
+    filterClubs();
+  }
+  const targets=all?Object.keys(clubs):chosen.filter(id=>clubs[id]);
+  if (!targets.length) { setStatus('지급 대상 구단을 선택하세요.'); return; }
+  request={id:doc(collection(db,'cardGrantJobs')).id,operator,targets,reason};
+  $('confirmation').textContent=targets.length+'개 구단 · 구단당 1장 · '+reason;
+  $('confirm-clubs').replaceChildren(...targets.map(uid=>{
+    const item=document.createElement('li');
+    item.textContent=clubLabel(uid);
+    return item;
+  }));
   $('confirm').showModal();
 };
-$('send').onclick=async()=>{
-  const {ref,uid,card,reason}=request;
-  const operator=auth.currentUser?.uid;
-  const clubRef=doc(db,'clubs',uid);
-  $('send').disabled=true;
+async function pay(job) {
+  if (paying || !job || job.operator!==auth.currentUser?.uid) return;
+  pending=job;
+  try { localStorage.setItem(storageKey(job.operator),JSON.stringify(job)); } catch {}
+  paying=true;
+  selection();
+  let completed=0, empty=0;
+  $('job-result').hidden=false;
+  $('job-entries').replaceChildren();
+  setStatus('지급 요청을 처리하고 있습니다.');
   try {
-    await runTransaction(db,async tx=>{
-      const [prior,club]=await Promise.all([tx.get(ref),tx.get(clubRef)]);
-      if (prior.exists()) return;
-      if (!club.exists()) throw new Error('대상 구단을 찾지 못했습니다.');
-      if (club.data().owned.includes(card)) throw new Error('이 구단이 이미 보유한 카드입니다.');
-      tx.update(clubRef,{owned:[...club.data().owned,card],lastGrant:ref.id});
-      tx.set(ref,{uid,card,reason,operator,at:serverTimestamp()});
-    });
-    $('confirm').close();
-    setStatus(clubs[uid].name+'에 '+byId.get(card).nameKo+' 카드 한 장을 지급했습니다.');
-    await loadOwnership();
+    const saved=await saveGrantJob(db,job);
+    for (const uid of saved.targets) {
+      if (auth.currentUser?.uid!==job.operator) return;
+      const item=document.createElement('li');
+      try {
+        const card=await grantRandomCard(db,saved,uid,deck);
+        if (card) completed++;
+        else empty++;
+        item.textContent=clubLabel(uid)+' · '+(card?(byId.get(card)?.nameKo||card)+' 지급 완료':'지급 가능한 카드 없음');
+      } catch {
+        item.textContent=clubLabel(uid)+' · 다시 시도 필요';
+      }
+      $('job-entries').append(item);
+    }
+    const remaining=saved.targets.length-completed-empty;
+    setStatus('지급 완료 '+completed+'곳 · 후보 없음 '+empty+'곳'+(remaining?' · 다시 시도 '+remaining+'곳':''));
+    if (!remaining) {
+      pending=undefined;
+      try { localStorage.removeItem(storageKey(job.operator)); } catch {}
+    }
   } catch (error) {
-    $('confirm').close();
     setStatus(error.code?errorText(error):error.message);
   } finally {
-    $('send').disabled=false;
+    paying=false;
+    selection();
   }
-};
+}
+$('send').onclick=()=>{ $('confirm').close(); void pay(request); };
+$('resume').onclick=()=>{ void pay(pending); };
 async function audit(older) {
   const page=20;
   try {
@@ -129,7 +158,7 @@ async function audit(older) {
       const data=row.data();
       const item=document.createElement('li');
       item.textContent=[data.at.toDate().toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}),clubs[data.uid]?.name||'구단',
-        byId.get(data.card)?.nameKo||'선수',data.reason].join(' · ');
+        data.card ? byId.get(data.card)?.nameKo||'선수' : '지급 가능한 카드 없음',data.reason].join(' · ');
       $('entries').append(item);
     }
     auditCursor=snap.docs.at(-1);

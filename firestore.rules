@@ -27,6 +27,7 @@ service cloud.firestore {
     function changes(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
     function card(id) { return /databases/$(db)/documents/catalog/$(id); }
     function grant(id) { return /databases/$(db)/documents/cardGrants/$(id); }
+    function grantJob(id) { return /databases/$(db)/documents/cardGrantJobs/$(id); }
     function workshop(uid) { return /databases/$(db)/documents/workshops/$(uid); }
     function training(uid,id) { return /databases/$(db)/documents/workshops/$(uid)/players/$(id); }
     function trainingEnabled() { return config().get('trainingEffectiveAt',0)>0; }
@@ -161,15 +162,31 @@ service cloud.firestore {
       allow get: if signed() && (!exists(contractLog(id)) || own(resource.data.uid));
       allow create: if own(request.resource.data.uid) && contractsEnabled() && purchase(request.resource.data);
     }
+    // A grant job fixes the recipient list. Each club gets at most one receipt per job.
+    match /cardGrantJobs/{id} {
+      function valid(j) {
+        return id.matches('[A-Za-z0-9]{20}') && j.keys().hasOnly(['targets','reason','operator','at']) &&
+          j.operator==request.auth.uid && j.at==request.time && j.reason is string &&
+          j.reason.size()>=1 && j.reason.size()<=180 && j.targets is list &&
+          j.targets.size()>=1 && j.targets.size()<=8 && j.targets.toSet().size()==j.targets.size() &&
+          j.targets.hasOnly(get(roster()).data.members.keys());
+      }
+      allow get: if operator();
+      allow create: if operator() && valid(request.resource.data);
+    }
     match /cardGrants/{id} {
+      function validReceipt(g,j) {
+        return g.keys().hasOnly(['job','uid','card','reason','operator','at']) &&
+          id==g.job+'_'+g.uid && g.uid in j.targets && g.operator==request.auth.uid &&
+          j.operator==g.operator && g.reason==j.reason && g.at==request.time;
+      }
       function confirmed(g) {
         let old = get(club(g.uid)).data.owned;
         let c = getAfter(club(g.uid)).data;
-        return g.keys().hasOnly(['uid','card','reason','operator','at']) &&
-          g.operator==request.auth.uid && g.at==request.time &&
-          g.reason is string && g.reason.size()>=1 && g.reason.size()<=180 &&
-          exists(card(g.card)) && !(g.card in old) &&
-          c.lastGrant==id && c.owned==old.concat([g.card]);
+        let j = get(grantJob(g.job)).data;
+        return validReceipt(g,j) && (g.card=='' ?
+          get(/databases/$(db)/documents/system/cardTiers).data.cards.keys().hasOnly(old) :
+          exists(card(g.card)) && !(g.card in old) && c.lastGrant==id && c.owned==old.concat([g.card]));
       }
       allow read: if operator();
       allow create: if operator() && confirmed(request.resource.data);
@@ -222,11 +239,17 @@ service cloud.firestore {
             c.stamps.diff(old.stamps).affectedKeys().hasOnly([old.skill]) &&
             next.diff(times).affectedKeys().hasOnly([key]) && next[key]==request.time;
         }
+        function canCancel(old,c) {
+          return changes(['started']) && old.started is timestamp && c.started==null &&
+            clockMs()<old.started.toMillis()+12096000*(100-old.discount) &&
+            getAfter(workshop(uid)).data.slots[old.slot]=='' && get(workshop(uid)).data.slots[old.slot]==id;
+        }
         allow read: if member();
         allow create: if own(uid) && member() && trainingEnabled() &&
           canStart({'started':null,'stamps':{}},request.resource.data);
         allow update: if own(uid) && member() && trainingEnabled() &&
-          (request.resource.data.started==null ? canClaim(resource.data,request.resource.data) :
+          (request.resource.data.started==null ?
+            (canCancel(resource.data,request.resource.data) || canClaim(resource.data,request.resource.data)) :
             canStart(resource.data,request.resource.data));
       }
     }
@@ -269,7 +292,7 @@ service cloud.firestore {
       function operatorGrant(old,c) {
         let g = getAfter(grant(c.lastGrant)).data;
         return changes(['owned','lastGrant']) && c.lastGrant is string && !exists(grant(c.lastGrant)) &&
-          g.uid==uid && g.at==request.time && g.operator==request.auth.uid &&
+          g.uid==uid && g.card!='' && g.at==request.time && g.operator==request.auth.uid &&
           c.owned==old.owned.concat([g.card]) && !(g.card in old.owned);
       }
       function renew(old,c) {

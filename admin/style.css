@@ -17,3 +17,8 @@ form,.audit{padding:1rem;border:1px solid #325549;border-radius:12px}
 #send,#review{background:#c7f4a1;color:#112015}
 #status,#selection{min-height:1.5rem}
 .actions{display:flex;gap:.5rem}
+#clubs label{display:flex;gap:.65rem;align-items:center;margin:.2rem 0}
+#clubs input{min-height:24px;width:1.15rem;accent-color:#c7f4a1}
+fieldset{border:1px solid #517468;border-radius:7px}
+.actions{flex-wrap:wrap}
+#job-result{margin-top:1rem}

@@ -103,10 +103,29 @@
       <section data-page="roster" hidden>
         <div class="tl-pagehead"><div><p class="tl-context">내 구단</p><h1>선수단</h1></div><button class="tl-btn" type="button" data-view="lineup">라인업 편집</button></div>
         <div class="tl-panel">
-          <div class="tl-panel-head"><div class="tl-lockup"><h2>보유 선수</h2><span class="tl-pill" id="tl-roster-count">15명</span></div><div class="tl-chips"><button type="button" class="tl-btn" data-action="compare">선수 비교</button><label class="tl-select">포지션 <select id="tl-roster-position"><option value="">전체</option><option>GK</option><option>DF</option><option>MF</option><option>FW</option></select></label></div></div>
+          <div class="tl-panel-head"><div class="tl-lockup"><h2>보유 선수</h2><span class="tl-pill" id="tl-roster-count" aria-live="polite">15명</span></div><div class="tl-chips">
+            <button type="button" class="tl-btn" data-action="roster-view" data-id="cards" aria-pressed="true">카드형 보기</button>
+            <button type="button" class="tl-btn" data-action="roster-view" data-id="list" aria-pressed="false">목록형 보기</button>
+            <button type="button" class="tl-btn" data-action="compare">선수 비교</button>
+          </div></div>
+          <div class="tl-roster-tools">
+            <label class="tl-select">선수 이름 <input type="search" id="tl-roster-search" placeholder="한글 이름 검색"></label>
+            <label class="tl-select">정렬 <select id="tl-roster-sort">
+              <option value="high">종합능력치 높은 순</option><option value="low">종합능력치 낮은 순</option>
+              <option value="tier">티어 높은 순</option><option value="name">이름 가나다순</option>
+            </select></label>
+            <details open><summary>필터</summary><div class="tl-roster-filters">
+              <label class="tl-select">포지션 <select id="tl-roster-position"><option value="">전체</option><option value="GK">골키퍼</option><option value="DF">수비수</option><option value="MF">미드필더</option><option value="FW">공격수</option></select></label>
+              <label class="tl-select">티어 <select id="tl-roster-tier"><option value="">전체</option><option>S</option><option>A</option><option>B</option><option>C</option></select></label>
+              <label class="tl-select">리그 <select id="tl-roster-league"><option value="">전체</option></select></label>
+              <label class="tl-select">시즌 <select id="tl-roster-season"><option value="">전체</option></select></label>
+              <button type="button" class="tl-btn" data-action="roster-reset">검색·필터 초기화</button>
+            </div></details>
+          </div>
           <p class="tl-quiet" id="tl-contract-status">테스트 운영 중에는 모든 선수가 무기계약입니다.</p>
           <button type="button" class="tl-btn" data-action="contract" disabled>계약 연장</button>
           <div id="tl-roster-cards" class="tl-roster"></div>
+          <div id="tl-roster-list" class="tl-roster-list" hidden></div>
           <div id="tl-photo-credits"></div>
         </div>
       </section>
@@ -132,16 +151,14 @@
           <div class="tl-panel tl-pack-box">
             <div class="tl-pack-art tl-mono" id="tl-pack-art" aria-hidden="true">TOUCHLINE<span>2010 / 11</span></div>
             <div class="tl-pack-result" id="tl-pack-result" hidden></div>
+            <button type="button" class="tl-btn" data-action="skip-pack" hidden>모두 보기</button>
             <div id="tl-pack-credits"></div>
             <div><b>2010–11 선수 카드</b><p class="tl-quiet">일반 팩 · 선수 카드 3장</p></div>
             <div class="tl-pack-actions" id="tl-pack-actions"></div>
             <p class="tl-status" id="tl-pack-status" role="status"></p>
           </div>
           <section class="tl-panel tl-odds" aria-label="카드 티어별 확률"><h2>등급별 확률</h2>
-            <div class="tl-split"><span class="tl-pill tl-s">S 티어</span><strong>3%</strong></div>
-            <div class="tl-split"><span class="tl-pill">A 티어</span><strong>12%</strong></div>
-            <div class="tl-split"><span class="tl-pill tl-neutral">B 티어</span><strong>35%</strong></div>
-            <div class="tl-split"><span class="tl-pill tl-neutral">C 티어</span><strong>50%</strong></div>
+            <div id="tl-odds" class="tl-odds-rows"></div>
             <p class="tl-quiet">이미 보유한 선수는 교환권 1장으로 바뀝니다.</p>
           </section>
         </div>
@@ -187,6 +204,7 @@
             </div>
             <div class="tl-pitch tl-matchpitch" id="tl-matchpitch">
               <canvas id="tl-match-canvas" role="img" aria-label="2D 경기장. 연두색 홈팀 선수와 분홍색 원정팀 선수, 공의 위치를 표시합니다."></canvas>
+              <div id="tl-goal-effect" class="tl-goal-effect" role="status" aria-live="polite" hidden></div>
               <span class="tl-match-label" id="tl-match-label">경기 시작 전</span>
             </div>
             <div class="tl-commentary">

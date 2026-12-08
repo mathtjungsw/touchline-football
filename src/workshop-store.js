@@ -64,6 +64,32 @@ export function onlineWorkshop(db,uid,clock,cards,owned) {
         if (!latest || latest.started || !Object.keys(latest.stamps||{}).length) throw error;
       });
     },
+    async cancelTraining(cardId,started) {
+      const owner=uid();
+      const path=workspace(owner), playerPath=player(owner,cardId);
+      const verify=profile=>{
+        if (!profile?.started) return false;
+        if (profile.started.toMillis()!==started) throw new Error('훈련이 바뀌었습니다. 훈련 정보를 다시 확인해 주세요.');
+        if (clock()>=trainingEnds(profile)) throw new Error('훈련이 완료됐습니다. 향상 받기를 눌러 주세요.');
+        return true;
+      };
+      return runTransaction(db,async tx=>{
+        const [staff,previous]=await Promise.all([tx.get(path),tx.get(playerPath)]);
+        const details=staff.data(), profile=previous.data();
+        if (!verify(profile)) return false;
+        if (details?.slots[profile.slot]!==cardId) throw new Error('훈련 자리를 확인하지 못했습니다.');
+        const slots=[...details.slots];
+        slots[profile.slot]='';
+        tx.update(path,{slots});
+        tx.update(playerPath,{started:null});
+        return true;
+      }).catch(async error=>{
+        if (error.code!=='permission-denied') throw error;
+        const latest=(await getDocFromServer(playerPath)).data();
+        if (!verify(latest)) return false;
+        throw error;
+      });
+    },
     async matchGrowth(id,lineup,cutoff) {
       const snapshot=await getDocsFromServer(query(players(id),where(documentId(),'in',lineup.ids)));
       return Object.fromEntries(snapshot.docs.flatMap(row=>{

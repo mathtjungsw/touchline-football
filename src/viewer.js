@@ -4,6 +4,11 @@ import {buildScene,sceneAt} from './scene.js';
 const SPEEDS = [1,2,4];
 const minuteLabel = second => String(Math.ceil(second/60))+'′';
 const timeText = second => String(Math.floor(second/60)).padStart(2,'0')+':'+String(Math.floor(second%60)).padStart(2,'0');
+const GOAL_EFFECT_MS=1350;
+export function crossedGoal(events,previous,second) {
+  if (!Number.isFinite(previous) || second<=previous) return undefined;
+  return events.findLast(event=>event.kind==='goal' && event.at>previous && event.at<=second && second-event.at<=90);
+}
 const CAPTION = {goal:'골',save:'골키퍼 선방',shot:'슈팅',build:'공격 전개'};
 const CALL = {
   pass:'선수가 패스했습니다.',intercept:'선수가 공을 가로챘습니다.',shot:'선수가 슈팅했습니다.',
@@ -17,11 +22,13 @@ const CALL = {
 export function createViewer(root, cards, clock, nameOf, onEnded) {
   const q = selector => root.querySelector(selector);
   const canvas = q('#tl-match-canvas');
+  const goalLabel=q('#tl-goal-effect');
   const ctx = canvas.getContext('2d');
   let fixture, result, season, mode = '', position = 0, speed = 1, playing = false;
   let frame = 0, lastTick = 0, stopAt = MATCH_SECONDS, highlight = -1, lastEvents = '', lastStatus = '';
   let scene, playerTargets = [], lastCall = '';
   let nameLabels, labelWidth = 0;
+  let lastDrawn, goal, goalDeadline=0, goalTimer;
   let width = 0, height = 0;
   const viewOpen = () => !q('[data-page=match]').hidden;
   const active = () => fixture && result && viewOpen();
@@ -55,6 +62,18 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
       ctx.strokeRect(x(right ? .83 : 0),y(.19),fieldW*.17,fieldH*.62);
       ctx.strokeRect(x(right ? .94 : 0),y(.36),fieldW*.06,fieldH*.28);
       ctx.strokeRect(x(right ? 1 : -.028),y(.43),fieldW*.028,fieldH*.14);
+    }
+    if (goal && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const progress=Math.max(0,Math.min(1,1-(goalDeadline-performance.now())/GOAL_EFFECT_MS));
+      const goalX=x(goal.side===0?1:0), goalY=y(.5);
+      ctx.save();
+      ctx.globalAlpha=(1-progress)*.78;
+      ctx.strokeStyle=goal.side===0?'#d5f6a8':'#ffc3a5';
+      ctx.lineWidth=3;
+      ctx.beginPath();
+      ctx.arc(goalX,goalY,fieldH*(.08+.12*progress),goal.side===0?Math.PI*.5:-Math.PI*.5,goal.side===0?Math.PI*1.5:Math.PI*.5);
+      ctx.stroke();
+      ctx.restore();
     }
     const ball = {x:x(snapshot.ball[0]),y:y(snapshot.ball[1])};
     const size=Math.max(6,Math.min(10,width*.016));
@@ -159,7 +178,27 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
       list.append(row);
     });
   }
-  function redraw(second) {
+  function clearGoal() {
+    clearTimeout(goalTimer);
+    goal=undefined;
+    goalLabel.hidden=true;
+  }
+  function redraw(second,playingFrame=false) {
+    const scored=playingFrame ? crossedGoal(result.events,lastDrawn,second) : undefined;
+    lastDrawn=second;
+    if (scored) {
+      clearGoal();
+      goal=scored;
+      goalDeadline=performance.now()+GOAL_EFFECT_MS;
+      goalLabel.dataset.side=String(scored.side);
+      goalLabel.textContent='골 · '+(cards.get(scored.playerId)?.nameKo || nameOf(season,scored.side===0?fixture.home:fixture.away))+
+        ' · '+scoreAt(result,scored.at).join('–');
+      goalLabel.hidden=false;
+      goalTimer=setTimeout(()=>{
+        clearGoal();
+        if (active() && scene) paint(sceneAt(scene,position));
+      },GOAL_EFFECT_MS);
+    }
     const score = scoreAt(result,second).join(' — ')+(result.kicks && second>=MATCH_SECONDS ? ' (승부차기 '+result.kicks.join('–')+')' : '');
     if (q('#tl-score').textContent!==score) q('#tl-score').textContent=score;
     const time = timeText(second);
@@ -200,7 +239,7 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
         mode='past';
         lastEvents='';
         controls();
-        redraw(position);
+        redraw(position,true);
         frame=0;
         onEnded();
         return;
@@ -210,7 +249,7 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
       lastTick=timestamp;
       if (position>=stopAt) { playing=false; controls(); }
     }
-    redraw(position);
+    redraw(position,true);
     if (mode==='live' || playing) frame=requestAnimationFrame(tick);
     else frame=0;
   }
@@ -243,15 +282,17 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
     position=Number(event.target.value);
     highlight=-1;
     stopAt=MATCH_SECONDS;
+    clearGoal();
     redraw(position);
   });
 
   return {
-    stop,
+    stop() { stop(); clearGoal(); },
     set(activeSeason,selected,settled) {
       const modeNow = selected ? matchState(selected,settled,clock()) : '';
       const changed = season?.id!==activeSeason?.id || fixture?.id!==selected?.id || mode!==modeNow;
       const differentResult = result!==settled || season?.id!==activeSeason?.id || fixture?.id!==selected?.id;
+      if (season?.id!==activeSeason?.id || fixture?.id!==selected?.id || !settled) clearGoal();
       season=activeSeason; fixture=selected; result=settled; mode=modeNow;
       if (!['live','past'].includes(mode) || !result) {
         stop();
@@ -303,6 +344,7 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
       stopAt=Math.min(MATCH_SECONDS,at+75);
       playing=true;
       lastTick=0;
+      clearGoal();
       controls();
       redraw(position);
       q('[data-action=highlight][aria-pressed=true]')?.focus({preventScroll:true});
