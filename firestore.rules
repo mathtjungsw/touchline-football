@@ -29,7 +29,8 @@ service cloud.firestore {
     function grant(id) { return /databases/$(db)/documents/cardGrants/$(id); }
     function grantJob(id) { return /databases/$(db)/documents/cardGrantJobs/$(id); }
     function grantCatalog() { return get(/databases/$(db)/documents/system/cardTiers).data.cards.keys(); }
-    function grantedCards(g) { return 'cards' in g ? g.cards : (g.card=='' ? [] : [g.card]); }
+    function gift(uid,id) { return /databases/$(db)/documents/clubs/$(uid)/gifts/$(id); }
+    function giftPack(uid,id,index) { return /databases/$(db)/documents/clubs/$(uid)/gifts/$(id)/packs/$(index); }
     function workshop(uid) { return /databases/$(db)/documents/workshops/$(uid); }
     function training(uid,id) { return /databases/$(db)/documents/workshops/$(uid)/players/$(id); }
     function trainingEnabled() { return config().get('trainingEffectiveAt',0)>0; }
@@ -164,12 +165,12 @@ service cloud.firestore {
       allow get: if signed() && (!exists(contractLog(id)) || own(resource.data.uid));
       allow create: if own(request.resource.data.uid) && contractsEnabled() && purchase(request.resource.data);
     }
-    // A grant job fixes the recipient list and quantity. Earlier jobs default to one card.
+    // A gift job fixes recipients and pack count. Its receipts use a single audit record per club.
     match /cardGrantJobs/{id} {
       function valid(j) {
         let quantity = j.get('quantity',1);
-        return id.matches('[A-Za-z0-9]{20}') && j.keys().hasOnly(['targets','reason','operator','at','quantity']) &&
-          quantity is int && quantity>=1 && quantity<=grantCatalog().size() &&
+        return id.matches('[A-Za-z0-9]{20}') && j.keys().hasOnly(['targets','reason','operator','at','quantity','kind']) &&
+          j.kind=='pack' && j.quantity is int && quantity>=1 && quantity<=1960 &&
           j.operator==request.auth.uid && j.at==request.time && j.reason is string &&
           j.reason.size()>=1 && j.reason.size()<=180 && j.targets is list &&
           j.targets.size()>=1 && j.targets.size()<=8 && j.targets.toSet().size()==j.targets.size() &&
@@ -179,24 +180,15 @@ service cloud.firestore {
       allow create: if operator() && valid(request.resource.data);
     }
     match /cardGrants/{id} {
-      function validReceipt(g,j) {
-        return ('cards' in g ?
-            g.keys().hasOnly(['job','uid','cards','reason','operator','at']) && g.cards is list :
-            !('quantity' in j) && g.keys().hasOnly(['job','uid','card','reason','operator','at']) && g.card is string) &&
-          id==g.job+'_'+g.uid && g.uid in j.targets && g.operator==request.auth.uid &&
-          j.operator==g.operator && g.reason==j.reason && g.at==request.time;
-      }
       function confirmed(g) {
-        let old = get(club(g.uid)).data.owned;
-        let c = getAfter(club(g.uid)).data;
         let j = get(grantJob(g.job)).data;
-        let cards = grantedCards(g);
-        let catalog = grantCatalog();
-        let available = catalog.toSet().difference(old.toSet()).size();
-        let quantity = j.get('quantity',1);
-        return validReceipt(g,j) && cards.size()==(available<quantity ? available : quantity) &&
-          cards.size()==cards.toSet().size() && cards.hasOnly(catalog) && !cards.hasAny(old) &&
-          (cards.size()==0 ? c.owned==old : c.lastGrant==id && c.owned==old.concat(cards));
+        let old = get(gift(g.uid,g.job)).data;
+        let after = getAfter(gift(g.uid,g.job)).data;
+        return g.keys().hasOnly(['job','uid','kind','quantity','reason','operator','at']) &&
+          id==g.job+'_'+g.uid && g.uid in j.targets && g.operator==request.auth.uid &&
+          j.operator==g.operator && g.reason==j.reason && g.at==request.time &&
+          g.kind=='pack' && j.kind=='pack' && g.quantity==j.quantity &&
+          old.prepared<g.quantity && after.prepared==g.quantity && after.remaining==g.quantity;
       }
       allow read: if operator();
       allow create: if operator() && confirmed(request.resource.data);
@@ -299,12 +291,17 @@ service cloud.firestore {
       }
     }
     match /clubs/{uid} {
-      function operatorGrant(old,c) {
-        let g = getAfter(grant(c.lastGrant)).data;
-        let cards = grantedCards(g);
-        return changes(['owned','lastGrant']) && c.lastGrant is string && !exists(grant(c.lastGrant)) &&
-          g.uid==uid && cards.size()>0 && g.at==request.time && g.operator==request.auth.uid &&
-          c.owned==old.owned.concat(cards) && !cards.hasAny(old.owned);
+      function redeemGift(old,c) {
+        let key = c.lastGift;
+        let prior = get(gift(uid,key.job)).data;
+        let next = getAfter(gift(uid,key.job)).data;
+        let pack = get(giftPack(uid,key.job,string(key.index))).data;
+        let owned = old.owned.toSet().union(pack.cards.toSet());
+        return changes(['owned','tickets','lastGift']) && key.keys().hasOnly(['job','index']) &&
+          prior.pending==true && prior.remaining>0 && prior.opened==key.index &&
+          next.pending==false && next.opened==prior.opened+1 && next.remaining==prior.remaining-1 &&
+          c.owned.toSet()==owned && c.owned.size()==owned.size() &&
+          c.tickets==old.tickets+3-(owned.size()-old.owned.size());
       }
       function renew(old,c) {
         let log = getAfter(contractLog(c.lastRenewal)).data;
@@ -354,8 +351,66 @@ service cloud.firestore {
         (request.resource.data.pendingPack!='' && openPack(resource.data,request.resource.data)) ||
         (resource.data.pendingPack!='' && redeemPack(resource.data,request.resource.data))
       );
-      allow update: if operator() && operatorGrant(resource.data,request.resource.data);
+      allow update: if own(uid) && ('lastGift' in request.resource.data) &&
+        redeemGift(resource.data,request.resource.data);
       allow update: if own(uid) && contractsEnabled() && (renew(resource.data,request.resource.data) || lineupHead(request.resource.data));
+
+      // Sealed packs are stored separately so an owner can read only the pack being opened.
+      match /gifts/{job} {
+        function authorized(j) {
+          let spec = get(grantJob(job)).data;
+          return spec.kind=='pack' && spec.operator==request.auth.uid && uid in spec.targets && j.quantity==spec.quantity;
+        }
+        function initial(c) {
+          return c.keys().hasOnly(['quantity','prepared','opened','remaining','pending','at']) &&
+            c.prepared==0 && c.opened==0 && c.remaining==0 && c.pending==false && c.at==request.time &&
+            exists(club(uid)) && authorized(c);
+        }
+        function stored(index) {
+          return getAfter(giftPack(uid,job,string(index))).data.index==index;
+        }
+        function provisioned(from,count) {
+          return stored(from) && (count<2 || stored(from+1)) && (count<3 || stored(from+2)) &&
+            (count<4 || stored(from+3)) && (count<5 || stored(from+4)) && (count<6 || stored(from+5)) &&
+            (count<7 || stored(from+6)) && (count<8 || stored(from+7));
+        }
+        function prepare(old,c) {
+          let added = c.prepared-old.prepared;
+          return changes(['prepared','remaining']) && old.prepared<old.quantity && old.remaining==0 &&
+            c.prepared is int && added>=1 && added<=8 && c.prepared<=old.quantity && authorized(c) &&
+            provisioned(old.prepared,added) &&
+            (c.prepared==old.quantity ? c.remaining==c.quantity &&
+              getAfter(grant(job+'_'+uid)).data.at==request.time : c.remaining==0);
+        }
+        function finishOpen(old,c) {
+          let proof = getAfter(club(uid)).data.lastGift;
+          return changes(['remaining','opened','pending']) && old.remaining>0 && old.pending==true &&
+            c.pending==false && c.remaining==old.remaining-1 && c.opened==old.opened+1 &&
+            proof.job==job && proof.index==old.opened;
+        }
+        allow read: if own(uid) || operator();
+        allow create: if operator() && initial(request.resource.data);
+        allow update: if operator() && prepare(resource.data,request.resource.data);
+        allow update: if own(uid) && resource.data.remaining>0 && changes(['pending']) &&
+          resource.data.pending==false && request.resource.data.pending==true;
+        allow update: if own(uid) && finishOpen(resource.data,request.resource.data);
+
+        match /packs/{index} {
+          function seal(p) {
+            let before = get(gift(uid,job)).data;
+            let after = getAfter(gift(uid,job)).data;
+            return p.keys().hasOnly(['index','cards']) && p.index is int && index==string(p.index) &&
+              p.index>=before.prepared && p.index<after.prepared &&
+              p.cards is list && p.cards.size()==3 && p.cards.hasOnly(grantCatalog());
+          }
+          function canReveal() {
+            let g = get(gift(uid,job)).data;
+            return g.pending==true && g.remaining>0 && index==string(g.opened);
+          }
+          allow get: if operator() || (own(uid) && canReveal());
+          allow create: if operator() && seal(request.resource.data);
+        }
+      }
     }
     match /seasons/{sid} {
       function utcTime(at) { return at%86400000; }

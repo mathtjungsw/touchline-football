@@ -8,7 +8,8 @@ import {advancePlayoff,newOnlineSeason,nextOnlineSlot,planRegularRound,playoffRe
 import {FORMATIONS,moveLineupSlot} from '../src/formation.js';
 import {onlineWorkshop} from '../src/workshop-store.js';
 import {DAY_MS} from '../src/training.js';
-import {grantedCards,grantRandomCards,saveGrantJob} from '../src/card-grants.js';
+import {grantedCards,MAX_GIFT_PACKS,saveGrantJob,sendGiftPacks} from '../src/card-grants.js';
+import {openGiftPack} from '../src/gift-packs.js';
 
 const data=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8')).cards;
 const cards=new Map(data.map(card=>[card.id,card]));
@@ -36,9 +37,8 @@ test('trainer, operator grant and disabled contract writes work through the Fire
   try {
     await env.clearFirestore();
     const current=Date.now(), target=cards.get(owned[12]), skill='finishing';
-    const additions=data.filter(card=>card.league==='DEU-BL').slice(0,3);
-    const additionalIds=additions.map(card=>card.id);
-    const deck=[...owned,...additionalIds];
+    const deck=['S','A','B','C'].map(tier=>data.find(card=>card.tier===tier && !owned.includes(card.id)));
+    const additionalIds=deck.map(card=>card.id);
     const user=env.authenticatedContext('coach').firestore();
     const operator=env.authenticatedContext('admin',{touchlineAdmin:true}).firestore();
     const settings={seasonId:'s3',trainingEffectiveAt:current-1,starterIds:owned,contractsEnabled:false};
@@ -46,11 +46,11 @@ test('trainer, operator grant and disabled contract writes work through the Fire
       await env.withSecurityRulesDisabled(async ctx=>{
         const admin=ctx.firestore(), batch=writeBatch(admin);
         batch.set(doc(admin,'system','league'),{...settings,contractsEnabled,contractsEffectiveAt:current-100*DAY_MS});
-        batch.set(doc(admin,'system','cardTiers'),{cards:Object.fromEntries(deck.map(id=>[id,cards.get(id).tier]))});
+        batch.set(doc(admin,'system','cardTiers'),{cards:Object.fromEntries([...owned,...additionalIds].map(id=>[id,cards.get(id).tier]))});
         batch.set(doc(admin,'system','roster'),{members:{coach:{name:'훈련 구단'},rival:{name:'상대 구단'}}});
-        if (!ready) batch.set(doc(admin,'clubs','coach'),{owned:lineup.ids.concat(owned.filter(id=>!lineup.ids.includes(id))),lineupHead:{ids:lineup.ids}});
-        if (!ready) batch.set(doc(admin,'clubs','rival'),{owned});
-        for (const player of [target,...additions]) batch.set(doc(admin,'catalog',player.id),
+        if (!ready) batch.set(doc(admin,'clubs','coach'),{owned:lineup.ids.concat(owned.filter(id=>!lineup.ids.includes(id))),lineupHead:{ids:lineup.ids},tickets:0});
+        if (!ready) batch.set(doc(admin,'clubs','rival'),{owned,tickets:0});
+        for (const player of [target,...deck]) batch.set(doc(admin,'catalog',player.id),
           {position:player.position,attributes:player.attributes,tier:player.tier});
         if (ready) batch.update(doc(admin,'workshops','coach','players',target.id),{started:Timestamp.fromMillis(current-11*DAY_MS)});
         await batch.commit();
@@ -88,63 +88,59 @@ test('trainer, operator grant and disabled contract writes work through the Fire
 
     await assertFails(getDoc(doc(user,'cardGrants','release')));
     await assertSucceeds(getDoc(doc(operator,'system','roster')));
-    const job={id:'ReleaseGrantJob00001',targets:['coach','rival'],operator:'admin',reason:'에뮬레이터 확인',quantity:2};
+    const job={id:'ReleaseGrantJob00001',targets:['coach','rival'],operator:'admin',reason:'에뮬레이터 확인',quantity:10};
     await assertFails(saveGrantJob(user,job));
     await assertFails(saveGrantJob(operator,{...job,targets:['missing']}));
     await assertFails(saveGrantJob(operator,{...job,quantity:0}));
-    await assertFails(saveGrantJob(operator,{...job,quantity:deck.length+1}));
+    await assertFails(saveGrantJob(operator,{...job,quantity:MAX_GIFT_PACKS+1}));
     await assertSucceeds(saveGrantJob(operator,job));
     assert.deepEqual(await saveGrantJob(operator,{...job,targets:['coach'],quantity:1}),job);
     await assertFails(setDoc(doc(operator,'cardGrants','legacy'),{
       uid:'coach',card:additionalIds[0],reason:'검증',operator:'admin',at:serverTimestamp(),
     }));
     const old=(await getDoc(doc(user,'clubs','coach'))).data().owned;
-    async function incorrectGrant(picks) {
-      const receipt=job.id+'_coach';
-      const batch=writeBatch(operator);
-      batch.update(doc(operator,'clubs','coach'),{owned:[...old,...picks],lastGrant:receipt});
-      batch.set(doc(operator,'cardGrants',receipt),{
-        job:job.id,uid:'coach',cards:picks,reason:job.reason,operator:'admin',at:serverTimestamp(),
-      });
-      return batch.commit();
-    }
-    await assertFails(incorrectGrant(additionalIds.slice(0,1)));
-    await assertFails(incorrectGrant(additionalIds));
-    await assertFails(incorrectGrant([additionalIds[0],additionalIds[0]]));
-    await assertFails(incorrectGrant([additionalIds[0],owned[0]]));
-    await assertFails(incorrectGrant([additionalIds[0],'unknown-card']));
-    const payouts=await Promise.all([
-      grantRandomCards(operator,job,'coach',deck),
-      grantRandomCards(operator,job,'coach',deck),
-      grantRandomCards(operator,job,'rival',deck),
+    const coachClub=doc(user,'clubs','coach');
+    const coachGift=doc(coachClub,'gifts',job.id);
+    const rival=env.authenticatedContext('rival').firestore();
+    const packingGift=doc(operator,'clubs','coach','gifts',job.id);
+    await assertFails(updateDoc(doc(operator,'clubs','coach'),{owned:[...old,additionalIds[0]],lastGrant:'old'}));
+    await assertSucceeds(setDoc(packingGift,{quantity:10,prepared:0,opened:0,remaining:0,pending:false,at:serverTimestamp()}));
+    await assertFails(updateDoc(packingGift,{prepared:8}));
+    await assertFails(updateDoc(coachGift,{pending:true}));
+    assert.equal((await getDoc(coachGift)).data().remaining,0);
+    const prepared=[];
+    assert.equal(await sendGiftPacks(operator,job,'coach',deck,count=>prepared.push(count)),10);
+    assert.deepEqual(prepared,[8,10]);
+    assert.equal(await sendGiftPacks(operator,job,'coach',deck),10);
+    assert.deepEqual(await Promise.all([
+      sendGiftPacks(operator,job,'rival',deck),sendGiftPacks(operator,job,'rival',deck),
+    ]),[10,10]);
+    assert.equal((await getDoc(doc(operator,'clubs','rival','gifts',job.id))).data().remaining,10);
+    assert.equal((await getDoc(coachGift)).data().remaining,10);
+    assert.deepEqual((await getDoc(coachClub)).data().owned,old);
+    const audit=(await getDoc(doc(operator,'cardGrants',job.id+'_coach'))).data();
+    assert.equal(audit.kind,'pack');
+    assert.equal(audit.quantity,10);
+    assert.equal(audit.cards,undefined);
+    await assertFails(getDoc(doc(coachGift,'packs','0')));
+    await assertFails(getDoc(doc(rival,'clubs','coach','gifts',job.id)));
+    await assertSucceeds(updateDoc(coachGift,{pending:true}));
+    const sealed=(await getDoc(doc(coachGift,'packs','0'))).data().cards;
+    assert.equal(sealed.length,3);
+    await assertFails(getDoc(doc(coachGift,'packs','1')));
+    await assertFails(getDoc(doc(rival,'clubs','coach','gifts',job.id,'packs','0')));
+    await assertFails(updateDoc(coachGift,{pending:false,opened:1,remaining:9}));
+    const opened=await Promise.allSettled([
+      openGiftPack(user,'coach',job.id,0),openGiftPack(user,'coach',job.id,0),
     ]);
-    assert.deepEqual(payouts[0],payouts[1]);
-    for (const picked of payouts) {
-      assert.equal(new Set(picked).size,2);
-      assert(picked.every(card=>additionalIds.includes(card)));
-    }
-    assert.equal((await getDoc(doc(user,'clubs','coach'))).data().owned.length,owned.length+2);
-    const nextJob={...job,id:'ReleaseGrantJob00002',targets:['coach']};
-    await saveGrantJob(operator,nextJob);
-    assert.deepEqual(await grantRandomCards(operator,nextJob,'coach',deck),additionalIds.filter(id=>!payouts[0].includes(id)));
-    const emptyJob={...nextJob,id:'ReleaseGrantJob00003'};
-    await saveGrantJob(operator,emptyJob);
-    assert.deepEqual(await grantRandomCards(operator,emptyJob,'coach',deck),[]);
-    const legacyJob={id:'ReleaseGrantJob00004',targets:['rival'],operator:'admin',reason:'이전 버전 지급'};
-    await assertSucceeds(setDoc(doc(operator,'cardGrantJobs',legacyJob.id),{
-      targets:legacyJob.targets,reason:legacyJob.reason,operator:legacyJob.operator,at:serverTimestamp(),
-    }));
-    const legacyId=legacyJob.id+'_rival';
-    const legacyCard=additionalIds.find(id=>!payouts[2].includes(id));
-    const legacyBatch=writeBatch(operator);
-    legacyBatch.update(doc(operator,'clubs','rival'),{owned:[...owned,...payouts[2],legacyCard],lastGrant:legacyId});
-    legacyBatch.set(doc(operator,'cardGrants',legacyId),{
-      job:legacyJob.id,uid:'rival',card:legacyCard,reason:legacyJob.reason,operator:'admin',at:serverTimestamp(),
-    });
-    await assertSucceeds(legacyBatch.commit());
-    assert.equal((await saveGrantJob(operator,legacyJob)).quantity,1);
-    assert.deepEqual(grantedCards((await getDoc(doc(operator,'cardGrants',legacyId))).data()),[legacyCard]);
-    assert.deepEqual(await grantRandomCards(operator,legacyJob,'rival',deck),[legacyCard]);
+    assert(opened.some(result=>result.status==='fulfilled' && result.value.duplicates!==undefined));
+    const expected=applyPack(old,sealed);
+    assert.deepEqual((await getDoc(coachClub)).data().owned,expected.owned);
+    assert.equal((await getDoc(coachClub)).data().tickets,expected.duplicates);
+    assert.equal((await getDoc(coachGift)).data().remaining,9);
+    await assertFails(getDoc(doc(coachGift,'packs','0')));
+    assert.deepEqual(grantedCards({card:additionalIds[0]}),[additionalIds[0]]);
+    assert.deepEqual(grantedCards({cards:additionalIds}),additionalIds);
 
     const materials=owned.filter(id=>!lineup.ids.includes(id) && id!==target.id).slice(0,2);
     const renew=async ()=>{

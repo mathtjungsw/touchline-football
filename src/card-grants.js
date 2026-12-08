@@ -1,19 +1,9 @@
-import {doc,runTransaction,serverTimestamp} from 'firebase/firestore';
+import {doc,getDocFromServer,runTransaction,serverTimestamp} from 'firebase/firestore';
+import {packFor} from './game.js';
 
-function drawGrantCards(deck,owned,quantity) {
-  const alreadyOwned=new Set(owned);
-  const eligible=deck.filter(id=>!alreadyOwned.has(id));
-  const count=Math.min(quantity,eligible.length);
-  const value=new Uint32Array(1);
-  for (let i=0;i<count;i++) {
-    const remaining=eligible.length-i;
-    const limit=0x1_0000_0000-0x1_0000_0000%remaining;
-    do { crypto.getRandomValues(value); } while (value[0]>=limit);
-    const randomIndex=i+value[0]%remaining;
-    [eligible[i],eligible[randomIndex]]=[eligible[randomIndex],eligible[i]];
-  }
-  return eligible.slice(0,count);
-}
+export const MAX_GIFT_PACKS=1960;
+const CHUNK=8;
+const random=()=>crypto.getRandomValues(new Uint32Array(1))[0]/0x1_0000_0000;
 
 export function grantedCards(receipt) {
   return receipt.cards ?? (receipt.card?[receipt.card]:[]);
@@ -25,34 +15,47 @@ export function saveGrantJob(db,job) {
     const prior=await tx.get(path);
     if (prior.exists()) {
       const saved=prior.data();
-      if (saved.operator!==job.operator) throw new Error('이 지급 요청의 운영자 계정을 확인해 주세요.');
+      if (saved.operator!==job.operator || saved.kind!=='pack') throw new Error('이 카드팩 지급 요청을 확인해 주세요.');
       return {id:job.id,operator:saved.operator,targets:saved.targets,reason:saved.reason,quantity:saved.quantity??1};
     }
-    const quantity=job.quantity??1;
-    tx.set(path,{operator:job.operator,targets:job.targets,reason:job.reason,quantity,at:serverTimestamp()});
-    return {...job,quantity};
+    tx.set(path,{operator:job.operator,targets:job.targets,reason:job.reason,quantity:job.quantity,kind:'pack',at:serverTimestamp()});
+    return job;
   });
 }
 
-export async function grantRandomCards(db,job,uid,deck) {
+export async function sendGiftPacks(db,job,uid,deck,onProgress=()=>{}) {
   const receipt=doc(db,'cardGrants',job.id+'_'+uid), club=doc(db,'clubs',uid);
-  try {
-    return await runTransaction(db,async tx=>{
-      const [prior,profile]=await Promise.all([tx.get(receipt),tx.get(club)]);
-      if (prior.exists()) return grantedCards(prior.data());
-      if (!profile.exists()) throw new Error('대상 구단을 찾지 못했습니다.');
-      const owned=profile.data().owned;
-      const cards=drawGrantCards(deck,owned,job.quantity??1);
-      if (cards.length) tx.update(club,{owned:[...owned,...cards],lastGrant:receipt.id});
-      tx.set(receipt,{job:job.id,uid,cards,reason:job.reason,operator:job.operator,at:serverTimestamp()});
-      return cards;
-    });
-  } catch (error) {
-    if (error.code!=='permission-denied') throw error;
-    return runTransaction(db,async tx=>{
-      const prior=await tx.get(receipt);
-      if (prior.exists()) return grantedCards(prior.data());
+  const gift=doc(club,'gifts',job.id);
+  const {quantity}=job;
+  async function batchProgress(previous,write) {
+    try { return await runTransaction(db,write); }
+    catch (error) {
+      if (error.code==='permission-denied') {
+        const current=(await getDocFromServer(gift)).data()?.prepared;
+        if (current>previous) return current;
+      }
       throw error;
-    });
+    }
   }
+  let prepared=await batchProgress(-1,async tx=>{
+    const prior=await tx.get(gift);
+    if (prior.exists()) return prior.data().prepared;
+    tx.set(gift,{quantity,prepared:0,opened:0,remaining:0,pending:false,at:serverTimestamp()});
+    return 0;
+  });
+  while (prepared<quantity) {
+    prepared=await batchProgress(prepared,async tx=>{
+      const data=(await tx.get(gift)).data();
+      const end=Math.min(data.prepared+CHUNK,quantity);
+      if (data.prepared>=end) return end;
+      for (let index=data.prepared;index<end;index++) {
+        tx.set(doc(gift,'packs',String(index)),{index,cards:packFor(deck,random)});
+      }
+      tx.update(gift,{prepared:end,remaining:end===quantity?quantity:0});
+      if (end===quantity) tx.set(receipt,{job:job.id,uid,quantity,kind:'pack',reason:job.reason,operator:job.operator,at:serverTimestamp()});
+      return end;
+    });
+    onProgress(prepared,quantity);
+  }
+  return quantity;
 }

@@ -16,6 +16,7 @@ import {advancePlayoff,phaseDue,planRegularRound,playoffResult,regularSlot,seaso
 import { emulatorProject, firebaseConfig } from './firebase-settings.js';
 import {onlineWorkshop} from './workshop-store.js';
 import {contractEnd,contractLineup,quoteRenewal} from './contracts.js';
+import {openGiftPack} from './gift-packs.js';
 
 const ACK_LIMIT = 12_000;
 const LEASE_MS = 24_000;
@@ -52,6 +53,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
   let profile, config, season, submitted, listener, subscriptions = [], seasonSubscriptions = [];
   let boundSeasonId = '';
   let members = {}, rosterStop, enrollment, rosterReady = false;
+  let gifts=[];
   let resultMap = {}, error = '', loading = true, syncAt = -Infinity, baseTime = Date.now(), baseTick = performance.now();
   let clockReady = false, clockWork;
   const now = () => baseTime + performance.now() - baseTick;
@@ -106,7 +108,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     const inherited=carriedLineup(season,activeUid());
     const selected=submitted || inherited;
     listener?.({
-      club:profile,season:display,results:resultMap,submitted:selected?.lineup,submittedAt:selected?.at,
+      club:profile,season:display,results:resultMap,gifts,submitted:selected?.lineup,submittedAt:selected?.at,
       inherited:!!inherited && !submitted,loading,error,schedulePending:!!scheduleDue(),
       trainingEnabled:!!config?.trainingEffectiveAt,contractsAt:contracts(),expansionPack:config?.expansionPack,
       needsLogin:!activeUid() && !loading, waiting:!!profile && !display?.teams?.some(team=>team.id===activeUid()),
@@ -193,6 +195,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     rosterReady=false;
     enrollment=undefined;
     members={};
+    gifts=[];
     profile = config = undefined;
     clockReady = false;
     syncAt = -Infinity;
@@ -217,6 +220,14 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       configRead = true;
       ready();
     },failed));
+    subscriptions.push(onSnapshot(query(collection(db,'clubs',user.uid,'gifts'),where('remaining','>',0)),snap=>{
+      if (activeUid()!==user.uid) return;
+      gifts=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>
+        Number(b.pending)-Number(a.pending) || a.at.toMillis()-b.at.toMillis() || a.id.localeCompare(b.id));
+      publish();
+    },err=>{
+      console.warn('선물 팩 목록을 불러오지 못했습니다.',err.code);
+    }));
     syncClock().catch(()=>{});
   }
   async function lineupEntryAt(active,team,cutoff) {
@@ -486,6 +497,10 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     },
     async openPack(id) {
       return timeout(revealPack(id));
+    },
+    async openGift(id,index) {
+      const uid=activeUid();
+      return timeout(openGiftPack(db,uid,id,index,()=>activeUid()===uid));
     },
     async archive(id) {
       const [old,results] = await Promise.all([

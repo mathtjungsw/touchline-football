@@ -3,12 +3,12 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>터치라인 카드 지급</title>
+  <title>터치라인 카드팩 선물</title>
   <link rel="stylesheet" href="./style.css">
 </head>
 <body>
   <main>
-    <header><h1>터치라인 카드 지급</h1><a href="../">게임으로</a></header>
+    <header><h1>터치라인 카드팩 선물</h1><a href="../">게임으로</a></header>
     <div class="actions">
       <button type="button" id="login" hidden>Google 로그인</button>
       <button type="button" id="logout" hidden>로그아웃</button>
@@ -16,10 +16,10 @@
     <p id="status" role="status" aria-live="polite">로그인 상태를 확인하고 있습니다.</p>
     <section id="workspace" hidden>
       <form id="grant-form">
-        <h2>무작위 선수 카드 지급</h2>
+        <h2>선수 카드팩 보내기</h2>
         <label>구단 검색 <input type="search" id="club-search" placeholder="구단명 또는 구단주명"></label>
         <fieldset><legend>대상 구단</legend><div id="clubs"></div></fieldset>
-        <label>구단당 지급 수량 <input type="number" id="quantity" min="1" step="1" value="1" inputmode="numeric" required></label>
+        <label>구단당 카드팩 수량 <input type="number" id="quantity" min="1" step="1" value="1" inputmode="numeric" required></label>
         <label>지급 사유 <input id="reason" required maxlength="180"></label>
         <p id="selection" aria-live="polite"></p>
         <div class="actions">
@@ -38,10 +38,10 @@
     </section>
     <dialog id="confirm">
       <form method="dialog">
-        <h2>선수 카드를 지급할까요?</h2>
+        <h2>선수 카드팩을 보낼까요?</h2>
         <p id="confirmation"></p>
         <ul id="confirm-clubs"></ul>
-        <p>보유하지 않은 카드가 부족한 구단에는 가능한 수량만 지급합니다.</p>
+        <p>받은 구단에서 미개봉 카드팩을 직접 열 수 있습니다. 팩당 선수 카드 3장이 들어 있습니다.</p>
         <button type="submit">돌아가기</button>
         <button type="button" id="send">지급</button>
       </form>
