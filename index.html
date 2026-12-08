@@ -196,16 +196,20 @@
         </div>
         <div id="tl-match-empty" class="tl-panel tl-empty" hidden></div>
         <div class="tl-matchgrid" id="tl-matchgrid" hidden>
-          <section class="tl-panel" aria-label="2D 경기 관전">
+          <section class="tl-panel" id="tl-match-stage" aria-label="2D 경기 관전">
             <div class="tl-scorehead">
               <div class="tl-matchclub"><span class="tl-dot"></span><span id="tl-match-home"></span></div>
               <div class="tl-score tl-mono"><span id="tl-score">0 — 0</span><small id="tl-match-time">00:00</small></div>
               <div class="tl-matchclub away"><span class="tl-dot"></span><span id="tl-match-away"></span></div>
+              <button class="tl-btn tl-match-fullscreen" type="button" id="tl-match-fullscreen" aria-pressed="false">전체화면</button>
             </div>
-            <div class="tl-pitch tl-matchpitch" id="tl-matchpitch">
-              <canvas id="tl-match-canvas" role="img" aria-label="2D 경기장. 연두색 홈팀 선수와 분홍색 원정팀 선수, 공의 위치를 표시합니다."></canvas>
-              <div id="tl-goal-effect" class="tl-goal-effect" role="status" aria-live="polite" hidden></div>
-              <span class="tl-match-label" id="tl-match-label">경기 시작 전</span>
+            <p id="tl-match-rotate" class="tl-quiet tl-match-rotate" role="status" hidden>휴대폰을 가로로 돌리면 더 크게 볼 수 있습니다.</p>
+            <div class="tl-match-pitch-frame">
+              <div class="tl-pitch tl-matchpitch" id="tl-matchpitch">
+                <canvas id="tl-match-canvas" role="img" aria-label="2D 경기장. 연두색 홈팀 선수와 분홍색 원정팀 선수, 공의 위치를 표시합니다."></canvas>
+                <div id="tl-goal-effect" class="tl-goal-effect" role="status" aria-live="polite" hidden></div>
+                <span class="tl-match-label" id="tl-match-label">경기 시작 전</span>
+              </div>
             </div>
             <div class="tl-commentary">
               <p><time class="tl-mono" id="tl-commentary-time"></time> <span id="tl-commentary"></span></p>

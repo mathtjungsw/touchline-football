@@ -8,6 +8,7 @@ import {bracketRounds,nextSeasonOpening,playoffName} from './league.js';
 import {createLocalStore, packOptions} from './local.js';
 import {createOnlineStore, onlineEnabled} from './online.js';
 import {createViewer} from './viewer.js';
+import {createMatchFullscreen} from './match-fullscreen.js';
 import {createFeedbackBoard} from './feedback-board.js';
 import {watchPortraits} from './portraits.js';
 import {COACH_NAMES,discountFor,growthAt,improveCard,trainingEnds} from './training.js';
@@ -63,6 +64,7 @@ const viewer = createViewer(root,cards,store.clock,teamName,()=>{
     updateMatchPanel();
   }
 });
+const matchFullscreen=createMatchFullscreen(root);
 const feedback = store.online ? createFeedbackBoard(root,store,{openDialog,closeDialog,escape}) : null;
 
 function system(message='',done,max,persist=true) {
@@ -84,7 +86,10 @@ async function perform(fn) {
   } finally { state.busy=false; }
 }
 function show(page) {
-  if (state.page==='match' && page!=='match') viewer.stop();
+  if (state.page==='match' && page!=='match') {
+    matchFullscreen.close(false);
+    viewer.stop();
+  }
   state.page=page;
   qa('[data-page]').forEach(el=>el.hidden=el.dataset.page!==page);
   qa('.tl-nav [data-view]').forEach(button=>{
@@ -705,6 +710,7 @@ function updateMatchPanel() {
     (phase==='live'?'생중계':phase==='past'?'다시 보기':gameWord[phase]) : '';
   const ids=result ? [...result.homeLineup.ids,...result.awayLineup.ids] : [];
   if (result && needsCardDetails(ids)) {
+    matchFullscreen.close(false);
     viewer.set(season,fixture,null);
     q('#tl-match-empty').hidden=false;
     if (matchDetails!==result) {
@@ -722,6 +728,7 @@ function updateMatchPanel() {
   const displayed=viewer.set(season,fixture,result);
   q('#tl-match-empty').hidden=displayed;
   if (!displayed) {
+    matchFullscreen.close(false);
     const message=phase==='pending'?'밀린 경기 처리 중입니다. 결과가 준비되면 화면이 열립니다.':
       phase==='scheduled'?dateTime(fixture.kickoff)+' 경기 예정입니다. 시작 시각에 관전할 수 있습니다.':'아직 관전할 경기가 없습니다.';
     q('#tl-match-empty').textContent=message;
