@@ -4,14 +4,17 @@ import test from 'node:test';
 import {
   applyPack, autoLineup, ballAt, carriedLineup, createStarter, defaultLineup, editFormation, ENGINE_VERSION, fixtureEngine, latestLineup, lineupPolicy, LIVE_MS, liveSeconds,
   makeSeason, MATCH_SECONDS, matchState, nextMatchSlot, packFor, planOnlineRound, roundKickoff,
-  scoreAt, seasonFinished, simulateMatch, slots, standings, validateLineup,
+  scoreAt, seasonFinished, simulateMatch, slots, standings, swapStarters, validateLineup,
 } from '../src/game.js';
 import {createLocalStore} from '../src/local.js';
 import {advancePlayoff,bracketRounds,matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,planRegularRound,playoffResult,regularSlot} from '../src/league.js';
 import {buildScene,sceneAt} from '../src/scene.js';
 import {FORMATIONS,legalCells,lineupSlots,moveLineupSlot,nearbyCells} from '../src/formation.js';
+import {contractLineup,quoteRenewal} from '../src/contracts.js';
+import {DAY_MS,discountFor,growthAt,improveCard,trainingEnds} from '../src/training.js';
 
-const data=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8')).cards;
+const dataset=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8'));
+const data=dataset.cards;
 const cards=new Map(data.map(card=>[card.id,card]));
 const starter=createStarter(data);
 const base=defaultLineup(starter,cards);
@@ -38,8 +41,6 @@ test('the next season opens an hour after the last official match is over and sa
 });
 
 test('automatic selection ranks owned players by position for every formation',()=>{
-  assert.equal(data.length,400);
-  assert(data.every(card=>/^[가-힣 ]+$/.test(card.nameKo)));
   const owned = data.map(card=>card.id);
   for (const formation of Object.keys(FORMATIONS)) {
     const lineup=autoLineup({...base,formation},owned,cards);
@@ -52,6 +53,72 @@ test('automatic selection ranks owned players by position for every formation',(
   }
   const insufficient = starter.filter(id=>cards.get(id).position!=='GK');
   assert.equal(autoLineup(base,insufficient,cards).ids[0],null);
+});
+
+test('the five seasons use 98 real clubs with twenty unique cards in the agreed positions',()=>{
+  assert.equal(dataset.clubs.length,98);
+  assert.equal(data.length,1960);
+  assert.equal(new Set(data.map(card=>card.id)).size,data.length);
+  const qids=data.map(card=>card.sourceQid).filter(Boolean);
+  assert.equal(new Set(qids).size,qids.length);
+  assert(data.every(card=>/[가-힣]/.test(card.nameKo)));
+  for (const [league,total] of Object.entries({'ENG-PL':400,'DEU-BL':360,'ITA-SA':400,'FRA-L1':400,'ESP-LL':400})) {
+    assert.equal(data.filter(card=>card.league===league).length,total);
+  }
+  for (const club of dataset.clubs) {
+    const squad=data.filter(card=>card.clubId===club.id);
+    assert.equal(squad.length,20,club.name);
+    const starters=squad.filter(card=>card.squadRole==='starter');
+    assert.equal(starters.length,11,club.name);
+    for (const [pos,count] of Object.entries({GK:1,DF:4,MF:4,FW:2})) {
+      assert.equal(starters.filter(card=>card.position===pos).length,count,club.name);
+    }
+    assert.equal(squad.filter(card=>card.position==='GK').length,2,club.name);
+  }
+});
+
+test('manual starter swaps preserve the seats and auto selection keeps locked players',()=>{
+  const lineup={...base,roles:Array(11).fill('기본').with(1,'수비 대기')};
+  const modified=swapStarters(lineup,1,6,cards);
+  assert.equal(modified.ids[1],base.ids[6]);
+  assert.equal(modified.ids[6],base.ids[1]);
+  assert.equal(modified.roles,lineup.roles);
+  assert.equal(swapStarters(lineup,0,1,cards),null);
+  const locked=new Set([base.ids[1],base.ids[6]]);
+  const owned=data.map(card=>card.id);
+  const selected=autoLineup(modified,owned,cards,locked);
+  assert.equal(selected.ids[1],base.ids[6]);
+  assert.equal(selected.ids[6],base.ids[1]);
+  assert(validateLineup(selected,owned,cards));
+  assert.deepEqual(autoLineup(modified,owned,cards,new Set(modified.ids)),modified);
+});
+
+test('training benefits are capped, kickoff-bound, and separate for opposing copies of one card',()=>{
+  const card=cards.get(base.ids[9]);
+  const skill='finishing';
+  assert.deepEqual(growthAt({[skill]:[time-1,time,time+1]},time),{[skill]:1});
+  const boosted=improveCard(card,{[skill]:3},dataset.overallWeights,dataset.overallProfileWeights);
+  assert.equal(boosted.attributes[skill],Math.min(20,card.attributes[skill]+3));
+  assert.equal(discountFor(['head','FW','DF'],'FW'),25);
+  assert.equal(trainingEnds({started:time,discount:25}),time+10.5*DAY_MS);
+  const matchSeason={...makeSeason(1,teams.slice(0,2),time,time),engine:'4'};
+  const match=matchSeason.fixtures[0];
+  const result=simulateMatch(matchSeason,match,base,base,cards,[{[card.id]:{[skill]:3}},{}]);
+  assert.deepEqual(result.growth,[{[card.id]:{[skill]:3}},{}]);
+  assert.equal(match.home===match.away,false);
+  assert.doesNotThrow(()=>buildScene(result,cards));
+});
+
+test('contract quotes enforce tier costs and protected cards, and replace expired players',()=>{
+  const club={owned:starter,contracts:{[base.ids[0]]:time}};
+  const extra=starter.filter(id=>!base.ids.includes(id));
+  const prepared={club,id:base.ids[0],materials:extra.slice(0,2),cards,protectedIds:base.ids,effectiveAt:time-90*DAY_MS,now:time};
+  assert.deepEqual(quoteRenewal(prepared),{cost:2,points:2,expires:time+30*DAY_MS});
+  assert.throws(()=>quoteRenewal({...prepared,materials:[base.ids[2],extra[0]]}));
+  const baseline={...prepared, effectiveAt:time-DAY_MS};
+  const next=contractLineup(club,base,cards,baseline.effectiveAt,time);
+  assert.notEqual(next.ids[0],base.ids[0]);
+  assert.deepEqual(next.ids.slice(1),base.ids.slice(1));
 });
 
 test('new regular schedules respect kickoff hours and home/away caps at every roster size',()=>{

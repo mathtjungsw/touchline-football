@@ -8,6 +8,7 @@ service cloud.firestore {
   match /databases/{db}/documents {
     function signed() { return request.auth != null; }
     function own(uid) { return signed() && uid == request.auth.uid; }
+    function operator() { return signed() && request.auth.token.get('touchlineAdmin',false)==true; }
     function club(uid) { return /databases/$(db)/documents/clubs/$(uid); }
     function member() { return signed() && exists(club(request.auth.uid)); }
     function config() { return get(/databases/$(db)/documents/system/league).data; }
@@ -24,6 +25,18 @@ service cloud.firestore {
     function result(sid,mid) { return /databases/$(db)/documents/seasons/$(sid)/results/$(mid); }
     function table(sid,uid) { return /databases/$(db)/documents/seasons/$(sid)/table/$(uid); }
     function changes(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
+    function card(id) { return /databases/$(db)/documents/catalog/$(id); }
+    function grant(id) { return /databases/$(db)/documents/cardGrants/$(id); }
+    function workshop(uid) { return /databases/$(db)/documents/workshops/$(uid); }
+    function training(uid,id) { return /databases/$(db)/documents/workshops/$(uid)/players/$(id); }
+    function trainingEnabled() { return config().get('trainingEffectiveAt',0)>0; }
+    function contractsEnabled() {
+      return config().get('contractsEnabled',false)==true && config().get('contractsEffectiveAt',0)>0;
+    }
+    function contractLog(id) { return /databases/$(db)/documents/contractRenewals/$(id); }
+    function lineupEntry(sid,uid,entry) {
+      return /databases/$(db)/documents/seasons/$(sid)/lineups/$(uid)/entries/$(entry);
+    }
     function names(name,owner) {
       return name is string && name.size() >= 1 && name.size() <= 24 &&
         owner is string && owner.size() >= 1 && owner.size() <= 16;
@@ -109,11 +122,113 @@ service cloud.firestore {
         return request.resource.data.keys().hasOnly(['members']) && entry.keys().hasOnly(['name','owner','at']) &&
           entry.name==c.name && entry.owner==c.owner && entry.at==c.createdAt;
       }
-      allow get: if member();
+      allow get: if member() || operator();
       allow create: if signed() && request.resource.data.members.keys().hasOnly([request.auth.uid]) && memberEntry(request.auth.uid);
       allow update: if signed() && request.resource.data.members.keys().size()<=8 &&
         request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid]) &&
         !(request.auth.uid in resource.data.members) && memberEntry(request.auth.uid);
+    }
+    match /catalog/{id} {
+      allow get: if member() || operator();
+    }
+    match /contractRenewals/{id} {
+      function worth(tiers,materials,i) {
+        return materials.size()<=i ? 0 : {'C':1,'B':2,'A':3,'S':5}[tiers[materials[i]]];
+      }
+      function points(tiers,materials) {
+        return worth(tiers,materials,0)+worth(tiers,materials,1)+worth(tiers,materials,2)+worth(tiers,materials,3)+
+          worth(tiers,materials,4)+worth(tiers,materials,5)+worth(tiers,materials,6)+worth(tiers,materials,7);
+      }
+      function purchase(r) {
+        let old = get(club(r.uid)).data;
+        let after = getAfter(club(r.uid)).data;
+        let effective = config().contractsEffectiveAt;
+        let previous = old.get('contracts',{}).get(r.card,effective+7776000000);
+        let base = previous>r.issuedAt ? previous : r.issuedAt;
+        let protected = old.get('lineupHead',{}).get('ids',config().starterIds);
+        let staff = exists(workshop(r.uid)) ? get(workshop(r.uid)).data.slots : [];
+        let tiers = get(/databases/$(db)/documents/system/cardTiers).data.cards;
+        return r.keys().hasOnly(['uid','card','materials','expires','issuedAt','at']) &&
+          r.at==request.time && r.issuedAt is int && r.issuedAt<=clockMs()+1000 && r.issuedAt>=clockMs()-15000 &&
+          r.materials is list && r.materials.size()>=1 && r.materials.size()<=8 &&
+          r.materials.size()==r.materials.toSet().size() && r.materials.hasOnly(old.owned) &&
+          r.card in old.owned && !(r.card in r.materials) && !r.materials.hasAny(protected) && !r.materials.hasAny(staff) &&
+          r.expires==base+2592000000 &&
+          points(tiers,r.materials)>={'C':2,'B':3,'A':5,'S':8}[tiers[r.card]] &&
+          after.lastRenewal==id && after.contracts[r.card]==r.expires &&
+          after.owned.toSet()==old.owned.toSet().difference(r.materials.toSet());
+      }
+      allow get: if signed() && (!exists(contractLog(id)) || own(resource.data.uid));
+      allow create: if own(request.resource.data.uid) && contractsEnabled() && purchase(request.resource.data);
+    }
+    match /cardGrants/{id} {
+      function confirmed(g) {
+        let old = get(club(g.uid)).data.owned;
+        let c = getAfter(club(g.uid)).data;
+        return g.keys().hasOnly(['uid','card','reason','operator','at']) &&
+          g.operator==request.auth.uid && g.at==request.time &&
+          g.reason is string && g.reason.size()>=1 && g.reason.size()<=180 &&
+          exists(card(g.card)) && !(g.card in old) &&
+          c.lastGrant==id && c.owned==old.concat([g.card]);
+      }
+      allow read: if operator();
+      allow create: if operator() && confirmed(request.resource.data);
+    }
+    match /workshops/{uid} {
+      function empty() { return {'coaches':[],'slots':['','','']}; }
+      function pick(c,index) { return c.slots[index]; }
+      function stateChanged(old,c,i) {
+        let previous = pick(old,i);
+        let next = pick(c,i);
+        let id = previous=='' ? next : previous;
+        let player = getAfter(training(uid,id)).data;
+        return old.coaches==c.coaches && player.slot==i &&
+          (previous=='' ? player.started==request.time && !(id in old.slots) :
+            next=='' && player.started==null && get(training(uid,id)).data.started is timestamp);
+      }
+      function valid(old,c) {
+        return c.keys().hasOnly(['coaches','slots']) && c.coaches is list && c.slots is list &&
+          c.coaches.hasOnly(['head','GK','DF','MF','FW']) && c.coaches.size()==c.coaches.toSet().size() &&
+          c.slots.size()==3 &&
+          (c.slots==old.slots ? c.coaches.hasAll(old.coaches) && c.coaches.size()==old.coaches.size()+1 :
+            (pick(c,0)!=pick(old,0) && pick(c,1)==pick(old,1) && pick(c,2)==pick(old,2) && stateChanged(old,c,0)) ||
+            (pick(c,1)!=pick(old,1) && pick(c,0)==pick(old,0) && pick(c,2)==pick(old,2) && stateChanged(old,c,1)) ||
+            (pick(c,2)!=pick(old,2) && pick(c,0)==pick(old,0) && pick(c,1)==pick(old,1) && stateChanged(old,c,2)));
+      }
+      allow get: if own(uid);
+      allow create: if own(uid) && member() && trainingEnabled() && valid(empty(),request.resource.data);
+      allow update: if own(uid) && member() && trainingEnabled() && valid(resource.data,request.resource.data);
+
+      match /players/{id} {
+        function canStart(old,c) {
+          let p = get(card(id)).data;
+          let after = getAfter(workshop(uid)).data;
+          let times = c.stamps.get(c.skill,{});
+          return old.started==null && c.started==request.time && c.stamps==old.stamps &&
+            c.keys().hasOnly(['started','skill','slot','discount','stamps']) &&
+            c.slot is int && c.slot>=0 && c.slot<=2 && after.slots[c.slot]==id &&
+            id in get(club(uid)).data.owned && c.skill in p.attributes && times.size()<3 &&
+            p.attributes[c.skill]+times.size()<20 &&
+            c.discount==('head' in after.coaches ? 10 : 0)+(p.position in after.coaches ? 15 : 0);
+        }
+        function canClaim(old,c) {
+          let times = old.stamps.get(old.skill,{});
+          let next = c.stamps.get(old.skill,{});
+          let key = ['first','second','third'][times.size()];
+          let after = getAfter(workshop(uid)).data;
+          return changes(['started','stamps']) && old.started is timestamp && c.started==null &&
+            request.time.toMillis()>=old.started.toMillis()+12096000*(100-old.discount) &&
+            after.slots[old.slot]=='' && get(workshop(uid)).data.slots[old.slot]==id &&
+            c.stamps.diff(old.stamps).affectedKeys().hasOnly([old.skill]) &&
+            next.diff(times).affectedKeys().hasOnly([key]) && next[key]==request.time;
+        }
+        allow read: if member();
+        allow create: if own(uid) && member() && trainingEnabled() &&
+          canStart({'started':null,'stamps':{}},request.resource.data);
+        allow update: if own(uid) && member() && trainingEnabled() &&
+          (request.resource.data.started==null ? canClaim(resource.data,request.resource.data) :
+            canStart(resource.data,request.resource.data));
+      }
     }
     match /feedback/{post} {
       function validText(data) {
@@ -151,6 +266,24 @@ service cloud.firestore {
       }
     }
     match /clubs/{uid} {
+      function operatorGrant(old,c) {
+        let g = getAfter(grant(c.lastGrant)).data;
+        return changes(['owned','lastGrant']) && c.lastGrant is string && !exists(grant(c.lastGrant)) &&
+          g.uid==uid && g.at==request.time && g.operator==request.auth.uid &&
+          c.owned==old.owned.concat([g.card]) && !(g.card in old.owned);
+      }
+      function renew(old,c) {
+        let log = getAfter(contractLog(c.lastRenewal)).data;
+        return changes(['owned','contracts','lastRenewal']) && !exists(contractLog(c.lastRenewal)) &&
+          log.uid==uid && log.at==request.time && c.contracts.diff(old.get('contracts',{})).affectedKeys().hasOnly([log.card]) &&
+          c.owned.size()==old.owned.size()-log.materials.size();
+      }
+      function lineupHead(c) {
+        let newHead = c.lineupHead;
+        let submitted = getAfter(lineupEntry(newHead.season,uid,newHead.entry)).data;
+        return changes(['lineupHead']) && current(newHead.season) && newHead.keys().hasOnly(['season','entry','ids']) &&
+          newHead.ids==submitted.lineup.ids && submitted.at==request.time;
+      }
       function initial(c) {
         return c.keys().hasOnly(['name','owner','nextName','nextOwner','invite','owned','tickets','receiptIds','pastPacks','pendingPack','createdAt']) &&
           names(c.name,c.owner) && c.nextName=='' && c.nextOwner=='' &&
@@ -160,6 +293,7 @@ service cloud.firestore {
       }
       function canOpen(old,c,pack) {
         return pack.kind=='welcome' ||
+          (pack.kind=='expansion' && c.pendingPack==config().get('expansionPack','')) ||
           (pack.kind=='reward' && (c.pendingPack in old.pastPacks ||
             (current(pack.seasonId) && get(table(pack.seasonId,uid)).data.p>=pack.milestone &&
               (pack.unlockAt>0 ? clockMs()>=pack.unlockAt :
@@ -179,13 +313,15 @@ service cloud.firestore {
           changes(['owned','receiptIds','pendingPack','tickets']) && c.receiptIds==old.receiptIds.concat([old.pendingPack]) &&
           c.owned.toSet()==owned && c.owned.size()==owned.size() && c.tickets==old.tickets+3-(owned.size()-old.owned.size());
       }
-      allow get: if own(uid);
+      allow get: if own(uid) || operator() || (member() && contractsEnabled());
       allow create: if own(uid) && initial(request.resource.data);
       allow update: if own(uid) && (
         (changes(['nextName','nextOwner']) && names(request.resource.data.nextName,request.resource.data.nextOwner)) ||
         (request.resource.data.pendingPack!='' && openPack(resource.data,request.resource.data)) ||
         (resource.data.pendingPack!='' && redeemPack(resource.data,request.resource.data))
       );
+      allow update: if operator() && operatorGrant(resource.data,request.resource.data);
+      allow update: if own(uid) && contractsEnabled() && (renew(resource.data,request.resource.data) || lineupHead(request.resource.data));
     }
     match /seasons/{sid} {
       function utcTime(at) { return at%86400000; }
@@ -440,6 +576,7 @@ service cloud.firestore {
             get(roster()).data.members[uid].at.toMillis()<=get(seasonDoc(sid)).data.regularEnd) &&
           (exists(table(sid,uid)) || (get(seasonDoc(sid)).data.rolling==true && uid in get(roster()).data.members)) &&
           request.resource.data.keys().hasOnly(['at','lineup']) && request.resource.data.at==request.time &&
+          (!contractsEnabled() || getAfter(club(uid)).data.lineupHead.entry==entry) &&
           lineup(request.resource.data.lineup,get(club(uid)).data.owned,get(seasonDoc(sid)).data.engine=='4');
       }
       function lineupVersion(s,kickoff) {
@@ -488,11 +625,14 @@ service cloud.firestore {
         }
         function settled(c,f,l) {
           return c.keys().hasOnly(['home','away','kickoff','homeLineup','awayLineup','engine','homeGoals','awayGoals',
-            'shots','homePossession','events','moves','settledAt','tab','kicks','lineupPolicy']) && c.home==f.home && c.away==f.away &&
+            'shots','homePossession','events','moves','settledAt','tab','kicks','lineupPolicy','growth']) && c.home==f.home && c.away==f.away &&
             c.kickoff==f.kickoff && f.kickoff<=clockMs() && c.settledAt==request.time &&
             l.uid==request.auth.uid && l.tab==c.tab && l.until>=clockMs() &&
             c.homeGoals is int && c.awayGoals is int && c.homeGoals>=0 && c.awayGoals>=0 &&
             c.homeGoals<=33 && c.awayGoals<=33 && validReplay(c) &&
+            (!('growth' in c) || (c.growth is list && c.growth.size()==2 && c.growth[0] is map && c.growth[1] is map &&
+              c.growth[0].keys().hasOnly(c.homeLineup.ids) && c.growth[1].keys().hasOnly(c.awayLineup.ids) &&
+              c.kickoff>=config().get('trainingEffectiveAt',9000000000000))) &&
             (c.engine!='3' || (lineupShape(c.homeLineup) && lineupShape(c.awayLineup) &&
               lineupFields(c.homeLineup,false) && lineupFields(c.awayLineup,false))) &&
             (c.engine!='4' || (replayLineup(c.homeLineup) && replayLineup(c.awayLineup))) &&

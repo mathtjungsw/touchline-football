@@ -1,4 +1,5 @@
 import {MENTALITIES,PASS_STYLES,teamInstructions} from './coaching.js';
+import {boostedCards} from './training.js';
 
 const ACTIONS = ['carry','pass','switch','through','cross','intercept','tackle','goal','save','wide','restart',
   'deflect','cornerSetup','corner','cornerClear','goalKick'];
@@ -18,10 +19,11 @@ const foot = (side,[x,y])=>[clamp(x+(side ? -.014 : .014),0,1),y];
 const plant = (side,[x,y])=>[x+(side ? .014 : -.014),y];
 const rating = (player,key)=>player.skills?.[key] ?? 10;
 
-function pitch(lineups,formations,cards,engine) {
+function pitch(lineups,formations,cards,engine,growth) {
+  const bySide=[0,1].map(side=>boostedCards(cards,growth?.[side]));
   const players = formations.flatMap((slots,side)=>slots.map((slot,index)=>{
     const id=lineups[side].ids[index];
-    const card=cards.get(id);
+    const card=bySide[side].get(id);
     return {id,side,pos:slot.pos,index:side*11+index,width:slot.x,base:.09+(1-slot.y)*.59,role:slot.role,
       fit:card?.position===slot.pos ? 1 : .83,skills:card?.attributes};
   }));
@@ -390,8 +392,8 @@ function unpack([at,kind,actor,target,x,y]) {
   return {at,kind:ACTIONS[kind],actor,target,point:[x/1000,y/1000]};
 }
 
-export function simulateTactical(fixture,lineups,formations,cards,random,seconds,engine) {
-  const field=pitch(lineups,formations,cards,engine);
+export function simulateTactical(fixture,lineups,formations,cards,random,seconds,engine,growth) {
+  const field=pitch(lineups,formations,cards,engine,growth);
   let state=initial(field);
   const plays=[];
   const events=[];
@@ -419,7 +421,7 @@ export function simulateTactical(fixture,lineups,formations,cards,random,seconds
   }
   return {home:fixture.home,away:fixture.away,kickoff:fixture.kickoff,homeLineup:lineups[0],awayLineup:lineups[1],
     engine,homeGoals:goals[0],awayGoals:goals[1],shots,homePossession:Math.round(homeTime*100/seconds),
-    events,moves:plays.join(';')};
+    events,moves:plays.join(';'),...(growth?.some(side=>Object.keys(side).length)?{growth}:{})};
 }
 
 function routeFrame(field,from,to,action) {
@@ -443,7 +445,7 @@ function routeFrame(field,from,to,action) {
 }
 
 export function tacticalScene(result,formations,cards,seconds) {
-  const field=pitch([result.homeLineup,result.awayLineup],formations,cards,result.engine);
+  const field=pitch([result.homeLineup,result.awayLineup],formations,cards,result.engine,result.growth);
   let state=initial(field);
   const frames=[state];
   const calls=[];

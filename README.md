@@ -1,12 +1,12 @@
 # 터치라인
 
-2010–11 프리미어리그 선수 카드 400장으로 구단을 운영하는 브라우저 축구 게임이다. 구단명과 구단주명을 정하면 C티어 선수 15명과 기본 선발 라인업을 받는다. 선수 배치와 전술을 바꾸고 카드팩을 열어 팀을 운영한다.
+2010–11 유럽 5개 리그, 98개 구단, 선수 카드 1,960장으로 구단을 운영하는 브라우저 축구 게임이다. 구단명과 구단주명을 정하면 C티어 선수 15명과 기본 선발 라인업을 받는다. 선수 배치와 전술을 바꾸고 카드팩을 열어 팀을 운영한다.
 
 ## 바로 실행
 
 [온라인 리그](https://mathtjungsw.github.io/touchline-football/)에서 Google 로그인 후 구단을 만들면 빈 참가 자리를 자동으로 배정받는다. [브라우저 연습 리그](https://mathtjungsw.github.io/touchline-football/?practice=1)는 이 기기에 진행을 저장한다.
 
-빌드한 [index.html](dist/index.html)을 브라우저에서 열면 내 컴퓨터의 연습 리그로 시작한다. 가상 상대 7개 구단과 경기하며 구단과 진행은 브라우저에 저장된다. **연습 경기 시작**으로 다음 라운드의 킥오프로 이동할 수 있다. 경기 중에는 정해진 약 2분 동안 함께 관전하는 화면이 진행되고, 끝난 경기의 다시 보기에는 1×·2×·4×가 표시된다.
+빌드한 [practice.html](dist/practice.html)은 내 컴퓨터에서 여는 단일 연습 파일이다. 가상 상대 7개 구단과 경기하며 구단과 진행은 브라우저에 저장된다. **연습 경기 시작**으로 다음 라운드의 킥오프로 이동할 수 있다. 경기 중에는 정해진 약 2분 동안 함께 관전하는 화면이 진행되고, 끝난 경기의 다시 보기에는 1×·2×·4×가 표시된다.
 
 원본에서 실행하거나 다시 빌드할 때는 이 폴더에서 다음을 실행한다.
 
@@ -17,7 +17,15 @@ npm test
 npm run build
 ~~~
 
-개발 주소는 http://127.0.0.1:4201/ 이다. 빌드 결과는 카드 데이터와 게임 코드를 함께 담은 단일 HTML이다.
+개발 주소는 http://127.0.0.1:4201/ 이다. 운영 빌드는 평점과 기본 카드 정보가 들어 있는 게임 화면, 리그별 능력치 정적 파일, 사진, 운영자 페이지를 만든다.
+
+## 선수단과 훈련
+
+- **자리 교환**을 누른 뒤 다른 선발을 선택하면 두 선수의 슬롯이 바뀐다. 선택한 선수를 **고정**하면 자동 라인업에서 그 자리를 유지하고, 직접 교환하면 고정 표시가 선수를 따라간다. 자동 배치는 남은 슬롯만 채운다.
+- **선수단**과 **카드팩**에서 카드 앞면은 이름·사진·포지션·종합능력치를 보여 준다. 카드를 누르면 능력치가 열린다. **선수 비교**에서는 보유 선수 두 명의 수치를 같은 표에서 볼 수 있다.
+- **훈련**은 한 구단에서 최대 3명까지 진행한다. 실제 시간 14일마다 선택한 능력 1점, 해당 구단의 선수별·능력별 기본값 대비 최대 3점, 절대값 20까지 증가한다. 수석코치와 포지션 코치를 영입하면 각각 10%, 15%가 줄어든다. 경기에는 킥오프 전에 수령한 성장만 반영한다.
+- 운영 화면에는 **테스트 운영 중에는 모든 선수가 무기계약입니다.**가 표시된다. 계약 기간과 연장 조작은 에뮬레이터의 별도 시험 설정으로 켤 수 있다.
+- [운영자 카드 지급](https://mathtjungsw.github.io/touchline-football/admin/)은 운영자 권한이 있는 Google 계정에서 연다. 감사 기록과 구단 보유 카드 변경을 한 번에 저장한다.
 
 ## 경기와 저장
 
@@ -42,6 +50,8 @@ Java 21 이상과 Firebase CLI를 사용한다. 운영 프로젝트와 구분된
 ~~~sh
 npx firebase-tools emulators:start --only auth,firestore --project demo-touchline
 npm run league -- init --emulator --seats=2
+npm run league -- stage-card-expansion --emulator
+npm run league -- activate-card-expansion --emulator
 npm run dev
 ~~~
 
@@ -63,6 +73,8 @@ npm run test:rules
 - 기존의 구단별 4경기 시즌이 대진 확정 전이라면 `npm run league -- per-opponent --project=tinywebdbstart-264506`으로 상대별 4경기 규칙을 적용할 수 있다. 시즌 번호와 개막 시각을 이어 간다.
 - 라인업 이월 기능을 도입하기 전에 열린 시즌은 `npm run league -- carry-lineups --project=tinywebdbstart-264506`으로 과거 제출 기록을 한 번 이월할 수 있다. 적용 시각은 명령 실행 후 첫 경기 가능 정시다.
 - 진행 중인 시즌에 새 경기 엔진을 활성화하려면 웹과 Firestore 규칙 배포를 확인한 뒤 `npm run league -- activate-engine --project=tinywebdbstart-264506`을 실행한다. 서버가 기록한 적용 시각을 기준으로 킥오프별 엔진을 선택한다.
+- 확장 카드는 `stage-card-expansion`으로 등록한다. 운영 웹과 규칙이 올라간 뒤 `activate-card-expansion`을 실행하면 기존 시즌을 이어 가며 훈련, 확장 카드의 골키퍼 인식과 출시 팩을 켠다. 준비 단계에서 기존 발급 팩은 보존하고, 참가 자리마다 4개 추가 리그 중에서 뽑는 출시 팩을 한 번 만든다.
+- 카드 지급 권한을 부여하는 `authorize-card-operator --operator-email=...`은 프로젝트 관리 자격 증명과 대상자의 인증된 Google 계정을 확인한다. 운영 계약 설정의 기본값은 비활성이다.
 - 자동 개막은 [GitHub Actions](.github/workflows/season-rollover.yml)가 5분 간격으로 확인한다. 개막까지 4분 이내면 기다렸다 처리하며, GitHub 실행 대기 시간에 따라 실제 개막이 늦어질 수 있다. 작업은 GitHub의 지정한 워크플로와 이 게임 Firestore 데이터베이스에 범위를 제한한 단기 인증을 사용한다. 자동 작업을 바로 실행할 때는 GitHub Actions에서 **Open the next Touchline season**을 실행한다.
 - 과금 연결 없이 제공되는 Spark의 Firebase Authentication과 Firestore를 사용한다. 읽기·쓰기 사용량과 전송량은 접속자 수와 관전·리플레이 이용량에 따라 달라진다. 서버 예약 함수는 사용하지 않는다. [Firebase 요금제](https://firebase.google.com/docs/projects/billing/firebase-pricing-plans)
 

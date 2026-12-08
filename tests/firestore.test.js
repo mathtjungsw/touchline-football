@@ -6,6 +6,8 @@ import {collection,deleteDoc,doc,getDoc,getDocs,limit,orderBy,query,serverTimest
 import {applyPack,createStarter,defaultLineup,makeSeason,nextMatchSlot,planOnlineRound,roundKickoff,simulateMatch} from '../src/game.js';
 import {advancePlayoff,newOnlineSeason,nextOnlineSlot,planRegularRound,playoffResult} from '../src/league.js';
 import {FORMATIONS,moveLineupSlot} from '../src/formation.js';
+import {onlineWorkshop} from '../src/workshop-store.js';
+import {DAY_MS} from '../src/training.js';
 
 const data=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8')).cards;
 const cards=new Map(data.map(card=>[card.id,card]));
@@ -24,6 +26,85 @@ function publishOnline(db,change) {
   for (const game of change.roundFixtures || []) batch.set(doc(db,'seasons','s2','fixtures',game.id),game);
   return batch.commit();
 }
+
+test('trainer, operator grant and disabled contract writes work through the Firebase rules',async()=>{
+  const env=await initializeTestEnvironment({
+    projectId:'demo-touchline-workshop',
+    firestore:{host:'127.0.0.1',port:8280,rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')},
+  });
+  try {
+    await env.clearFirestore();
+    const current=Date.now(), target=cards.get(owned[12]), skill='finishing';
+    const additional=data.find(card=>card.league==='DEU-BL');
+    const user=env.authenticatedContext('coach').firestore();
+    const operator=env.authenticatedContext('admin',{touchlineAdmin:true}).firestore();
+    const settings={seasonId:'s3',trainingEffectiveAt:current-1,starterIds:owned,contractsEnabled:false};
+    async function prepare(ready=false,contractsEnabled=false) {
+      await env.withSecurityRulesDisabled(async ctx=>{
+        const admin=ctx.firestore(), batch=writeBatch(admin);
+        batch.set(doc(admin,'system','league'),{...settings,contractsEnabled,contractsEffectiveAt:current-100*DAY_MS});
+        batch.set(doc(admin,'system','cardTiers'),{cards:Object.fromEntries([...owned,additional.id].map(id=>[id,cards.get(id).tier]))});
+        batch.set(doc(admin,'system','roster'),{members:{}});
+        if (!ready) batch.set(doc(admin,'clubs','coach'),{owned:lineup.ids.concat(owned.filter(id=>!lineup.ids.includes(id))),lineupHead:{ids:lineup.ids}});
+        for (const player of [target,additional]) batch.set(doc(admin,'catalog',player.id),
+          {position:player.position,attributes:player.attributes,tier:player.tier});
+        if (ready) batch.update(doc(admin,'workshops','coach','players',target.id),{started:Timestamp.fromMillis(current-11*DAY_MS)});
+        await batch.commit();
+      });
+    }
+    await prepare();
+    const training=onlineWorkshop(user,()=> 'coach',Date.now,cards,()=>owned);
+    await training.hireCoach('head');
+    await training.hireCoach(target.position);
+    await assertSucceeds(training.startTraining(target.id,skill));
+    const pending=(await training.loadWorkshop()).players[target.id];
+    assert.equal(pending.discount,25);
+    await assert.rejects(training.claimTraining(target.id),/아직/);
+    const cheating=writeBatch(user);
+    cheating.update(doc(user,'workshops','coach'),{slots:['','','']});
+    cheating.update(doc(user,'workshops','coach','players',target.id),{started:null,
+      stamps:{[skill]:{first:serverTimestamp()}}});
+    await assertFails(cheating.commit());
+    await prepare(true);
+    await Promise.all([training.claimTraining(target.id),training.claimTraining(target.id)]);
+    const finished=(await training.loadWorkshop()).players[target.id];
+    assert.equal(finished.started,null);
+    assert.deepEqual(Object.keys(finished.stamps[skill]),['first']);
+    assert.deepEqual(await training.matchGrowth('coach',{ids:[target.id]},Date.now()+5000),{[target.id]:{[skill]:1}});
+
+    await assertFails(getDoc(doc(user,'cardGrants','release')));
+    await assertSucceeds(getDoc(doc(operator,'system','roster')));
+    async function award(db,id) {
+      const path=doc(db,'clubs','coach');
+      const prior=(await getDoc(path)).data();
+      const batch=writeBatch(db);
+      batch.update(path,{owned:[...prior.owned,additional.id],lastGrant:id});
+      batch.set(doc(db,'cardGrants',id),{uid:'coach',card:additional.id,operator:'admin',reason:'검증',at:serverTimestamp()});
+      return batch.commit();
+    }
+    await assertFails(award(user,'release'));
+    await assertSucceeds(award(operator,'release'));
+    await assertFails(award(operator,'second'));
+    assert((await getDoc(doc(user,'clubs','coach'))).data().owned.includes(additional.id));
+
+    const materials=owned.filter(id=>!lineup.ids.includes(id) && id!==target.id).slice(0,2);
+    const renew=async ()=>{
+      const issuedAt=Date.now(), expires=issuedAt+30*DAY_MS;
+      const ownedNow=(await getDoc(doc(user,'clubs','coach'))).data().owned;
+      const batch=writeBatch(user);
+      batch.update(doc(user,'clubs','coach'),{owned:ownedNow.filter(id=>!materials.includes(id)),
+        contracts:{[target.id]:expires},lastRenewal:'exercise'});
+      batch.set(doc(user,'contractRenewals','exercise'),{uid:'coach',card:target.id,materials,expires,issuedAt,at:serverTimestamp()});
+      return batch.commit();
+    };
+    await assertFails(renew());
+    await prepare(true,true);
+    await assertSucceeds(renew());
+    assert.equal((await getDoc(doc(user,'clubs','coach'))).data().owned.some(id=>materials.includes(id)),false);
+  } finally {
+    await env.cleanup();
+  }
+});
 
 test('regular quotas, last-minute entrants and playoff winners are saved atomically',async()=>{
   const env=await initializeTestEnvironment({

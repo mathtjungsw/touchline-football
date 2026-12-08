@@ -45,16 +45,27 @@ export function validateLineup(lineup, owned, cards) {
     lineup.ids.slice(1).every(id => cards.get(id).position !== 'GK');
 }
 
-export function autoLineup(lineup, owned, cards) {
+export function swapStarters(lineup, first, second, cards) {
+  const ids = [...lineup.ids];
+  if (first===second || !ids[first] || !ids[second] ||
+      (cards.get(ids[first])?.position==='GK')!==(cards.get(ids[second])?.position==='GK')) return null;
+  [ids[first],ids[second]]=[ids[second],ids[first]];
+  return {...lineup,ids};
+}
+
+export function autoLineup(lineup, owned, cards, locked = new Set()) {
   const formationSlots = lineupSlots(lineup);
   const candidates = [...new Set(owned)].filter(id=>cards.has(id));
   const scoreOrder = (a,b)=>cards.get(b).overall-cards.get(a).overall || a.localeCompare(b);
-  const ids = Array(formationSlots.length).fill(null);
-  const used = new Set();
+  const ids = formationSlots.map((slot,index)=>{
+    const id=lineup.ids[index];
+    return locked.has(id) && candidates.includes(id) && (cards.get(id).position==='GK')===(slot.pos==='GK') ? id : null;
+  });
+  const used = new Set(ids.filter(Boolean));
   for (const position of POSITIONS) {
-    const places = formationSlots.flatMap((slot,index)=>slot.pos===position ? [index] : []);
+    const places = formationSlots.flatMap((slot,index)=>slot.pos===position && !ids[index] ? [index] : []);
     const current = new Set(places.map(index=>lineup.ids[index]));
-    const picks = candidates.filter(id=>cards.get(id).position===position).sort((a,b)=>
+    const picks = candidates.filter(id=>!used.has(id) && cards.get(id).position===position).sort((a,b)=>
       cards.get(b).overall-cards.get(a).overall || Number(current.has(b))-Number(current.has(a)) || a.localeCompare(b)
     ).slice(0,places.length);
     const selected = new Set(picks);
@@ -320,7 +331,7 @@ function unit(lineup,cards) {
   };
 }
 
-export function simulateMatch(season,fixture,homeLineup,awayLineup,cards) {
+export function simulateMatch(season,fixture,homeLineup,awayLineup,cards,growth) {
   const engine=fixtureEngine(season,fixture.kickoff);
   if (![LEGACY_ENGINE_VERSION,TACTICAL_ENGINE_VERSION,COACHING_ENGINE_VERSION,ENGINE_VERSION].includes(engine)) throw new Error('이 경기의 엔진 버전을 열 수 없습니다.');
   const seed=[season.seed,season.id,fixture.id,homeLineup.ids,awayLineup.ids];
@@ -329,7 +340,7 @@ export function simulateMatch(season,fixture,homeLineup,awayLineup,cards) {
   if (engine!==LEGACY_ENGINE_VERSION) {
     const lineups=[homeLineup,awayLineup];
     const positions=lineups.map(lineup=>engine===ENGINE_VERSION ? lineupSlots(lineup) : slots(lineup.formation));
-    return simulateTactical(fixture,lineups,positions,cards,rand,MATCH_SECONDS,engine);
+    return simulateTactical(fixture,lineups,positions,cards,rand,MATCH_SECONDS,engine,growth);
   }
   const teams = [unit(homeLineup,cards),unit(awayLineup,cards)];
   const counts = [0,0];

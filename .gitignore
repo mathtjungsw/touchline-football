@@ -4,3 +4,4 @@ firebase-debug.log
 firestore-debug.log
 .env.local
 invite-codes.local.txt
+__pycache__/

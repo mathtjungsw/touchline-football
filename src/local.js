@@ -9,11 +9,12 @@ const LEAGUE = [
   '동작 포레스트','마포 시티','노을 FC'
 ];
 
-export function packOptions(club, season, played) {
+export function packOptions(club, season, played, expansionPack='') {
   if (!club) return [];
   const used = new Set(club.receiptIds);
   const options = [];
   if (!used.has('welcome')) options.push({id:'welcome',label:'가입 일반 팩'});
+  if (expansionPack && !used.has(expansionPack)) options.push({id:expansionPack,label:'5개 리그 출시 팩'});
   for (const id of club.pastPacks || []) {
     if (!used.has(id)) options.push({id,label:'지난 시즌 일반 팩'});
   }
@@ -33,7 +34,7 @@ export function packOptions(club, season, played) {
   return options;
 }
 
-export function createLocalStore(dataset, starters, {clock = Date.now, storage = globalThis.localStorage} = {}) {
+export function createLocalStore(dataset, starters, {clock = Date.now, storage = globalThis.localStorage,loadDetails=async()=>{}} = {}) {
   const cards = new Map(dataset.map(p => [p.id,p]));
   let cache;
   let listener = () => {};
@@ -149,6 +150,7 @@ export function createLocalStore(dataset, starters, {clock = Date.now, storage =
       if (!season) return;
       const due = season.fixtures.filter(f => f.kickoff <= nowFor(initial) && !resultList(initial,season)[f.id]);
       if (!due.length) return;
+      await loadDetails([...initial.club.owned,...season.teams.flatMap(team=>team.lineup.ids)]);
       onProgress(0,due.length);
       for (let i=0;i<due.length;i++) {
         const fixture = due[i];

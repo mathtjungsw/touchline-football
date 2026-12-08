@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises';
 import { randomBytes, randomFillSync } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { applicationDefault, initializeApp } from 'firebase-admin/app';
+import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import {
   carriedLineup,createStarter,defaultLineup,ENGINE_VERSION,EXCHANGES_PER_POSITION,lineupPolicy,LIVE_MS,MILESTONES,packFor,
@@ -265,14 +266,69 @@ async function activateMatchEngine() {
     changed:outcome.changed,effectiveAt:season.engineEffectiveAt?.toDate().toISOString()}));
 }
 
+const expansionPack='euro-2010-11';
+async function stageCardExpansion() {
+  if (dataset.length!==1960 || new Set(dataset.map(c=>c.id)).size!==dataset.length) {
+    throw new Error('5개 리그 자료의 카드 수 또는 식별자가 올바르지 않습니다.');
+  }
+  const current=(await system.get()).data();
+  if (!current) throw new Error('기존 리그 설정이 없습니다.');
+  for (let i=0;i<dataset.length;i+=350) {
+    const batch=db.batch();
+    for (const c of dataset.slice(i,i+350)) {
+      batch.set(db.doc('catalog/'+c.id),{tier:c.tier,position:c.position,attributes:c.attributes});
+    }
+    await batch.commit();
+  }
+  const batch=db.batch();
+  batch.set(db.doc('system/cardTiers'),{cards:Object.fromEntries(dataset.map(c=>[c.id,c.tier]))});
+  const seats=await db.collection('invites').get();
+  const expanded=dataset.filter(c=>c.league!=='ENG-PL');
+  const existing=await Promise.all(seats.docs.map(seat=>seat.ref.collection('packs').doc(expansionPack).get()));
+  existing.filter(snap=>!snap.exists).forEach(snap=>batch.create(snap.ref,{kind:'expansion',cards:packFor(expanded,random)}));
+  await batch.commit();
+  console.log(JSON.stringify({cards:dataset.length,seats:seats.size,season:current.seasonId}));
+}
+
+async function activateCardExpansion() {
+  const now=Date.now();
+  const trainingAt=await db.runTransaction(async tx=>{
+    const current=(await tx.get(system)).data();
+    if (!current?.seasonId) throw new Error('운영 중인 시즌을 찾지 못했습니다.');
+    const ready=(await tx.get(db.doc('system/cardTiers'))).data();
+    if (Object.keys(ready?.cards||{}).length!==dataset.length) throw new Error('먼저 카드 자료를 등록하세요.');
+    if (current.contractsEnabled===true) throw new Error('현재 운영 계약 설정을 확인하세요.');
+    const trainingEffectiveAt=current.trainingEffectiveAt||now;
+    tx.update(system,{trainingEffectiveAt,expansionPack,contractsEnabled:false,
+      keepers:dataset.filter(c=>c.position==='GK').map(c=>c.id)});
+    return {season:current.seasonId,trainingEffectiveAt,expansionPack,contractsEnabled:false};
+  });
+  console.log(JSON.stringify(trainingAt));
+}
+
+async function authorizeCardOperator() {
+  if (!args['operator-email']) throw new Error('확인한 운영자 계정의 이메일을 명시하세요.');
+  const auth=getAuth(app);
+  const user=await auth.getUserByEmail(args['operator-email']);
+  if (user.disabled || !user.emailVerified || !user.providerData.some(provider=>provider.providerId==='google.com')) {
+    throw new Error('인증된 Google 운영자 계정을 찾지 못했습니다.');
+  }
+  await auth.setCustomUserClaims(user.uid,{...user.customClaims,touchlineAdmin:true});
+  if ((await auth.getUser(user.uid)).customClaims?.touchlineAdmin!==true) throw new Error('운영 권한을 확인하지 못했습니다.');
+  console.log('Verified Google operator card grant enabled.');
+}
+
 try {
   if (command==='init') await init();
   else if (command==='start') await startSeason();
   else if (command==='auto-start') await autoStartSeason();
   else if (command==='carry-lineups') await backfillLineups();
   else if (command==='activate-engine') await activateMatchEngine();
+  else if (command==='stage-card-expansion') await stageCardExpansion();
+  else if (command==='activate-card-expansion') await activateCardExpansion();
+  else if (command==='authorize-card-operator') await authorizeCardOperator();
   else if (command==='per-opponent') await updateOpponentSchedule();
-  else throw new Error('init, start, auto-start, carry-lineups, activate-engine 또는 per-opponent를 지정해 주세요.');
+  else throw new Error('지원되는 리그 작업을 지정해 주세요.');
 } finally {
   await db.terminate();
 }

@@ -14,6 +14,8 @@ import {
 import {LEGACY_FORMATIONS} from './formation.js';
 import {advancePlayoff,phaseDue,planRegularRound,playoffResult,regularSlot,seasonMembers} from './league.js';
 import { emulatorProject, firebaseConfig } from './firebase-settings.js';
+import {onlineWorkshop} from './workshop-store.js';
+import {contractEnd,contractLineup,quoteRenewal} from './contracts.js';
 
 const ACK_LIMIT = 12_000;
 const LEASE_MS = 24_000;
@@ -33,7 +35,7 @@ function timeout(promise) {
   return Promise.race([promise,deadline]).finally(() => clearTimeout(timer));
 }
 
-export function createOnlineStore(dataset) {
+export function createOnlineStore(dataset,loadDetails=async()=>{}) {
   const web = emulator ? {projectId:emulatorProject,apiKey:'touchline-emulator-key',authDomain:emulatorProject+'.firebaseapp.com'} : firebaseConfig;
   const app = initializeApp(web);
   const auth = getAuth(app);
@@ -55,6 +57,8 @@ export function createOnlineStore(dataset) {
   const now = () => baseTime + performance.now() - baseTick;
   const entries = (seasonId,uid) => collection(db,'seasons',seasonId,'lineups',uid,'entries');
   const activeUid = () => auth.currentUser?.uid;
+  const workshop=onlineWorkshop(db,activeUid,now,cards,()=>profile?.owned||[]);
+  const contracts=()=>emulator && config?.contractsEnabled===true ? config.contractsEffectiveAt : 0;
   const ref = (id,area,key) => doc(db,'seasons',id,area,key);
   const activeId = () => config?.seasonId || 's1';
   const canOpen = () => config && !config.seasonId && Object.keys(members).length>=2;
@@ -104,6 +108,7 @@ export function createOnlineStore(dataset) {
     listener?.({
       club:profile,season:display,results:resultMap,submitted:selected?.lineup,submittedAt:selected?.at,
       inherited:!!inherited && !submitted,loading,error,schedulePending:!!scheduleDue(),
+      trainingEnabled:!!config?.trainingEffectiveAt,contractsAt:contracts(),expansionPack:config?.expansionPack,
       needsLogin:!activeUid() && !loading, waiting:!!profile && !display?.teams?.some(team=>team.id===activeUid()),
       archives:season ? Array.from({length:season.number-1},(_,i)=>({id:'s'+(season.number-i-1),number:season.number-i-1})) : [],
     });
@@ -284,9 +289,23 @@ export function createOnlineStore(dataset) {
       return true;
     });
     if (!claimed) return false;
-    const [home,away] = await Promise.all([fixture.home,fixture.away].map(teamId=>findLineup(active,
+    let [home,away] = await Promise.all([fixture.home,fixture.away].map(teamId=>findLineup(active,
       active.teams?.find(team=>team.id===teamId) || {id:teamId,lineup:defaultLineup(config.starterIds,cards)},fixture.kickoff)));
-    const match = playoffResult(simulateMatch(active,fixture,home,away,cards),fixture);
+    if (contracts() && fixture.kickoff>=contracts()) {
+      [home,away]=await Promise.all([home,away].map(async (lineup,index)=>{
+        const uid=index?fixture.away:fixture.home;
+        const contract=(await getDocFromServer(doc(db,'clubs',uid))).data();
+        if (!contract) return lineup;
+        const legal=contractLineup(contract,lineup,cards,contracts(),fixture.kickoff);
+        if (!legal) throw new Error('유효한 계약을 가진 선발 11명을 구성할 수 없습니다.');
+        return legal;
+      }));
+    }
+    const growth=config.trainingEffectiveAt && fixture.kickoff>=config.trainingEffectiveAt
+      ? await Promise.all([workshop.matchGrowth(fixture.home,home,fixture.kickoff),workshop.matchGrowth(fixture.away,away,fixture.kickoff)])
+      : undefined;
+    await loadDetails([...home.ids,...away.ids]);
+    const match = playoffResult(simulateMatch(active,fixture,home,away,cards,growth),fixture);
     return runTransaction(db,async tx=>{
       const seasonRef = doc(db,'seasons',id);
       const tableRefs = fixture.playoff ? [] : [ref(id,'table',fixture.home),ref(id,'table',fixture.away)];
@@ -327,6 +346,30 @@ export function createOnlineStore(dataset) {
     });
   }
   return {
+    loadWorkshop:()=>timeout(workshop.loadWorkshop()),
+    hireCoach:role=>timeout(workshop.hireCoach(role)),
+    startTraining:(id,skill)=>timeout(workshop.startTraining(id,skill)),
+    claimTraining:id=>timeout(workshop.claimTraining(id)),
+    async extendContract(id,materials,requestId) {
+      if (!contracts()) throw new Error('계약 연장이 비활성 상태입니다.');
+      await syncClock();
+      const uid=activeUid(), path=clubRef(), receipt=doc(db,'contractRenewals',requestId);
+      const staff=doc(db,'workshops',uid);
+      const issuedAt=Math.floor(now());
+      return timeout(runTransaction(db,async tx=>{
+        const [old,clubSnap,work]=await Promise.all([tx.get(receipt),tx.get(path),tx.get(staff)]);
+        if (old.exists()) return old.data();
+        const club=clubSnap.data();
+        const protectedIds=[...(club.lineupHead?.ids||submitted?.lineup.ids||[]),...(work.data()?.slots||[])];
+        const quote=quoteRenewal({club,id,materials,cards,protectedIds,effectiveAt:contracts(),now:issuedAt});
+        if (quote.points<quote.cost) throw new Error('재료 카드 점수가 부족합니다.');
+        const owned=club.owned.filter(card=>!materials.includes(card));
+        const renewals={...club.contracts,[id]:quote.expires};
+        tx.update(path,{owned,contracts:renewals,lastRenewal:requestId});
+        tx.set(receipt,{uid,card:id,materials,expires:quote.expires,issuedAt,at:serverTimestamp()});
+        return quote;
+      }));
+    },
     online:true,get uid() { return activeUid(); },now,clock:now,scheduleDue,
     async login() {
       await setPersistence(auth,browserLocalPersistence);
@@ -385,7 +428,19 @@ export function createOnlineStore(dataset) {
           ['cells','roles','instructions'].some(field=>Object.hasOwn(lineup,field)))) {
         throw new Error('새 포메이션과 추가 전술은 다음 시즌부터 사용할 수 있습니다.');
       }
-      await timeout(addDoc(entries(season.id,activeUid()),{at:serverTimestamp(),lineup}));
+      if (!contracts()) {
+        await timeout(addDoc(entries(season.id,activeUid()),{at:serverTimestamp(),lineup}));
+        return;
+      }
+      const next=season.fixtures.find(f=>!f.cancelled && f.kickoff>now() && [f.home,f.away].includes(activeUid()));
+      if (lineup.ids.some(id=>contractEnd(profile,id,contracts())<=(next?.kickoff||now()))) {
+        throw new Error('다음 경기 전에 계약이 만료되는 선수를 교체하세요.');
+      }
+      const entry=doc(entries(season.id,activeUid()));
+      await timeout(runTransaction(db,async tx=>{
+        tx.set(entry,{at:serverTimestamp(),lineup});
+        tx.update(clubRef(),{lineupHead:{entry:entry.id,season:season.id,ids:lineup.ids}});
+      }));
     },
     async settle(onProgress) {
       if (!profile || !config) return;

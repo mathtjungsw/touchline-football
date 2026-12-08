@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>터치라인 카드 지급</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <main>
+    <header><h1>터치라인 카드 지급</h1><a href="../">게임으로</a></header>
+    <div class="actions">
+      <button type="button" id="login" hidden>Google 로그인</button>
+      <button type="button" id="logout" hidden>로그아웃</button>
+    </div>
+    <p id="status" role="status" aria-live="polite">로그인 상태를 확인하고 있습니다.</p>
+    <section id="workspace" hidden>
+      <form id="grant-form">
+        <h2>카드 한 장 지급</h2>
+        <label>구단 검색 <input type="search" id="club-search" placeholder="구단명 또는 구단주명"></label>
+        <label>대상 구단 <select id="clubs" required></select></label>
+        <label>시즌 <select id="season"><option>2010–11</option></select></label>
+        <label>리그 <select id="league"><option value="">전체</option></select></label>
+        <label>선수 검색 <input type="search" id="player-search" placeholder="한글 이름 또는 원어 이름"></label>
+        <label>선수 카드 <select id="players" required></select></label>
+        <label>지급 사유 <input id="reason" required maxlength="180"></label>
+        <p id="selection" aria-live="polite"></p>
+        <button type="submit" id="review">지급 내용 확인</button>
+      </form>
+      <section class="audit">
+        <h2>최근 지급 기록</h2>
+        <button type="button" id="audit">기록 불러오기</button>
+        <ul id="entries"></ul>
+        <button type="button" id="older" hidden>이전 내역 더 보기</button>
+      </section>
+    </section>
+    <dialog id="confirm">
+      <form method="dialog">
+        <h2>이 카드 한 장을 지급할까요?</h2>
+        <p id="confirmation"></p>
+        <button type="submit">돌아가기</button>
+        <button type="button" id="send">지급</button>
+      </form>
+    </dialog>
+  </main>
+  <script type="module" src="../src/admin.js"></script>
+</body>
+</html>
