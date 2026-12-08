@@ -79,7 +79,7 @@ npm run test:rules
 - 진행 중인 시즌에 새 경기 엔진을 활성화하려면 웹과 Firestore 규칙 배포를 확인한 뒤 `npm run league -- activate-engine --project=tinywebdbstart-264506`을 실행한다. 서버가 기록한 적용 시각을 기준으로 킥오프별 엔진을 선택한다.
 - 확장 카드는 `stage-card-expansion`으로 등록한다. 운영 웹과 규칙이 올라간 뒤 `activate-card-expansion`을 실행하면 기존 시즌을 이어 가며 훈련, 확장 카드의 골키퍼 인식과 출시 팩을 켠다. 준비 단계에서 기존 발급 팩은 보존하고, 참가 자리마다 4개 추가 리그 중에서 뽑는 출시 팩을 한 번 만든다.
 - 카드 지급 권한을 부여하는 `authorize-card-operator --operator-email=...`은 프로젝트 관리 자격 증명과 대상자의 인증된 Google 계정을 확인한다. 운영 계약 설정의 기본값은 비활성이다.
-- 자동 개막은 [GitHub Actions](.github/workflows/season-rollover.yml)가 5분 간격으로 확인한다. 개막까지 4분 이내면 기다렸다 처리하며, GitHub 실행 대기 시간에 따라 실제 개막이 늦어질 수 있다. 작업은 GitHub의 지정한 워크플로와 이 게임 Firestore 데이터베이스에 범위를 제한한 단기 인증을 사용한다. 자동 작업을 바로 실행할 때는 GitHub Actions에서 **Open the next Touchline season**을 실행한다.
+- 결승 생중계가 끝나고 결과가 저장되면 시즌이 종료되고 다음 시즌을 연다. 첫 경기 시각은 시즌 종료 다음의 경기 가능 정시(한국 시간 08:00~22:00)다. [GitHub Actions](.github/workflows/season-rollover.yml)가 5분 간격으로 전환 가능 여부를 확인하며, 실행이 늦어져도 이미 정한 첫 경기 시각은 그대로 적용한다. 작업은 GitHub의 지정한 워크플로와 이 게임 Firestore 데이터베이스에 범위를 제한한 단기 인증을 사용한다. 즉시 확인하려면 GitHub Actions에서 **Open the next Touchline season**을 실행한다.
 - 과금 연결 없이 제공되는 Spark의 Firebase Authentication과 Firestore를 사용한다. 읽기·쓰기 사용량과 전송량은 접속자 수와 관전·리플레이 이용량에 따라 달라진다. 서버 예약 함수는 사용하지 않는다. [Firebase 요금제](https://firebase.google.com/docs/projects/billing/firebase-pricing-plans)
 
 카드 선정 기준과 원본 데이터 이용 조건은 [선수 카드 명단](data/PLAYER_CARDS_2010-11.md)에 있다.

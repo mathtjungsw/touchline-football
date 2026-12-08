@@ -135,7 +135,8 @@ function renderFixture() {
     const registered=state.season?.waitingTeams?.some(team=>team.id===store.uid);
     const seasonNote = !state.season && store.online ? '구단이 두 팀 모이면 시즌이 열립니다.' :
       registered ? '구단 등록 완료 · 다음 시즌부터 참가합니다.'+
-        (opensAt>now ? ' '+dateTime(opensAt)+' 개막 예정입니다.' : opensAt ? ' 개막을 준비 중입니다.' : '') :
+        (opensAt>now ? ' 첫 경기는 '+dateTime(opensAt)+'에 열립니다.' : opensAt ? ' 첫 경기를 준비 중입니다.' : '') :
+      opensAt ? (opensAt>now ? '다음 시즌 첫 경기 · '+dateTime(opensAt) : '다음 시즌 첫 경기를 준비 중입니다.') :
       state.waiting ? '다음 시즌 편성을 기다리고 있습니다.' :
       state.season?.format>=2 && !state.season.published ? dateTime(state.season.firstKickoff)+' 개막 · 참가 구단과 대진을 기다리고 있습니다.' :
       state.season?.format>=2 && state.season.phase!=='finished' ? '다음 경기 편성을 기다리고 있습니다.' :
@@ -643,7 +644,7 @@ function renderLeague() {
   const waiting=archived ? [] : season?.waitingTeams || [];
   q('#tl-next-season').hidden=!opensAt && !waiting.length;
   q('#tl-next-season-time').hidden=!opensAt;
-  q('#tl-next-season-time').textContent=opensAt>now ? '다음 시즌 개막 예정 · '+dateTime(opensAt) : '다음 시즌 개막을 준비 중입니다.';
+  q('#tl-next-season-time').textContent=opensAt>now ? '다음 시즌 첫 경기 · '+dateTime(opensAt) : '다음 시즌 첫 경기를 준비 중입니다.';
   q('#tl-waiting-teams').hidden=!waiting.length;
   q('#tl-waiting-names').innerHTML=waiting.map(team=>'<li>'+clubButton(team.id,team.name)+'</li>').join('');
   q('#tl-regular-format').hidden=season?.format!==3;

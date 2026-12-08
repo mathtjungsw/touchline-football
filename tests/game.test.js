@@ -7,7 +7,7 @@ import {
   scoreAt, seasonFinished, simulateMatch, slots, standings, swapStarters, validateLineup,
 } from '../src/game.js';
 import {createLocalStore} from '../src/local.js';
-import {advancePlayoff,bracketRounds,matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,planRegularRound,playoffResult,regularSlot} from '../src/league.js';
+import {advancePlayoff,bracketRounds,matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,planRegularRound,playoffResult,regularSlot,seasonCompletedAt} from '../src/league.js';
 import {buildScene,sceneAt} from '../src/scene.js';
 import {FORMATIONS,legalCells,lineupSlots,moveLineupSlot,nearbyCells} from '../src/formation.js';
 import {contractLineup,quoteRenewal} from '../src/contracts.js';
@@ -56,15 +56,23 @@ const memory=()=>{
   return {getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)};
 };
 
-test('the next season opens an hour after the last official match is over and saved',()=>{
-  const kickoff=Date.parse('2026-12-07T13:00:00+09:00');
+test('the final closes the season and fixes opening day at the next playable hour',()=>{
+  const kickoff=Date.parse('2026-12-08T15:00:00+09:00');
   const fixture={id:'p2m1',kickoff,home:'t0',away:'t1'};
   const season={phase:'playoff',playoff:2,pending:0,byMatch:{p2m1:fixture}};
   const result={home:fixture.home,away:fixture.away,homeGoals:1,awayGoals:0,
     settledAt:{toMillis:()=>kickoff+5000}};
-  assert.equal(nextSeasonOpening(season,result),Date.parse('2026-12-07T14:02:00+09:00'));
-  assert.equal(nextSeasonOpening({...season,phase:'finished'},{...result,settledAt:{toMillis:()=>kickoff+LIVE_MS+5000}}),
-    kickoff+LIVE_MS+5000+3600000);
+  const firstKickoff=Date.parse('2026-12-08T16:00:00+09:00');
+  assert.equal(seasonCompletedAt(season,result),kickoff+LIVE_MS);
+  assert.equal(nextSeasonOpening(season,result),firstKickoff);
+  const finished={...season,phase:'finished'};
+  const settledAt=Date.parse('2026-12-08T15:11:20+09:00');
+  const saved={...result,settledAt:{toMillis:()=>settledAt}};
+  assert.equal(seasonCompletedAt(finished,saved),settledAt);
+  assert.equal(nextSeasonOpening(finished,saved),firstKickoff);
+  const overnight=Date.parse('2026-12-08T22:00:00+09:00');
+  assert.equal(nextSeasonOpening({...season,byMatch:{p2m1:{...fixture,kickoff:overnight}}},result),
+    Date.parse('2026-12-09T08:00:00+09:00'));
   assert.equal(nextSeasonOpening({...season,pending:1},result),null);
   assert.equal(nextSeasonOpening({...season,closedAt:kickoff+LIVE_MS},result),null);
   assert.equal(nextSeasonOpening(season,{...result,homeGoals:0}),null);

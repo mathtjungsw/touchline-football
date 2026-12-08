@@ -1,6 +1,5 @@
 import { readFile } from 'node:fs/promises';
 import { randomBytes, randomFillSync } from 'node:crypto';
-import { setTimeout as sleep } from 'node:timers/promises';
 import { applicationDefault, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
@@ -8,7 +7,7 @@ import {
   carriedLineup,createStarter,defaultLineup,ENGINE_VERSION,EXCHANGES_PER_POSITION,lineupPolicy,LIVE_MS,MILESTONES,packFor,
   POSITIONS,roundKickoff,seasonFinished,simulateMatch,validateLineup,
 } from '../src/game.js';
-import {matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,playoffResult,seasonMembers} from '../src/league.js';
+import {matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,playoffResult,seasonCompletedAt,seasonMembers} from '../src/league.js';
 
 const [, , command, ...argv] = process.argv;
 const args = Object.fromEntries(argv.map(arg => arg.slice(2).split(/=(.*)/s).slice(0,2)));
@@ -42,7 +41,7 @@ function prepareSeasonPacks(batch,code,seasonId,format=1) {
   }
 }
 
-async function carrySubmissions(tx,people,fromNumber,knownSeason) {
+async function carrySubmissions(tx,people,fromNumber,knownSeason,cutoff=Infinity) {
   const snapshots=new Map(knownSeason ? [[knownSeason.number,Promise.resolve(knownSeason)]] : []);
   const getSeason=number=>{
     if (!snapshots.has(number)) snapshots.set(number,tx.get(db.doc('seasons/s'+number)).then(snap=>snap.data()));
@@ -56,7 +55,8 @@ async function carrySubmissions(tx,people,fromNumber,knownSeason) {
       if (!season) continue;
       if (season.closedAt && club.createdAt?.toMillis()>season.closedAt) break;
       const ref=db.collection('seasons').doc(season.id).collection('lineups').doc(uid).collection('entries');
-      const latest=(await tx.get(ref.orderBy('at','desc').limit(1))).docs[0]?.data();
+      const eligible=Number.isFinite(cutoff) ? ref.where('at','<',Timestamp.fromMillis(cutoff)) : ref;
+      const latest=(await tx.get(eligible.orderBy('at','desc').limit(1))).docs[0]?.data();
       const options=[{lineup:latest?.lineup,at:latest?.at?.toMillis()},carriedLineup(season,uid)];
       const saved=options.find(entry=>Number.isFinite(entry?.at) && validateLineup(entry.lineup,club.owned,cards));
       if (saved) return [uid,saved];
@@ -96,8 +96,8 @@ async function init() {
 
 async function startSeason(expectedSeasonId) {
   const now = Date.now();
-  const firstKickoff = args['first-kickoff'] ? Date.parse(args['first-kickoff']) : nextOnlineSlot(now);
-  if (!Number.isFinite(firstKickoff) || firstKickoff!==nextOnlineSlot(firstKickoff-1)) {
+  const requestedKickoff = args['first-kickoff'] ? Date.parse(args['first-kickoff']) : nextOnlineSlot(now);
+  if (!Number.isFinite(requestedKickoff) || requestedKickoff!==nextOnlineSlot(requestedKickoff-1)) {
     throw new Error('한국 시간 오전 8시부터 밤 10시까지의 정시를 지정해 주세요.');
   }
   const outcome = await db.runTransaction(async tx=>{
@@ -112,15 +112,19 @@ async function startSeason(expectedSeasonId) {
     ]);
     const people = clubList.docs;
     if (people.length>8) throw new Error('등록된 구단은 최대 8개입니다.');
-    if (args['first-kickoff'] && previous?.format>=2 && !previous.closedAt && previous.firstKickoff===firstKickoff) {
+    if (!expectedSeasonId && args['first-kickoff'] && previous?.format>=2 && !previous.closedAt && previous.firstKickoff===requestedKickoff) {
       return {season:previous,clubs:people.length,unchanged:true};
     }
-    if (firstKickoff<=now) throw new Error('개막 시각은 현재 시각 이후여야 합니다.');
+    if (!expectedSeasonId && requestedKickoff<=now) throw new Error('개막 시각은 현재 시각 이후여야 합니다.');
     const previousResults = previous ? await tx.get(previousDoc.ref.collection('results')) : null;
     const results = Object.fromEntries((previousResults?.docs || []).map(doc=>[doc.id,doc.data()]));
+    let openedAt=now;
+    let firstKickoff=requestedKickoff;
     if (expectedSeasonId) {
-      const opensAt=nextSeasonOpening(previous,results.p2m1);
-      if (!opensAt || opensAt>now || previous.fixtures.some(fixture=>!results[fixture.id])) return null;
+      const completedAt=seasonCompletedAt(previous,results.p2m1);
+      if (completedAt===null || completedAt>now || previous.fixtures.some(fixture=>!results[fixture.id])) return null;
+      openedAt=completedAt;
+      firstKickoff=nextSeasonOpening(previous,results.p2m1);
     }
     const finished = !!expectedSeasonId || !previous || seasonFinished(previous,results,now);
     if (!finished && !argv.includes('--close-current')) throw new Error('이전 시즌의 모든 경기가 종료되어야 합니다.');
@@ -143,8 +147,8 @@ async function startSeason(expectedSeasonId) {
         for (const id of [fixture.home,fixture.away]) regularPlayed.set(id,(regularPlayed.get(id)||0)+1);
       }
     }
-    const season = {...newOnlineSeason(previous ? previous.number+1 : 1,now,firstKickoff),
-      lineupEffectiveAt:firstKickoff,carriedLineups:await carrySubmissions(tx,people,previous?.number || 0,previous)};
+    const season = {...newOnlineSeason(previous ? previous.number+1 : 1,openedAt,firstKickoff),
+      lineupEffectiveAt:firstKickoff,carriedLineups:await carrySubmissions(tx,people,previous?.number || 0,previous,firstKickoff)};
     if (previous) {
       const oldRoster=roster.data()?.members || {};
       const cutoff=finished && !(previous.format>=2) && previous.rolling ?
@@ -161,7 +165,7 @@ async function startSeason(expectedSeasonId) {
         tx.set(previousDoc.ref.collection('table').doc(id),{p:count,lastMatch});
       }
       const fixtures = previous.fixtures.map(f=>complete[f.id] ? f : {...f,cancelled:true});
-      tx.update(previousDoc.ref,{teams,byeSlots,fixtures,closedAt:now,earlyClose:!finished,
+      tx.update(previousDoc.ref,{teams,byeSlots,fixtures,closedAt:openedAt,earlyClose:!finished,
         ...(expectedSeasonId ? {phase:'finished',champion:matchWinner(results.p2m1)} : {})});
     }
     tx.create(db.doc('seasons/'+season.id),season);
@@ -200,16 +204,8 @@ async function autoStartSeason() {
     return;
   }
   const finalResult=(await previousRef.collection('results').doc('p2m1').get()).data();
-  const opensAt=nextSeasonOpening(previous,finalResult);
-  if (!opensAt) return;
-  const delay=opensAt-Date.now();
-  const waitMinutes=Number(args['wait-minutes'] || 0);
-  if (!Number.isFinite(waitMinutes) || waitMinutes<0 || waitMinutes>8) throw new Error('대기 시간은 0분부터 8분까지 지정할 수 있습니다.');
-  if (delay>waitMinutes*60_000) {
-    console.log('다음 시즌 개막 예정 '+new Date(opensAt).toISOString());
-    return;
-  }
-  if (delay>0) await sleep(delay);
+  const completedAt=seasonCompletedAt(previous,finalResult);
+  if (completedAt===null || completedAt>Date.now()) return;
   await startSeason(id);
 }
 async function updateOpponentSchedule() {
