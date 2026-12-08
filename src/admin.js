@@ -2,7 +2,7 @@ import {initializeApp} from 'firebase/app';
 import {connectAuthEmulator,getAuth,GoogleAuthProvider,onAuthStateChanged,signInWithPopup,signOut} from 'firebase/auth';
 import {collection,connectFirestoreEmulator,doc,getDocFromServer,getDocsFromServer,getFirestore,limit,orderBy,query,startAfter} from 'firebase/firestore';
 import {emulatorProject,firebaseConfig} from './firebase-settings.js';
-import {grantRandomCard,saveGrantJob} from './card-grants.js';
+import {grantedCards,grantRandomCards,saveGrantJob} from './card-grants.js';
 import dataset from '../data/players-2010-11.json';
 
 const emulated=location.hostname==='127.0.0.1' && new URLSearchParams(location.search).get('online')==='emulator';
@@ -15,6 +15,7 @@ if (emulated) {
 const byId=new Map(dataset.cards.map(card=>[card.id,card]));
 const deck=[...byId.keys()];
 const $=id=>document.getElementById(id);
+$('quantity').max=deck.length;
 const grants=collection(db,'cardGrants');
 const errorText=error=>error.code==='permission-denied' || error.code==='auth/popup-blocked' ?
   (error.code==='permission-denied'?'지급 권한을 확인해 주세요.':'로그인 창 팝업을 허용해 주세요.') : '연결을 확인하고 다시 시도해 주세요.';
@@ -22,12 +23,24 @@ const setStatus=text=>{$('status').textContent=text;};
 let clubs={}, selected=new Set(), request, pending, auditCursor, paying=false;
 const storageKey=operator=>'touchline-grants:'+operator;
 const clubLabel=uid=>clubs[uid]?.name||'구단';
+const cardName=id=>byId.get(id)?.nameKo||id;
+function showCardNames(item,cards) {
+  if (cards.length===1) item.append(' · '+cardName(cards[0]));
+  if (cards.length>1) {
+    const details=document.createElement('details'), summary=document.createElement('summary'), list=document.createElement('p');
+    summary.textContent='지급 선수 보기';
+    list.textContent=cards.map(cardName).join(', ');
+    details.append(summary,list);
+    item.append(details);
+  }
+}
 function selection() {
   $('selection').textContent=Object.keys(clubs).length+'개 등록 구단 중 '+selected.size+'개 선택';
   $('review').disabled=paying || !!pending || !selected.size;
   $('all').disabled=paying || !!pending || !Object.keys(clubs).length;
   $('resume').hidden=!pending;
   $('resume').disabled=paying;
+  $('quantity').disabled=paying || !!pending;
 }
 function filterClubs() {
   const term=$('club-search').value.trim().toLowerCase();
@@ -84,6 +97,12 @@ $('grant-form').onsubmit=async event=>{
   const operator=auth.currentUser?.uid, reason=$('reason').value.trim(), all=event.submitter?.id==='all';
   if (paying || pending || !operator) return;
   if (!reason) { setStatus('지급 사유를 입력하세요.'); $('reason').focus(); return; }
+  const quantity=$('quantity').valueAsNumber;
+  if (!Number.isSafeInteger(quantity) || quantity<1 || quantity>deck.length) {
+    setStatus('구단당 지급 수량을 1장부터 '+deck.length+'장까지 입력하세요.');
+    $('quantity').focus();
+    return;
+  }
   const chosen=[...selected];
   paying=true;
   selection();
@@ -100,8 +119,8 @@ $('grant-form').onsubmit=async event=>{
   }
   const targets=all?Object.keys(clubs):chosen.filter(id=>clubs[id]);
   if (!targets.length) { setStatus('지급 대상 구단을 선택하세요.'); return; }
-  request={id:doc(collection(db,'cardGrantJobs')).id,operator,targets,reason};
-  $('confirmation').textContent=targets.length+'개 구단 · 구단당 1장 · '+reason;
+  request={id:doc(collection(db,'cardGrantJobs')).id,operator,targets,reason,quantity};
+  $('confirmation').textContent=targets.length+'개 구단 · 구단당 '+quantity+'장 · 총 최대 '+(targets.length*quantity)+'장 · '+reason;
   $('confirm-clubs').replaceChildren(...targets.map(uid=>{
     const item=document.createElement('li');
     item.textContent=clubLabel(uid);
@@ -115,7 +134,7 @@ async function pay(job) {
   try { localStorage.setItem(storageKey(job.operator),JSON.stringify(job)); } catch {}
   paying=true;
   selection();
-  let completed=0, empty=0;
+  let completed=0, partial=0, empty=0, total=0;
   $('job-result').hidden=false;
   $('job-entries').replaceChildren();
   setStatus('지급 요청을 처리하고 있습니다.');
@@ -125,17 +144,22 @@ async function pay(job) {
       if (auth.currentUser?.uid!==job.operator) return;
       const item=document.createElement('li');
       try {
-        const card=await grantRandomCard(db,saved,uid,deck);
-        if (card) completed++;
+        const cards=await grantRandomCards(db,saved,uid,deck);
+        total+=cards.length;
+        if (cards.length===saved.quantity) completed++;
+        else if (cards.length) partial++;
         else empty++;
-        item.textContent=clubLabel(uid)+' · '+(card?(byId.get(card)?.nameKo||card)+' 지급 완료':'지급 가능한 카드 없음');
+        item.textContent=clubLabel(uid)+' · '+(cards.length?cards.length+'장 지급':'지급 가능한 카드 없음')+
+          (cards.length && cards.length<saved.quantity?' / 요청 '+saved.quantity+'장':'');
+        showCardNames(item,cards);
       } catch {
         item.textContent=clubLabel(uid)+' · 다시 시도 필요';
       }
       $('job-entries').append(item);
     }
-    const remaining=saved.targets.length-completed-empty;
-    setStatus('지급 완료 '+completed+'곳 · 후보 없음 '+empty+'곳'+(remaining?' · 다시 시도 '+remaining+'곳':''));
+    const remaining=saved.targets.length-completed-partial-empty;
+    setStatus('총 '+total+'장 지급 · 완료 '+completed+'곳'+(partial?' · 일부 지급 '+partial+'곳':'')+
+      ' · 후보 없음 '+empty+'곳'+(remaining?' · 다시 시도 '+remaining+'곳':''));
     if (!remaining) {
       pending=undefined;
       try { localStorage.removeItem(storageKey(job.operator)); } catch {}
@@ -157,8 +181,10 @@ async function audit(older) {
     for (const row of snap.docs) {
       const data=row.data();
       const item=document.createElement('li');
+      const cards=grantedCards(data);
       item.textContent=[data.at.toDate().toLocaleString('ko-KR',{timeZone:'Asia/Seoul'}),clubs[data.uid]?.name||'구단',
-        data.card ? byId.get(data.card)?.nameKo||'선수' : '지급 가능한 카드 없음',data.reason].join(' · ');
+        cards.length ? cards.length+'장 지급' : '지급 가능한 카드 없음',data.reason].join(' · ');
+      showCardNames(item,cards);
       $('entries').append(item);
     }
     auditCursor=snap.docs.at(-1);

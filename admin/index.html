@@ -19,6 +19,7 @@
         <h2>무작위 선수 카드 지급</h2>
         <label>구단 검색 <input type="search" id="club-search" placeholder="구단명 또는 구단주명"></label>
         <fieldset><legend>대상 구단</legend><div id="clubs"></div></fieldset>
+        <label>구단당 지급 수량 <input type="number" id="quantity" min="1" step="1" value="1" inputmode="numeric" required></label>
         <label>지급 사유 <input id="reason" required maxlength="180"></label>
         <p id="selection" aria-live="polite"></p>
         <div class="actions">
@@ -37,9 +38,10 @@
     </section>
     <dialog id="confirm">
       <form method="dialog">
-        <h2>구단별로 카드 한 장을 지급할까요?</h2>
+        <h2>선수 카드를 지급할까요?</h2>
         <p id="confirmation"></p>
         <ul id="confirm-clubs"></ul>
+        <p>보유하지 않은 카드가 부족한 구단에는 가능한 수량만 지급합니다.</p>
         <button type="submit">돌아가기</button>
         <button type="button" id="send">지급</button>
       </form>

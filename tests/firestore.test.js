@@ -8,7 +8,7 @@ import {advancePlayoff,newOnlineSeason,nextOnlineSlot,planRegularRound,playoffRe
 import {FORMATIONS,moveLineupSlot} from '../src/formation.js';
 import {onlineWorkshop} from '../src/workshop-store.js';
 import {DAY_MS} from '../src/training.js';
-import {grantRandomCard,saveGrantJob} from '../src/card-grants.js';
+import {grantedCards,grantRandomCards,saveGrantJob} from '../src/card-grants.js';
 
 const data=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8')).cards;
 const cards=new Map(data.map(card=>[card.id,card]));
@@ -36,7 +36,9 @@ test('trainer, operator grant and disabled contract writes work through the Fire
   try {
     await env.clearFirestore();
     const current=Date.now(), target=cards.get(owned[12]), skill='finishing';
-    const additional=data.find(card=>card.league==='DEU-BL');
+    const additions=data.filter(card=>card.league==='DEU-BL').slice(0,3);
+    const additionalIds=additions.map(card=>card.id);
+    const deck=[...owned,...additionalIds];
     const user=env.authenticatedContext('coach').firestore();
     const operator=env.authenticatedContext('admin',{touchlineAdmin:true}).firestore();
     const settings={seasonId:'s3',trainingEffectiveAt:current-1,starterIds:owned,contractsEnabled:false};
@@ -44,11 +46,11 @@ test('trainer, operator grant and disabled contract writes work through the Fire
       await env.withSecurityRulesDisabled(async ctx=>{
         const admin=ctx.firestore(), batch=writeBatch(admin);
         batch.set(doc(admin,'system','league'),{...settings,contractsEnabled,contractsEffectiveAt:current-100*DAY_MS});
-        batch.set(doc(admin,'system','cardTiers'),{cards:Object.fromEntries([...owned,additional.id].map(id=>[id,cards.get(id).tier]))});
+        batch.set(doc(admin,'system','cardTiers'),{cards:Object.fromEntries(deck.map(id=>[id,cards.get(id).tier]))});
         batch.set(doc(admin,'system','roster'),{members:{coach:{name:'훈련 구단'},rival:{name:'상대 구단'}}});
         if (!ready) batch.set(doc(admin,'clubs','coach'),{owned:lineup.ids.concat(owned.filter(id=>!lineup.ids.includes(id))),lineupHead:{ids:lineup.ids}});
         if (!ready) batch.set(doc(admin,'clubs','rival'),{owned});
-        for (const player of [target,additional]) batch.set(doc(admin,'catalog',player.id),
+        for (const player of [target,...additions]) batch.set(doc(admin,'catalog',player.id),
           {position:player.position,attributes:player.attributes,tier:player.tier});
         if (ready) batch.update(doc(admin,'workshops','coach','players',target.id),{started:Timestamp.fromMillis(current-11*DAY_MS)});
         await batch.commit();
@@ -86,29 +88,63 @@ test('trainer, operator grant and disabled contract writes work through the Fire
 
     await assertFails(getDoc(doc(user,'cardGrants','release')));
     await assertSucceeds(getDoc(doc(operator,'system','roster')));
-    const job={id:'ReleaseGrantJob00001',targets:['coach','rival'],operator:'admin',reason:'에뮬레이터 확인'};
-    const deck=[...owned,additional.id];
+    const job={id:'ReleaseGrantJob00001',targets:['coach','rival'],operator:'admin',reason:'에뮬레이터 확인',quantity:2};
     await assertFails(saveGrantJob(user,job));
     await assertFails(saveGrantJob(operator,{...job,targets:['missing']}));
+    await assertFails(saveGrantJob(operator,{...job,quantity:0}));
+    await assertFails(saveGrantJob(operator,{...job,quantity:deck.length+1}));
     await assertSucceeds(saveGrantJob(operator,job));
-    assert.deepEqual((await saveGrantJob(operator,{...job,targets:['coach']})).targets,job.targets);
+    assert.deepEqual(await saveGrantJob(operator,{...job,targets:['coach'],quantity:1}),job);
     await assertFails(setDoc(doc(operator,'cardGrants','legacy'),{
-      uid:'coach',card:additional.id,reason:'검증',operator:'admin',at:serverTimestamp(),
+      uid:'coach',card:additionalIds[0],reason:'검증',operator:'admin',at:serverTimestamp(),
     }));
-    await assertFails(setDoc(doc(operator,'cardGrants',job.id+'_coach'),{
-      job:job.id,uid:'coach',card:'',reason:job.reason,operator:'admin',at:serverTimestamp(),
-    }));
+    const old=(await getDoc(doc(user,'clubs','coach'))).data().owned;
+    async function incorrectGrant(picks) {
+      const receipt=job.id+'_coach';
+      const batch=writeBatch(operator);
+      batch.update(doc(operator,'clubs','coach'),{owned:[...old,...picks],lastGrant:receipt});
+      batch.set(doc(operator,'cardGrants',receipt),{
+        job:job.id,uid:'coach',cards:picks,reason:job.reason,operator:'admin',at:serverTimestamp(),
+      });
+      return batch.commit();
+    }
+    await assertFails(incorrectGrant(additionalIds.slice(0,1)));
+    await assertFails(incorrectGrant(additionalIds));
+    await assertFails(incorrectGrant([additionalIds[0],additionalIds[0]]));
+    await assertFails(incorrectGrant([additionalIds[0],owned[0]]));
+    await assertFails(incorrectGrant([additionalIds[0],'unknown-card']));
     const payouts=await Promise.all([
-      grantRandomCard(operator,job,'coach',deck),
-      grantRandomCard(operator,job,'coach',deck),
-      grantRandomCard(operator,job,'rival',deck),
+      grantRandomCards(operator,job,'coach',deck),
+      grantRandomCards(operator,job,'coach',deck),
+      grantRandomCards(operator,job,'rival',deck),
     ]);
-    assert.deepEqual(payouts,[additional.id,additional.id,additional.id]);
-    assert((await getDoc(doc(user,'clubs','coach'))).data().owned.includes(additional.id));
-    assert.equal((await getDoc(doc(user,'clubs','coach'))).data().owned.length,owned.length+1);
+    assert.deepEqual(payouts[0],payouts[1]);
+    for (const picked of payouts) {
+      assert.equal(new Set(picked).size,2);
+      assert(picked.every(card=>additionalIds.includes(card)));
+    }
+    assert.equal((await getDoc(doc(user,'clubs','coach'))).data().owned.length,owned.length+2);
     const nextJob={...job,id:'ReleaseGrantJob00002',targets:['coach']};
     await saveGrantJob(operator,nextJob);
-    assert.equal(await grantRandomCard(operator,nextJob,'coach',deck),'');
+    assert.deepEqual(await grantRandomCards(operator,nextJob,'coach',deck),additionalIds.filter(id=>!payouts[0].includes(id)));
+    const emptyJob={...nextJob,id:'ReleaseGrantJob00003'};
+    await saveGrantJob(operator,emptyJob);
+    assert.deepEqual(await grantRandomCards(operator,emptyJob,'coach',deck),[]);
+    const legacyJob={id:'ReleaseGrantJob00004',targets:['rival'],operator:'admin',reason:'이전 버전 지급'};
+    await assertSucceeds(setDoc(doc(operator,'cardGrantJobs',legacyJob.id),{
+      targets:legacyJob.targets,reason:legacyJob.reason,operator:legacyJob.operator,at:serverTimestamp(),
+    }));
+    const legacyId=legacyJob.id+'_rival';
+    const legacyCard=additionalIds.find(id=>!payouts[2].includes(id));
+    const legacyBatch=writeBatch(operator);
+    legacyBatch.update(doc(operator,'clubs','rival'),{owned:[...owned,...payouts[2],legacyCard],lastGrant:legacyId});
+    legacyBatch.set(doc(operator,'cardGrants',legacyId),{
+      job:legacyJob.id,uid:'rival',card:legacyCard,reason:legacyJob.reason,operator:'admin',at:serverTimestamp(),
+    });
+    await assertSucceeds(legacyBatch.commit());
+    assert.equal((await saveGrantJob(operator,legacyJob)).quantity,1);
+    assert.deepEqual(grantedCards((await getDoc(doc(operator,'cardGrants',legacyId))).data()),[legacyCard]);
+    assert.deepEqual(await grantRandomCards(operator,legacyJob,'rival',deck),[legacyCard]);
 
     const materials=owned.filter(id=>!lineup.ids.includes(id) && id!==target.id).slice(0,2);
     const renew=async ()=>{

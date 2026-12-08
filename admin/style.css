@@ -22,3 +22,5 @@ form,.audit{padding:1rem;border:1px solid #325549;border-radius:12px}
 fieldset{border:1px solid #517468;border-radius:7px}
 .actions{flex-wrap:wrap}
 #job-result{margin-top:1rem}
+#quantity{width:8rem}
+#confirm ul{max-height:12rem;overflow-y:auto}
