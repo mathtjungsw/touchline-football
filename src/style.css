@@ -147,6 +147,40 @@
   #touchline .tl-player-card .tl-overall{grid-area:auto;font-size:29px}
   #touchline .tl-card-art{min-height:62px;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:5px;background:repeating-linear-gradient(135deg,transparent 0 7px,var(--surface-hi) 7px 8px),var(--soft);color:var(--accent);font-size:37px;font-weight:760}
   #touchline .tl-packs{max-width:760px;display:grid;grid-template-columns:minmax(0,1fr) minmax(190px,36%);gap:13px}
+  #touchline .tl-shop-banner{position:relative;isolation:isolate;max-width:760px;margin-bottom:13px;
+    background:#0b1610;color:#f6fff0;border-color:#37533e}
+  #touchline .tl-shop-art{position:absolute;inset:0 0 0 auto;width:60%;height:100%;object-fit:cover;object-position:center;z-index:-2}
+  #touchline .tl-shop-banner::before{content:"";position:absolute;inset:0;z-index:-1;
+    background:linear-gradient(90deg,#0b1610 34%,#0b1610ed 43%,#0b161036 62%,transparent 85%)}
+  #touchline .tl-shop-copy{display:grid;justify-items:start;gap:9px;padding:clamp(18px,4.4vw,31px)}
+  #touchline .tl-shop-copy h2{font-size:clamp(21px,4vw,32px);line-height:1.2;letter-spacing:-.055em;font-weight:800;word-break:keep-all}
+  #touchline .tl-shop-copy p{font-size:13px;color:#e0edda}
+  #touchline .tl-shop-copy .tl-primary{min-height:44px;margin-block:4px 2px;background:#c8f591;box-shadow:0 2px 14px #07190960}
+  #touchline .tl-shop-copy .tl-primary:focus-visible{outline-color:#dcffc1}
+  #touchline .tl-shop-copy button span{margin-inline-start:.48em;font-size:11px;font-weight:700;color:#29443a}
+  #touchline .tl-shop-copy .tl-shop-note{font-size:13px;color:#d1decf}
+  #touchline .tl-shop-note small{font-size:10px}
+  #touchline .tl-overlay:has(.tl-shop-options){position:fixed;place-items:center;padding:14px}
+  #touchline .tl-overlay:has(.tl-shop-options) .tl-dialog{width:min(100%,440px)}
+  #touchline .tl-shop-options{min-width:0;display:grid;gap:7px;margin:0;padding:0;border:0}
+  #touchline .tl-shop-options legend{margin-bottom:6px;padding:0;color:var(--muted);font-size:12px;font-weight:700}
+  #touchline .tl-dialog .tl-shop-option{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:9px;
+    padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--surface-hi);color:var(--text);cursor:pointer}
+  #touchline .tl-shop-option:has(:checked){background:var(--soft);border-color:var(--accent)}
+  #touchline .tl-dialog .tl-shop-option input{width:16px;min-height:0;margin:0;padding:0;accent-color:var(--accent)}
+  #touchline .tl-shop-option strong{display:block;font-size:16px;line-height:1.35}
+  #touchline .tl-shop-option span span{font-size:12px;color:var(--muted)}
+  #touchline .tl-shop-option b{font-size:15px;font-variant-numeric:tabular-nums;white-space:nowrap}
+  #touchline .tl-shop-payment{display:grid;gap:4px;padding:9px 10px;border-radius:7px;background:var(--surface-hi)}
+  #touchline .tl-shop-payment h3{margin:0;font-size:13px}
+  #touchline .tl-shop-payment p{font-size:12px;word-break:keep-all}
+  @media(max-width:520px){
+    #touchline .tl-shop-art{width:58%;object-fit:contain;object-position:center top}
+    #touchline .tl-shop-banner::before{background:linear-gradient(90deg,#0b1610 29%,#0b1610bd 50%,transparent 96%)}
+    #touchline .tl-shop-copy h2{max-width:9em}
+    #touchline .tl-shop-copy p{max-width:14em}
+    #touchline .tl-shop-copy .tl-shop-note{max-width:none}
+  }
   #touchline .tl-pack-box{min-height:286px;padding:16px;display:grid;place-items:center;gap:12px;text-align:center}
   #touchline .tl-pack-art{isolation:isolate;position:relative;display:grid;align-content:center;justify-items:center;width:130px;height:158px;border:1px solid #e0f7acaa;border-radius:10px;background:linear-gradient(145deg,#324b28,#183226 63%,#0d2218);color:#e1ffae;box-shadow:0 8px 24px #101d1b4d;transform:rotate(-5deg);letter-spacing:.06em;font-size:20px;font-weight:760}
   #touchline .tl-pack-art::before{content:"";inset:5px;position:absolute;z-index:-1;background:repeating-linear-gradient(135deg,transparent 0 13px,#d1faa31c 13px 14px);border:1px solid #d3f39c33;border-radius:7px}

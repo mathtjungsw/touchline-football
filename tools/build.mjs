@@ -40,6 +40,7 @@ const adminPage=await readFile(new URL('admin/index.html',root),'utf8');
 await Promise.all([
   writeFile(new URL('dist/index.html',root),html,'utf8'),
   writeFile(new URL('dist/practice.html',root),gameHtml(practice),'utf8'),
+  cp(new URL('public/pack-shop.webp',root),new URL('dist/pack-shop.webp',root)),
   writeFile(new URL('dist/admin/index.html',root),adminPage.replace(
     '<script type="module" src="../src/admin.js"></script>','<script defer src="./app.js"></script>'),'utf8'),
   writeFile(new URL('dist/admin/app.js',root),admin.outputFiles[0].text,'utf8'),

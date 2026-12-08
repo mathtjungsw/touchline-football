@@ -15,6 +15,7 @@ import {COACH_NAMES,discountFor,growthAt,improveCard,trainingEnds} from './train
 import {completedHistory} from './workshop-store.js';
 import {CONTRACT_COST,CONTRACT_POINTS,contractEnd,quoteRenewal} from './contracts.js';
 import {lineupStrength} from './lineup-strength.js';
+import {openPackShop} from './pack-shop.js';
 
 const root = document.getElementById('touchline');
 const q = selector => root.querySelector(selector);
@@ -871,6 +872,7 @@ root.addEventListener('click',event=>{
     case 'logout': closeDialog(); void perform(store.logout); break;
     case 'settings':settings(); break;
     case 'close':closeDialog(); break;
+    case 'pack-shop': openPackShop(openDialog,q('#tl-dialog'),state.club.name); break;
     case 'auto-lineup': {
       swapFrom=null;
       const lineup=autoLineup(state.draft,state.club.owned,{get:ownCard,has:id=>cards.has(id)},locked);
