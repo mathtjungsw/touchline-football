@@ -12,7 +12,7 @@ import {buildScene,sceneAt} from '../src/scene.js';
 import {FORMATIONS,legalCells,lineupSlots,moveLineupSlot,nearbyCells} from '../src/formation.js';
 import {contractLineup,quoteRenewal} from '../src/contracts.js';
 import {DAY_MS,discountFor,growthAt,improveCard,trainingEnds} from '../src/training.js';
-import {crossedGoal} from '../src/viewer.js';
+import {crossedGoal,placeMatchLabel} from '../src/viewer.js';
 import {lineupStrength} from '../src/lineup-strength.js';
 
 const dataset=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8'));
@@ -29,6 +29,16 @@ test('goal effects start on a playback crossing and can play after rewinding',()
   assert.equal(crossedGoal(events,89,90),events[0]);
   assert.equal(crossedGoal(events,175,190),events[2]);
   assert.equal(crossedGoal(events,175,271),undefined);
+});
+test('pitch labels find a nearby edge when a scoreboard covers the usual positions',()=>{
+  const point={x:130,y:42}, label={w:64,h:14}, canvas={width:844,height:390};
+  const marker={x:120,y:32,w:20,h:20}, hud={x:10,y:8,w:256,h:77};
+  const standard=placeMatchLabel(point,label,10,canvas,[marker],[]);
+  assert.equal(standard.y,55);
+  const placement=placeMatchLabel(point,label,10,canvas,[marker],[hud]);
+  assert(placement.y>=hud.y+hud.h);
+  assert(placement.y<hud.y+hud.h+8);
+  assert(placement.x>=0 && placement.x+placement.w<=canvas.width);
 });
 test('team strength averages the actual 11 slots using the selected club cards',()=>{
   const result=lineupStrength(base,id=>cards.get(id));

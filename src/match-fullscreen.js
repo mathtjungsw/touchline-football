@@ -12,6 +12,7 @@ export function createMatchFullscreen(root) {
     button.textContent=expanded?'전체화면 종료':'전체화면';
     button.setAttribute('aria-pressed',String(!!expanded));
     hint.hidden=!(expanded && portrait.matches && touch.matches);
+    stage.classList.toggle('tl-view-overlay',!!expanded && touch.matches && !portrait.matches);
   }
 
   function exitNative() {

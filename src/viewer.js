@@ -9,6 +9,39 @@ export function crossedGoal(events,previous,second) {
   if (!Number.isFinite(previous) || second<=previous) return undefined;
   return events.findLast(event=>event.kind==='goal' && event.at>previous && event.at<=second && second-event.at<=90);
 }
+const overlap=(a,b)=>Math.max(0,Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x))*
+  Math.max(0,Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y));
+
+export function placeMatchLabel(point,{w,h},radius,{width,height},occupied,overlays) {
+  const offsets=[[0,radius+3],[0,-radius-h-3],[radius+w/2+3,-h/2],[-radius-w/2-3,-h/2],
+    [radius+4,radius+3],[-radius-4,radius+3],[0,2*radius+h+2],[0,-2*radius-2*h-2]];
+  let best,crowding=Infinity,covered=Infinity;
+  function compare(x,y) {
+    const candidate={x:Math.max(2,Math.min(width-w-2,x)),y:Math.max(2,Math.min(height-h-2,y)),w,h};
+    const behindHud=overlays.reduce((total,box)=>total+overlap(candidate,box),0);
+    if (behindHud>covered) return false;
+    const blocked=occupied.reduce((total,box)=>total+overlap(candidate,box),0);
+    if (behindHud<covered || blocked<crowding) {
+      best=candidate;
+      covered=behindHud;
+      crowding=blocked;
+    }
+    return !covered && !crowding;
+  }
+  for (const [dx,dy] of offsets) {
+    if (compare(point.x+dx-w/2,point.y+dy)) return best;
+  }
+  if (covered) {
+    // When a player is deep behind a banner, try the nearest edges of that banner.
+    for (const box of overlays.filter(box=>overlap(best,box)>0)) {
+      compare(point.x-w/2,box.y-h-3);
+      compare(point.x-w/2,box.y+box.h+3);
+      compare(box.x-w-3,point.y-h/2);
+      compare(box.x+box.w+3,point.y-h/2);
+    }
+  }
+  return best;
+}
 const CAPTION = {goal:'골',save:'골키퍼 선방',shot:'슈팅',build:'공격 전개'};
 const CALL = {
   pass:'선수가 패스했습니다.',intercept:'선수가 공을 가로챘습니다.',shot:'선수가 슈팅했습니다.',
@@ -22,7 +55,10 @@ const CALL = {
 export function createViewer(root, cards, clock, nameOf, onEnded) {
   const q = selector => root.querySelector(selector);
   const canvas = q('#tl-match-canvas');
+  const stage=q('#tl-match-stage');
+  const kicksLabel=q('#tl-match-kicks');
   const goalLabel=q('#tl-goal-effect');
+  const hud=[q('.tl-match-scoreboard'),q('.tl-commentary'),q('#tl-match-fullscreen'),stage.querySelector('.tl-controls'),goalLabel];
   const ctx = canvas.getContext('2d');
   let fixture, result, season, mode = '', position = 0, speed = 1, playing = false;
   let frame = 0, lastTick = 0, stopAt = MATCH_SECONDS, highlight = -1, lastEvents = '', lastStatus = '';
@@ -30,8 +66,29 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
   let nameLabels, labelWidth = 0;
   let lastDrawn, goal, goalDeadline=0, goalTimer;
   let width = 0, height = 0;
+  let overlayLayout;
   const viewOpen = () => !q('[data-page=match]').hidden;
   const active = () => fixture && result && viewOpen();
+
+  function overlays() {
+    if (!stage.classList.contains('tl-view-overlay')) {
+      overlayLayout=undefined;
+      return null;
+    }
+    if (!overlayLayout) {
+      const view=canvas.getBoundingClientRect();
+      const {paddingLeft,paddingTop,paddingRight,paddingBottom}=getComputedStyle(stage);
+      overlayLayout={
+        left:parseFloat(paddingLeft) || 0,top:parseFloat(paddingTop) || 0,
+        right:parseFloat(paddingRight) || 0,bottom:parseFloat(paddingBottom) || 0,
+        boxes:hud.flatMap(element=>{
+          const b=element.getBoundingClientRect();
+          return b.width && b.height ? [{element,x:b.left-view.left,y:b.top-view.top,w:b.width,h:b.height}] : [];
+        }),
+      };
+    }
+    return overlayLayout;
+  }
 
   function paint(snapshot) {
     if (!width || !height || !result) return;
@@ -40,8 +97,12 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
     if (canvas.width!==dw || canvas.height!==dh) { canvas.width=dw; canvas.height=dh; }
     ctx.setTransform(pixels,0,0,pixels,0,0);
     ctx.clearRect(0,0,width,height);
-    const fieldW=width*.89, fieldH=height*.86;
-    const x=f=>width*.055+f*fieldW, y=f=>height*.07+f*fieldH;
+    const layout=overlays();
+    const left=layout?.left||0, top=layout?.top||0;
+    const availableWidth=width-left-(layout?.right||0);
+    const availableHeight=height-top-(layout?.bottom||0);
+    const fieldW=availableWidth*.89, fieldH=availableHeight*.86;
+    const x=f=>left+availableWidth*.055+f*fieldW, y=f=>top+availableHeight*.07+f*fieldH;
     for (let i=0;i<10;i++) {
       ctx.fillStyle = i%2 ? '#112b2240':'#64af6121';
       ctx.fillRect(x(i/10),y(0),fieldW/10,fieldH);
@@ -76,6 +137,13 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
       ctx.restore();
     }
     const ball = {x:x(snapshot.ball[0]),y:y(snapshot.ball[1])};
+    const overlayBoxes=layout?.boxes||[];
+    for (const box of overlayBoxes) {
+      const faded=box.element.classList.contains('tl-hud-dimmed');
+      const margin=faded?15:7;
+      box.element.classList.toggle('tl-hud-dimmed',
+        ball.x>=box.x-margin && ball.x<=box.x+box.w+margin && ball.y>=box.y-margin && ball.y<=box.y+box.h+margin);
+    }
     const size=Math.max(6,Math.min(10,width*.016));
     const locations = snapshot.players.map(([px,py])=>({x:x(px),y:y(py)}));
     for (const [index,point] of locations.entries()) {
@@ -93,7 +161,7 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
         ctx.textBaseline='middle';
         ctx.fillText(String(index%11+1),cx,cy+.3);
     }
-    drawLabels(locations,ball,size);
+    drawLabels(locations,ball,size,overlayBoxes);
     ctx.beginPath();
     ctx.arc(ball.x,ball.y,Math.max(3,size*.43),0,Math.PI*2);
     ctx.fillStyle='#fffdf2';
@@ -102,14 +170,12 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
     ctx.stroke();
   }
 
-  function drawLabels(locations,ball,radius) {
+  function drawLabels(locations,ball,radius,overlayBoxes) {
     const font = width<490 ? 9 : 11;
     ctx.font='700 '+font+'px system-ui';
     ctx.textAlign='center';
     ctx.textBaseline='middle';
     const occupied = locations.concat(ball).map(({x,y})=>({x:x-radius,y:y-radius,w:2*radius,h:2*radius}));
-    const overlap = (a,b)=>Math.max(0,Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x))*
-      Math.max(0,Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y));
     if (!nameLabels || labelWidth!==width) {
       labelWidth=width;
       const fullNames = scene.ids.map(id=>cards.get(id)?.nameKo || '선수');
@@ -123,16 +189,7 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
     playerTargets = locations.map((point,index)=>{
       const {name,text,w}=nameLabels[index];
       const h = font+3;
-      const options = [[0,radius+3],[0,-radius-h-3],[radius+w/2+3,-h/2],[-radius-w/2-3,-h/2],
-        [radius+4,radius+3],[-radius-4,radius+3],[0,2*radius+h+2],[0,-2*radius-2*h-2]];
-      let best, penalty=Infinity;
-      for (const [dx,dy] of options) {
-        const candidate = {x:Math.min(width-w-2,Math.max(2,point.x+dx-w/2)),
-          y:Math.min(height-h-2,Math.max(2,point.y+dy)),w,h};
-        const area = occupied.reduce((total,box)=>total+overlap(candidate,box),0);
-        if (area<penalty) { best=candidate; penalty=area; }
-        if (!area) break;
-      }
+      const best=placeMatchLabel(point,{w,h},radius,{width,height},occupied,overlayBoxes);
       occupied.push(best);
       ctx.fillStyle='#0d261cea';
       ctx.fillRect(best.x,best.y,best.w,best.h);
@@ -182,6 +239,7 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
     clearTimeout(goalTimer);
     goal=undefined;
     goalLabel.hidden=true;
+    overlayLayout=undefined;
   }
   function redraw(second,playingFrame=false) {
     const scored=playingFrame ? crossedGoal(result.events,lastDrawn,second) : undefined;
@@ -199,8 +257,13 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
         if (active() && scene) paint(sceneAt(scene,position));
       },GOAL_EFFECT_MS);
     }
-    const score = scoreAt(result,second).join(' — ')+(result.kicks && second>=MATCH_SECONDS ? ' (승부차기 '+result.kicks.join('–')+')' : '');
+    const score = scoreAt(result,second).join(' — ');
     if (q('#tl-score').textContent!==score) q('#tl-score').textContent=score;
+    const kicks=result.kicks && second>=MATCH_SECONDS ? '승부차기 '+result.kicks.join('–') : '';
+    if (kicksLabel.textContent!==kicks) {
+      kicksLabel.textContent=kicks;
+      kicksLabel.hidden=!kicks;
+    }
     const time = timeText(second);
     if (q('#tl-match-time').textContent!==time) q('#tl-match-time').textContent=time;
     if (mode==='past') q('#tl-seek').value=Math.floor(second);
@@ -263,11 +326,16 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
     playing=false;
   }
   const resize = new ResizeObserver(entries=>{
-    width=entries[0].contentRect.width;
-    height=entries[0].contentRect.height;
+    const resizedCanvas=entries.find(entry=>entry.target===canvas);
+    if (resizedCanvas) {
+      width=resizedCanvas.contentRect.width;
+      height=resizedCanvas.contentRect.height;
+    }
+    overlayLayout=undefined;
     if (active() && scene) paint(sceneAt(scene,position));
   });
   resize.observe(canvas);
+  hud.forEach(element=>resize.observe(element));
   canvas.addEventListener('click',event=>{
     const rect = canvas.getBoundingClientRect();
     const x=event.clientX-rect.left, y=event.clientY-rect.top;
