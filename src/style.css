@@ -195,6 +195,14 @@
   #touchline .tl-table :is(th,td):nth-child(2){text-align:left;overflow-wrap:anywhere}
   #touchline .tl-table :is(th,td):last-child{padding-right:13px;font-weight:760}
   #touchline .tl-table tr.tl-own td{background:var(--soft);font-weight:730}
+  #touchline .tl-leader-tables{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;align-items:start}
+  #touchline .tl-leaders-note{margin-bottom:10px}
+  #touchline .tl-player-table :is(th,td):nth-child(3){text-align:left;overflow-wrap:anywhere}
+  #touchline .tl-player-table :is(th,td):is(:first-child,:last-child){white-space:nowrap}
+  #touchline .tl-player-table small{display:block;font-size:11px}
+  #touchline .tl-player-table .tl-leading :is(td:first-child,td:last-child){color:var(--accent);font-weight:800}
+  #touchline .tl-player-table .tl-leader-empty{text-align:left;padding-inline:13px;font-weight:500;color:var(--muted)}
+  @media(max-width:640px){#touchline .tl-leader-tables{grid-template-columns:minmax(0,1fr)}}
   #touchline .tl-fixture-line{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:5px;padding:11px 12px;border-top:1px solid var(--line);align-items:center;font-size:12px}
   #touchline .tl-matchgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(214px,26%);gap:13px;align-items:start}
   #touchline .tl-scorehead{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:8px;align-items:center;padding:12px 10px}

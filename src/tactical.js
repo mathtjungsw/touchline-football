@@ -392,6 +392,22 @@ function unpack([at,kind,actor,target,x,y]) {
   return {at,kind:ACTIONS[kind],actor,target,point:[x/1000,y/1000]};
 }
 
+export function* tacticalActions(result,seconds) {
+  if (typeof result.moves!=='string') return;
+  const limit=result.engine==='4' ? ACTIONS.length : 11;
+  let previousAt=0;
+  for (const record of result.moves.split(';')) {
+    const encoded=record.split(',').map(Number);
+    const action=unpack(encoded);
+    if (!action.kind || encoded[1]>=limit ||
+        ![action.actor,action.target].every(index=>Number.isInteger(index) && index>=0 && index<22) ||
+        !Number.isInteger(action.at) || action.at<=previousAt || action.at>seconds ||
+        action.point.some(n=>!Number.isFinite(n) || n<0 || n>1)) continue;
+    previousAt=action.at;
+    yield action;
+  }
+}
+
 export function simulateTactical(fixture,lineups,formations,cards,random,seconds,engine,growth) {
   const field=pitch(lineups,formations,cards,engine,growth);
   let state=initial(field);
@@ -449,13 +465,7 @@ export function tacticalScene(result,formations,cards,seconds) {
   let state=initial(field);
   const frames=[state];
   const calls=[];
-  const source=typeof result.moves==='string' ? result.moves.split(';') : [];
-  for (const record of source) {
-    const encoded=record.split(',').map(Number);
-    const action=unpack(encoded);
-    if (!action.kind || (!field.instructions && encoded[1]>10) || !field.players[action.actor] || !field.players[action.target] ||
-        !Number.isInteger(action.at) || action.at<=state.at || action.at>seconds ||
-        action.point.some(n=>!Number.isFinite(n) || n<0 || n>1)) continue;
+  for (const action of tacticalActions(result,seconds)) {
     const start=SHOTS.has(state.kind) || RECOVERY.has(state.kind) || state.kind==='cornerClear' ?
       state.at+Math.min(18,Math.floor((action.at-state.at)/2)) : state.at;
     if (SHOTS.has(action.kind)) {

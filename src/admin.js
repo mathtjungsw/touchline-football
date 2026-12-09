@@ -3,7 +3,7 @@ import {connectAuthEmulator,getAuth,GoogleAuthProvider,onAuthStateChanged,signIn
 import {collection,connectFirestoreEmulator,doc,getDocFromServer,getDocsFromServer,getFirestore,limit,orderBy,query,startAfter} from 'firebase/firestore';
 import {emulatorProject,firebaseConfig} from './firebase-settings.js';
 import {grantedCards,MAX_GIFT_PACKS,saveGrantJob,sendGiftPacks} from './card-grants.js';
-import dataset from '../data/players-2010-11.json';
+import {availableCards,dataset} from './catalog.js';
 
 const emulated=location.hostname==='127.0.0.1' && new URLSearchParams(location.search).get('online')==='emulator';
 const app=initializeApp(emulated?{projectId:emulatorProject,apiKey:'touchline-emulator-key'}:firebaseConfig);
@@ -138,12 +138,15 @@ async function pay(job) {
   $('job-entries').replaceChildren();
   setStatus('지급 요청을 처리하고 있습니다.');
   try {
+    const config=(await getDocFromServer(doc(db,'system','league'))).data();
+    if (auth.currentUser?.uid!==job.operator) return;
+    const deck=availableCards(config);
     const saved=await saveGrantJob(db,job);
     for (const uid of saved.targets) {
       if (auth.currentUser?.uid!==job.operator) return;
       const item=document.createElement('li');
       try {
-        const packs=await sendGiftPacks(db,saved,uid,dataset.cards,(prepared,quantity)=>{
+        const packs=await sendGiftPacks(db,saved,uid,deck,(prepared,quantity)=>{
           setStatus(clubLabel(uid)+' · 카드팩 '+prepared+'/'+quantity+'개 준비 중');
         });
         total+=packs;

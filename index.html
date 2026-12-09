@@ -151,18 +151,18 @@
           <img class="tl-shop-art" src="./pack-shop.webp" alt="" loading="lazy" decoding="async" width="840" height="560">
           <div class="tl-shop-copy">
             <h2 id="tl-shop-heading">다음 선발을 찾아보세요</h2>
-            <p>2010–11 유럽 5대 리그 선수 카드 · 팩당 3장</p>
+            <p>유럽 5대 리그 선수 카드 · 팩당 3장</p>
             <button type="button" class="tl-btn tl-primary" data-action="pack-shop" aria-haspopup="dialog">카드팩 구매 <span>100원부터</span></button>
             <p class="tl-shop-note">카드구매 금액은 불우이웃<small>(운영자)</small>를 위해 사용됩니다.</p>
           </div>
         </section>
         <div class="tl-packs">
           <div class="tl-panel tl-pack-box">
-            <div class="tl-pack-art tl-mono" id="tl-pack-art" aria-hidden="true">TOUCHLINE<span>2010 / 11</span></div>
+            <div class="tl-pack-art tl-mono" id="tl-pack-art" aria-hidden="true">TOUCHLINE<span>유럽 5대 리그</span></div>
             <div class="tl-pack-result" id="tl-pack-result" hidden></div>
             <button type="button" class="tl-btn" data-action="skip-pack" hidden>모두 보기</button>
             <div id="tl-pack-credits"></div>
-            <div><b>2010–11 선수 카드</b><p class="tl-quiet">일반 팩 · 선수 카드 3장</p></div>
+            <div><b>유럽 5대 리그 선수 카드</b><p class="tl-quiet">일반 팩 · 선수 카드 3장</p></div>
             <div class="tl-pack-actions" id="tl-pack-actions"></div>
             <p class="tl-status" id="tl-pack-status" role="status"></p>
           </div>
@@ -185,6 +185,7 @@
         <div class="tl-chips tl-league-tabs" id="tl-league-tabs" aria-label="시즌 구분" hidden>
           <button type="button" class="tl-btn" data-action="regular" aria-pressed="true">정규 시즌</button>
           <button type="button" class="tl-btn" data-action="playoffs" aria-pressed="false">플레이오프 대진표</button>
+          <button type="button" class="tl-btn" data-action="leaders" aria-pressed="false">개인 순위</button>
         </div>
         <div class="tl-league" id="tl-regular">
           <section class="tl-panel">
@@ -197,6 +198,25 @@
           </section>
         </div>
         <section class="tl-panel" id="tl-playoffs" aria-label="플레이오프 대진표" hidden></section>
+        <section id="tl-player-leaders" aria-label="시즌 개인 순위" hidden>
+          <p class="tl-quiet tl-leaders-note">정규 시즌과 플레이오프 합산 · 승부차기 제외</p>
+          <div class="tl-leader-tables">
+            <section class="tl-panel" aria-labelledby="tl-goal-leader-title">
+              <div class="tl-panel-head"><h2 id="tl-goal-leader-title">득점왕</h2></div>
+              <table class="tl-table tl-player-table" aria-labelledby="tl-goal-leader-title">
+                <thead><tr><th scope="col">순위</th><th scope="col">선수</th><th scope="col">구단</th><th scope="col">득점</th></tr></thead>
+                <tbody id="tl-goal-leaders"></tbody>
+              </table>
+            </section>
+            <section class="tl-panel" aria-labelledby="tl-assist-leader-title">
+              <div class="tl-panel-head"><h2 id="tl-assist-leader-title">도움왕</h2></div>
+              <table class="tl-table tl-player-table" aria-labelledby="tl-assist-leader-title">
+                <thead><tr><th scope="col">순위</th><th scope="col">선수</th><th scope="col">구단</th><th scope="col">도움</th></tr></thead>
+                <tbody id="tl-assist-leaders"></tbody>
+              </table>
+            </section>
+          </div>
+        </section>
       </section>
       <section data-page="match" hidden>
         <div class="tl-pagehead">
@@ -252,7 +272,7 @@
         <button type="button" class="tl-btn tl-feedback-more" data-action="feedback-more" hidden>이전 글 더 보기</button>
       </section>
     </main>
-    <footer class="tl-credits">선수 명단 <a href="https://github.com/florentfougeres/OpenFootballBase-Data/releases/tag/data-1.38.1" target="_blank" rel="noopener">OpenFootballBase · 위키백과 기여자</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a>. 구단별 편성과 능력치는 게임용으로 편집했습니다.</footer>
+    <footer class="tl-credits">선수 명단 <a href="https://github.com/florentfougeres/OpenFootballBase-Data/releases/tag/data-1.38.1" target="_blank" rel="noopener">OpenFootballBase · 위키백과 기여자</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a> · 2011–12 선발 기록 <a href="https://www.kaggle.com/datasets/hugomathien/soccer" target="_blank" rel="noopener">Hugo Mathien · European Soccer Database</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a>. 구단별 편성과 능력치는 게임용으로 편집했습니다.</footer>
     <div class="tl-overlay" id="tl-overlay" hidden>
       <section class="tl-dialog" role="dialog" aria-modal="true" aria-labelledby="tl-dialog-title" id="tl-dialog"></section>
     </div>

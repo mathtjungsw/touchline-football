@@ -18,15 +18,16 @@ def wikidata(chunk):
 
 def transliterate(players):
     importer=import_module("import-history")
-    ids=sorted({p["qid"] for p in players if p.get("qid")})
+    ids=sorted({p["qid"] for p in players if p.get("qid") and not p.get("nameKo")})
     with ThreadPoolExecutor(max_workers=3) as workers:
         batches=workers.map(wikidata,(ids[i:i+45] for i in range(0,len(ids),45)))
         ko={key:value for batch in batches for key,value in batch.items() if value and re.search("[가-힣]",value)}
     result={}
     for p in players:
         name=p["name"]
-        lang=importer.ORIGINS.get(p.get("country"),importer.LEAGUES[p["league"]][2])
-        translated=importer.FAMILIAR.get(name) or ko.get(p["qid"])
+        league_lang=importer.LEAGUES.get(p["league"],("","","lat"))[2]
+        lang=importer.ORIGINS.get(p.get("country"),league_lang)
+        translated=p.get("nameKo") or importer.FAMILIAR.get(name) or ko.get(p["qid"])
         if not translated:
             if lang=="fra":
                 phonetic=re.sub(r"eaux\b|eau\b|ault\b","o",name.lower())

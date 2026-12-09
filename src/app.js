@@ -1,4 +1,5 @@
 import {cards,dataset,loadCardDetails,needsCardDetails} from './card-data.js';
+import {availableCards,cardSeason} from './catalog.js';
 import {
   autoLineup, createStarter, defaultLineup, editFormation, ENGINE_VERSION, LIVE_MS, matchState, ODDS, POSITION_NAMES, seasonFinished, slots, standings, swapStarters, validateLineup
 } from './game.js';
@@ -16,13 +17,14 @@ import {completedHistory} from './workshop-store.js';
 import {CONTRACT_COST,CONTRACT_POINTS,contractEnd,quoteRenewal} from './contracts.js';
 import {lineupStrength} from './lineup-strength.js';
 import {openPackShop} from './pack-shop.js';
+import {playerLeaders} from './player-leaders.js';
 
 const root = document.getElementById('touchline');
 const q = selector => root.querySelector(selector);
 const qa = selector => [...root.querySelectorAll(selector)];
 const clubs = new Map(dataset.clubs.map(club=>[club.id,club.nameKo]));
 const store = onlineEnabled ? createOnlineStore(dataset.cards,loadCardDetails) :
-  createLocalStore(dataset.cards,createStarter(dataset.cards),{loadDetails:loadCardDetails});
+  createLocalStore(dataset.cards,createStarter(availableCards()),{loadDetails:loadCardDetails});
 const qDate = new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'short',day:'numeric'});
 const qTime = new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const dateTime = ms=>qDate.format(ms)+' '+qTime.format(ms);
@@ -48,7 +50,6 @@ const roundName = fixture=>fixture.playoff ? '플레이오프 '+playoffName[fixt
 const same = (a,b) => JSON.stringify(a)===JSON.stringify(b);
 const expandedTactics = () => !store.online || state.season?.engine===ENGINE_VERSION;
 const option = label=>'<option>'+escape(label)+'</option>';
-const seasonOf=card=>card.season||dataset.season;
 const seasonLabel=season=>String(season).replace(/^(\d{4})-(\d{2})$/,'$1–$2')+' 시즌';
 const tierBadge=tier=>'<span class="tl-pill tl-tier" data-tier="'+tier+'">'+tier+' 티어</span>';
 const clubButton=(id,name)=>'<button type="button" class="tl-text-btn" data-action="club-detail" data-id="'+escape(id)+'">'+escape(name)+'</button>';
@@ -56,7 +57,7 @@ q('#tl-odds').innerHTML=ODDS.map(([tier,chance])=>
   '<div class="tl-split">'+tierBadge(tier)+'<strong>'+chance+'%</strong></div>').join('');
 q('#tl-roster-league').innerHTML+=Object.entries(dataset.leagues).map(([value,name])=>
   '<option value="'+escape(value)+'">'+escape(name)+'</option>').join('');
-q('#tl-roster-season').innerHTML+=[...new Set(dataset.cards.map(seasonOf))].sort().reverse().map(season=>
+q('#tl-roster-season').innerHTML+=[...new Set(dataset.cards.map(cardSeason))].sort().reverse().map(season=>
   '<option value="'+escape(season)+'">'+escape(seasonLabel(season))+'</option>').join('');
 q('#tl-team-instructions').innerHTML=Object.entries(TEAM_INSTRUCTIONS).map(([key,setting])=>
   '<label class="tl-select">'+escape(setting.label)+' <select data-team-instruction="'+key+'">'+setting.choices.map(option).join('')+'</select></label>').join('');
@@ -350,7 +351,7 @@ function cardTile(card) {
 function cardFront(card) {
   return '<span class="tl-split"><span>'+POSITION_NAMES[card.position]+'</span><span aria-label="종합능력치" class="tl-overall tl-mono">'+card.overall+
     '</span></span>'+portrait(card)+'<b>'+escape(label(card))+'</b><span class="tl-card-footer"><span class="tl-quiet">'+
-    escape(seasonLabel(seasonOf(card)))+'</span>'+tierBadge(card.tier)+'</span>';
+    escape(seasonLabel(cardSeason(card)))+'</span>'+tierBadge(card.tier)+'</span>';
 }
 function portrait(card) {
   return '<span class="tl-card-art" aria-hidden="true"><span class="tl-portrait-placeholder"></span>'+
@@ -408,7 +409,7 @@ function renderRoster() {
     tier:(a,b)=>'SABC'.indexOf(a.tier)-'SABC'.indexOf(b.tier), name:()=>0,
   }[sort];
   const list=state.club.owned.map(ownCard).filter(p=>p && p.nameKo.normalize('NFC').includes(search) &&
-    filters.every(([key,value])=>!value || (key==='season'?seasonOf(p):p[key])===value));
+    filters.every(([key,value])=>!value || (key==='season'?cardSeason(p):p[key])===value));
   list.sort((a,b)=>preferred(a,b)||a.nameKo.localeCompare(b.nameKo,'ko')||a.id.localeCompare(b.id));
   const boostDetails=list.filter(card=>!card.attributes && Object.keys(workshop?.players[card.id]?.stamps||{}).length).map(card=>card.id);
   if (boostDetails.length && !rosterScoreRequest) {
@@ -427,7 +428,7 @@ function renderRoster() {
     ['이름','포지션','종합능력치','시즌','티어'].map(text=>'<th scope="col">'+text+'</th>').join('')+
     '</tr></thead><tbody>'+list.map(card=>'<tr data-player-row="'+escape(card.id)+'"><td><button type="button" class="tl-text-btn" data-action="roster-player" data-id="'+escape(card.id)+'">'+
       escape(card.nameKo)+'</button></td><td>'+POSITION_NAMES[card.position]+'</td><td>'+card.overall+'</td><td>'+
-      escape(seasonLabel(seasonOf(card)))+'</td><td>'+tierBadge(card.tier)+'</td></tr>').join('')+'</tbody></table>':empty;
+      escape(seasonLabel(cardSeason(card)))+'</td><td>'+tierBadge(card.tier)+'</td></tr>').join('')+'</tbody></table>':empty;
   q('[data-action=compare]').disabled=state.club.owned.length<2;
   q('[data-action=contract]').disabled=!state.contractsAt;
   q('#tl-contract-status').textContent=state.contractsAt?'시험 중인 선수 계약 · 각 카드 뒷면에서 만료일을 확인할 수 있습니다.':
@@ -634,6 +635,21 @@ function renderPlayoffs(season,results,now) {
     panel.querySelector('.tl-tree-scroll').scrollLeft=rememberedScroll;
   }
 }
+function renderPlayerLeaders(season,results,now) {
+  const leaders=playerLeaders(season,results,now);
+  for (const [selector,rows,empty] of [
+    ['#tl-goal-leaders',leaders.goals,'아직 득점 기록이 없습니다.'],
+    ['#tl-assist-leaders',leaders.assists,'아직 도움 기록이 없습니다.'],
+  ]) {
+    q(selector).innerHTML=rows.length ? rows.map(({rank,clubId,playerId,count})=>{
+      const card=cards.get(playerId);
+      return '<tr'+(rank===1?' class="tl-leading"':'')+'><td>'+rank+'</td><td><strong>'+escape(card ? label(card) : '선수')+
+        '</strong>'+(card?'<small class="tl-quiet">'+escape(seasonLabel(cardSeason(card)))+'</small>':'')+
+        '</td><td>'+escape(teamName(season,clubId))+'</td><td>'+count+'</td></tr>';
+    }).join('') : '<tr><td colspan="4" class="tl-leader-empty">'+empty+'</td></tr>';
+  }
+}
+
 function renderLeague() {
   const season=state.archive?.season || state.season;
   const results=state.archive?.results || state.results;
@@ -641,6 +657,7 @@ function renderLeague() {
   const archived=!!state.archive;
   const hasPlayoffs = season?.format>=2;
   const showPlayoffs = hasPlayoffs && state.leagueTab==='playoffs';
+  const showLeaders = !!season && state.leagueTab==='leaders';
   const opensAt=archived ? null : nextSeasonOpening(season,results.p2m1);
   const waiting=archived ? [] : season?.waitingTeams || [];
   q('#tl-next-season').hidden=!opensAt && !waiting.length;
@@ -649,12 +666,16 @@ function renderLeague() {
   q('#tl-waiting-teams').hidden=!waiting.length;
   q('#tl-waiting-names').innerHTML=waiting.map(team=>'<li>'+clubButton(team.id,team.name)+'</li>').join('');
   q('#tl-regular-format').hidden=season?.format!==3;
-  q('#tl-league-tabs').hidden=!hasPlayoffs;
-  q('#tl-regular').hidden=showPlayoffs;
+  q('#tl-league-tabs').hidden=!season;
+  q('#tl-regular').hidden=showPlayoffs || showLeaders;
   q('#tl-playoffs').hidden=!showPlayoffs;
-  q('[data-action=regular]').setAttribute('aria-pressed',String(!showPlayoffs));
+  q('#tl-player-leaders').hidden=!showLeaders;
+  q('[data-action=regular]').setAttribute('aria-pressed',String(!showPlayoffs && !showLeaders));
+  q('[data-action=playoffs]').hidden=!hasPlayoffs;
   q('[data-action=playoffs]').setAttribute('aria-pressed',String(!!showPlayoffs));
+  q('[data-action=leaders]').setAttribute('aria-pressed',String(showLeaders));
   if (showPlayoffs) renderPlayoffs(season,results,now);
+  if (showLeaders) renderPlayerLeaders(season,results,now);
   q('#tl-league-context').textContent=season ? '시즌 '+season.number+(archived?' · 지난 시즌':'') : '시즌 시작 전';
   const choices=[...(state.season?[{id:state.season.id,number:state.season.number}]:[]),...state.archives];
   const finished=season && seasonFinished(season,results,now);
@@ -1025,7 +1046,7 @@ root.addEventListener('click',event=>{
     }); break;
     case 'next-season': void perform(async()=>{ await store.nextSeason(); show('lineup'); }); break;
     case 'watch': openFixture(id,state.page==='league' && !!state.archive); break;
-    case 'regular': case 'playoffs':
+    case 'regular': case 'playoffs': case 'leaders':
       state.leagueTab=action;
       renderLeague();
       break;

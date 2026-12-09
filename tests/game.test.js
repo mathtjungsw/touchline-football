@@ -14,6 +14,8 @@ import {contractLineup,quoteRenewal} from '../src/contracts.js';
 import {DAY_MS,discountFor,growthAt,improveCard,trainingEnds} from '../src/training.js';
 import {crossedGoal,placeMatchLabel} from '../src/viewer.js';
 import {lineupStrength} from '../src/lineup-strength.js';
+import {availableCards,cardSeason,cardSeasons,dataset as catalog} from '../src/catalog.js';
+import {playerLeaders} from '../src/player-leaders.js';
 
 const dataset=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8'));
 const data=dataset.cards;
@@ -55,6 +57,43 @@ const memory=()=>{
   const values=new Map();
   return {getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)};
 };
+
+test('season player leaders credit decisive passes to the right club and include completed playoff goals',()=>{
+  const [firstPass,scorer,cornerTaker]=[6,7,4].map(index=>base.ids[index]);
+  const playoff={id:'final',home:'a',away:'b',kickoff:time,playoff:2};
+  const old={id:'old',home:'b',away:'a',kickoff:time-LIVE_MS};
+  const live={id:'live',home:'a',away:'b',kickoff:time+LIVE_MS};
+  const cancelled={...playoff,id:'cancelled',cancelled:true};
+  const goal=(at,side,playerId,assistId='')=>({at,side,kind:'goal',playerId,assistId});
+  const final={engine:'4',homeLineup:base,awayLineup:base,kicks:[4,3],events:[
+    goal(30,0,scorer),goal(60,1,scorer),goal(90,0,scorer),
+  ],moves:[
+    [10,1,6,7],[20,0,7,7],[30,7,7,11],
+    [40,4,5,7],[50,5,7,18],[60,7,18,0],
+    [70,12,4,4],[80,13,4,7],[90,7,7,11],
+  ].map(action=>action.concat(500,500).join(',')).join(';')};
+  const legacy={engine:'1',homeLineup:base,awayLineup:base,events:[
+    goal(30,0,scorer,firstPass),goal(60,0,scorer,scorer),{at:90,side:0,kind:'save',playerId:cornerTaker,assistId:firstPass},
+  ]};
+  const season={fixtures:[playoff,old,live,cancelled,{...old,id:'missing'}]};
+  const results={final,old:legacy,live:final,cancelled:final};
+  assert.deepEqual(playerLeaders(season,results,time+LIVE_MS),{
+    goals:[{clubId:'b',playerId:scorer,count:3,rank:1},{clubId:'a',playerId:scorer,count:2,rank:2}],
+    assists:[{clubId:'a',playerId:firstPass,count:1,rank:1},{clubId:'a',playerId:cornerTaker,count:1,rank:1},
+      {clubId:'b',playerId:firstPass,count:1,rank:1}].sort((a,b)=>a.clubId.localeCompare(b.clubId)||a.playerId.localeCompare(b.playerId)),
+  });
+  assert.equal(playerLeaders(season,results,time+LIVE_MS-1).goals.length,1);
+});
+
+test('player leader tables show no more than five players and give equal totals equal ranks',()=>{
+  const game={id:'r1',home:'a',away:'b',kickoff:time};
+  const ids=base.ids.slice(1,7);
+  const events=ids.flatMap((playerId,i)=>Array.from({length:i<2?6:7-i},()=>({kind:'goal',side:0,playerId})));
+  const leaders=playerLeaders({fixtures:[game]},{r1:{events,homeLineup:base}},time+LIVE_MS);
+  assert.deepEqual(leaders.goals.map(({rank,count})=>[rank,count]),[[1,6],[1,6],[3,5],[4,4],[5,3]]);
+  assert.deepEqual(leaders.assists,[]);
+  assert.deepEqual(playerLeaders(null,{},time),{goals:[],assists:[]});
+});
 
 test('the final closes the season and fixes opening day at the next playable hour',()=>{
   const kickoff=Date.parse('2026-12-08T15:00:00+09:00');
@@ -114,6 +153,35 @@ test('the five seasons use 98 real clubs with twenty unique cards in the agreed 
     }
     assert.equal(squad.filter(card=>card.position==='GK').length,2,club.name);
   }
+});
+
+test('2011–12 has a separate set of 20 cards per club and joins draws only after activation',()=>{
+  const next=cardSeasons.find(season=>season.season==='2011-12');
+  assert.equal(next.clubs.length,98);
+  assert.equal(next.cards.length,1960);
+  assert.equal(catalog.cards.length,3920);
+  assert.equal(new Set(catalog.cards.map(card=>card.id)).size,catalog.cards.length);
+  assert.equal(new Set(catalog.clubs.map(club=>club.id)).size,catalog.clubs.length);
+  assert.equal(new Set(next.cards.map(card=>card.sourceQid).filter(Boolean)).size,next.cards.filter(card=>card.sourceQid).length);
+  assert(next.cards.every(card=>cardSeason(card)==='2011-12' && /[가-힣]/.test(card.nameKo) && !/[a-z]/i.test(card.nameKo)));
+  for (const club of next.clubs) {
+    const squad=next.cards.filter(card=>card.clubId===club.id && card.league===club.league);
+    assert.equal(squad.length,20,club.name);
+    const starters=squad.filter(card=>card.squadRole==='starter');
+    assert.equal(starters.length,11,club.name);
+    assert.deepEqual(['GK','DF','MF','FW'].map(position=>starters.filter(card=>card.position===position).length),[1,4,4,2],club.name);
+    assert.equal(squad.filter(card=>card.position==='GK').length,2,club.name);
+  }
+  const previousPark=data.find(card=>card.nameKo==='박지성');
+  const nextPark=next.cards.find(card=>card.sourceQid===previousPark.sourceQid);
+  assert.equal(nextPark.nameKo,'박지성');
+  assert.equal(next.clubs.find(club=>club.id===nextPark.clubId).nameKo,'맨체스터 유나이티드');
+  assert.equal(next.clubs.find(club=>club.id===next.cards.find(card=>card.sourceQid==='Q1936').clubId).nameKo,'라치오');
+  assert.deepEqual(applyPack([previousPark.id],[nextPark.id]),{owned:[previousPark.id,nextPark.id],duplicates:0});
+  assert.equal(availableCards().length,1960);
+  const enabled=availableCards({cardSeasons:['2010-11','2011-12']});
+  assert.equal(enabled.length,3920);
+  assert(packFor(enabled,()=>.999,'GK').every(id=>next.cards.some(card=>card.id===id && card.position==='GK')));
 });
 
 test('manual starter swaps preserve the seats and auto selection keeps locked players',()=>{

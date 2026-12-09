@@ -1,4 +1,3 @@
-import { readFile } from 'node:fs/promises';
 import { randomBytes, randomFillSync } from 'node:crypto';
 import { applicationDefault, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
@@ -8,6 +7,7 @@ import {
   POSITIONS,roundKickoff,seasonFinished,simulateMatch,validateLineup,
 } from '../src/game.js';
 import {matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,playoffResult,seasonCompletedAt,seasonMembers} from '../src/league.js';
+import {availableCards,cardSeasons,dataset,originalSeason} from '../src/catalog.js';
 
 const [, , command, ...argv] = process.argv;
 const args = Object.fromEntries(argv.map(arg => arg.slice(2).split(/=(.*)/s).slice(0,2)));
@@ -18,25 +18,22 @@ if (!projectId || (emulator && !projectId.startsWith('demo-')) || (!emulator && 
 }
 if (emulator) process.env.FIRESTORE_EMULATOR_HOST ||= '127.0.0.1:8280';
 else if (process.env.FIRESTORE_EMULATOR_HOST) throw new Error('운영 프로젝트 지정과 에뮬레이터 설정을 함께 사용하지 마세요.');
-const dataset = JSON.parse(await readFile(new URL('../data/players-2010-11.json', import.meta.url),'utf8')).cards;
-const cards = new Map(dataset.map(card => [card.id,card]));
+const cards = new Map(dataset.cards.map(card => [card.id,card]));
+const originalCards = availableCards();
 const app = initializeApp(emulator ? {projectId} : {projectId,credential:applicationDefault()});
 const db = getFirestore(app);
 const system = db.doc('system/league');
 const random = () => randomFillSync(Buffer.alloc(4)).readUInt32LE()/4294967296;
-function generate(position) {
-  return packFor(dataset,random,position);
-}
-function prepareSeasonPacks(batch,code,seasonId,format=1) {
+function prepareSeasonPacks(batch,code,seasonId,format,deck) {
   const base='invites/'+code+'/packs/';
   for (const count of format>=2 ? [4] : MILESTONES) {
     batch.create(db.doc(base+'g-'+seasonId+'-'+count),{
-      kind:'reward',seasonId,milestone:count,unlockAt:0,cards:generate(),
+      kind:'reward',seasonId,milestone:count,unlockAt:0,cards:packFor(deck,random),
     });
   }
   for (const pos of POSITIONS) {
     for (let i=0;i<EXCHANGES_PER_POSITION;i++) batch.create(db.doc(base+'p-'+seasonId+'-'+pos+'-'+i),{
-      kind:'position',seasonId,position:pos,cards:generate(pos),
+      kind:'position',seasonId,position:pos,cards:packFor(deck,random,pos),
     });
   }
 }
@@ -68,11 +65,12 @@ async function carrySubmissions(tx,people,fromNumber,knownSeason,cutoff=Infinity
 
 async function init() {
   const initial = await system.get();
+  const deck=availableCards(initial.data());
   let format;
   if (!initial.exists) {
     const batch = db.batch();
     const season = newOnlineSeason(1,Date.now());
-    batch.create(system,{seasonId:season.id,starterIds:createStarter(dataset),keepers:dataset.filter(c=>c.position==='GK').map(c=>c.id)});
+    batch.create(system,{seasonId:season.id,starterIds:createStarter(originalCards),keepers:originalCards.filter(c=>c.position==='GK').map(c=>c.id)});
     batch.create(db.doc('seasons/'+season.id),season);
     await batch.commit();
     format=season.format;
@@ -87,8 +85,8 @@ async function init() {
   const codes = Array.from({length:count},()=>emulator ? 'touchline-test-'+randomBytes(7).toString('hex') : randomBytes(16).toString('hex'));
   for (const code of codes) {
     batch.create(db.doc('invites/'+code),{ownerUid:''});
-    batch.create(db.doc('invites/'+code+'/packs/welcome'),{kind:'welcome',cards:generate()});
-    prepareSeasonPacks(batch,code,initial.data()?.seasonId || 's1',format);
+    batch.create(db.doc('invites/'+code+'/packs/welcome'),{kind:'welcome',cards:packFor(deck,random)});
+    prepareSeasonPacks(batch,code,initial.data()?.seasonId || 's1',format,deck);
   }
   await batch.commit();
   console.log('등록할 수 있는 참가 자리 '+count+'개를 준비했습니다.');
@@ -183,7 +181,8 @@ async function startSeason(expectedSeasonId) {
       tx.update(doc.ref,{name,owner,nextName:'',nextOwner:'',pastPacks:[...pastPacks]});
     }
     tx.set(roster.ref,{members:enrolled});
-    for (const invite of inviteList.docs) prepareSeasonPacks(tx,invite.id,season.id,season.format);
+    const deck=availableCards(current);
+    for (const invite of inviteList.docs) prepareSeasonPacks(tx,invite.id,season.id,season.format,deck);
     return {season,clubs:people.length,closed:previous?.id || '',settled:missing.length};
   });
   if (!outcome) {
@@ -263,41 +262,55 @@ async function activateMatchEngine() {
 }
 
 const expansionPack='euro-2010-11';
-async function stageCardExpansion() {
-  if (dataset.length!==1960 || new Set(dataset.map(c=>c.id)).size!==dataset.length) {
-    throw new Error('5개 리그 자료의 카드 수 또는 식별자가 올바르지 않습니다.');
+const tiersRef=db.doc('system/cardTiers');
+function selectedCardSeason() {
+  const data=cardSeasons.find(season=>season.season===(args['card-season'] || originalSeason));
+  if (!data || data.cards.length!==1960 || cards.size!==dataset.cards.length) {
+    throw new Error('카드 시즌 또는 5개 리그 카드 자료를 확인해 주세요.');
   }
+  return data;
+}
+async function stageCardExpansion() {
+  const data=selectedCardSeason();
   const current=(await system.get()).data();
   if (!current) throw new Error('기존 리그 설정이 없습니다.');
-  for (let i=0;i<dataset.length;i+=350) {
+  for (let i=0;i<data.cards.length;i+=350) {
     const batch=db.batch();
-    for (const c of dataset.slice(i,i+350)) {
+    for (const c of data.cards.slice(i,i+350)) {
       batch.set(db.doc('catalog/'+c.id),{tier:c.tier,position:c.position,attributes:c.attributes});
     }
     await batch.commit();
   }
   const batch=db.batch();
-  batch.set(db.doc('system/cardTiers'),{cards:Object.fromEntries(dataset.map(c=>[c.id,c.tier]))});
-  const seats=await db.collection('invites').get();
-  const expanded=dataset.filter(c=>c.league!=='ENG-PL');
-  const existing=await Promise.all(seats.docs.map(seat=>seat.ref.collection('packs').doc(expansionPack).get()));
-  existing.filter(snap=>!snap.exists).forEach(snap=>batch.create(snap.ref,{kind:'expansion',cards:packFor(expanded,random)}));
+  batch.set(tiersRef,{cards:Object.fromEntries(data.cards.map(c=>[c.id,c.tier]))},{merge:true});
+  if (data.season===originalSeason) {
+    const seats=await db.collection('invites').get();
+    const expanded=data.cards.filter(c=>c.league!=='ENG-PL');
+    const existing=await Promise.all(seats.docs.map(seat=>seat.ref.collection('packs').doc(expansionPack).get()));
+    existing.filter(snap=>!snap.exists).forEach(snap=>batch.create(snap.ref,{kind:'expansion',cards:packFor(expanded,random)}));
+  }
   await batch.commit();
-  console.log(JSON.stringify({cards:dataset.length,seats:seats.size,season:current.seasonId}));
+  console.log(JSON.stringify({cards:data.cards.length,cardSeason:data.season,leagueSeason:current.seasonId}));
 }
 
 async function activateCardExpansion() {
   const now=Date.now();
+  const data=selectedCardSeason();
   const trainingAt=await db.runTransaction(async tx=>{
     const current=(await tx.get(system)).data();
     if (!current?.seasonId) throw new Error('운영 중인 시즌을 찾지 못했습니다.');
-    const ready=(await tx.get(db.doc('system/cardTiers'))).data();
-    if (Object.keys(ready?.cards||{}).length!==dataset.length) throw new Error('먼저 카드 자료를 등록하세요.');
-    if (current.contractsEnabled===true) throw new Error('현재 운영 계약 설정을 확인하세요.');
+    const ready=(await tx.get(tiersRef)).data()?.cards;
+    const cardSeasons=[...new Set([originalSeason,...(current.cardSeasons || []),data.season])];
+    const deck=availableCards({cardSeasons});
+    if (deck.some(c=>ready?.[c.id]!==c.tier)) throw new Error('먼저 카드 자료를 등록하세요.');
     const trainingEffectiveAt=current.trainingEffectiveAt||now;
-    tx.update(system,{trainingEffectiveAt,expansionPack,contractsEnabled:false,
-      keepers:dataset.filter(c=>c.position==='GK').map(c=>c.id)});
-    return {season:current.seasonId,trainingEffectiveAt,expansionPack,contractsEnabled:false};
+    const change={cardSeasons,keepers:deck.filter(c=>c.position==='GK').map(c=>c.id)};
+    if (data.season===originalSeason) {
+      if (current.contractsEnabled===true) throw new Error('현재 운영 계약 설정을 확인하세요.');
+      Object.assign(change,{trainingEffectiveAt,expansionPack,contractsEnabled:false});
+    }
+    tx.update(system,change);
+    return {leagueSeason:current.seasonId,cardSeasons};
   });
   console.log(JSON.stringify(trainingAt));
 }

@@ -100,7 +100,7 @@ def choose_profile(row, position, goals, assists, noise):
 def rating_for(row, club_rank):
     position = row["position"]
     identity = row["qid"] or canonical(row["name"])
-    noise = hashlib.sha256(f"epl-2010-11:{identity}".encode()).digest()
+    noise = hashlib.sha256(f"epl-{row.get('season', '2010-11')}:{identity}".encode()).digest()
     stats = row.get("stats", {})
     minutes, goals, assists = (stats.get(key, 0) for key in ("minutes", "goals", "assists"))
     profile = choose_profile(row, position, goals, assists, noise)
