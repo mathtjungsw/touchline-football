@@ -736,8 +736,13 @@ function renderLeague() {
   const all=state.scheduleAll || (!own.length && !rests.length);
   q('#tl-fixture-label').textContent=all?'전체 경기 일정':'내 경기 일정';
   const filter='<div class="tl-controls"><label class="tl-select">보기 <select id="tl-schedule-filter"><option value="mine">내 경기</option><option value="all"'+(all?' selected':'')+'>전체 경기</option></select></label></div>';
+  const scheduleGroup=fixture=>fixture.cancelled ? 2 : Number(fixture.kickoff>now);
   const entries=(all ? season.fixtures.filter(f=>!f.playoff) : own).concat((all ? season.byeSlots || [] : rests)
-    .filter(rest=>rest.id).map(rest=>({...rest,rest:true}))).sort((a,b)=>a.kickoff-b.kickoff || Number(!!a.rest)-Number(!!b.rest));
+    .filter(rest=>rest.id).map(rest=>({...rest,rest:true}))).sort((a,b)=>{
+      const group=scheduleGroup(a);
+      return group-scheduleGroup(b) || (group===1 ? a.kickoff-b.kickoff : b.kickoff-a.kickoff) ||
+        Number(!!a.rest)-Number(!!b.rest);
+    });
   q('#tl-schedule').innerHTML=filter+entries.map(f=>{
     if (f.rest) return '<div class="tl-fixture-line"><time class="tl-quiet">'+qDate.format(f.kickoff)+'<br>'+qTime.format(f.kickoff)+
       '</time><span>'+escape(all?teamName(season,f.id):f.round+'라운드')+'</span><span class="tl-pill tl-neutral">휴식</span></div>';
