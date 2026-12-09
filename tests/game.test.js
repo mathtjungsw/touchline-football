@@ -218,33 +218,48 @@ test('the five seasons use 98 real clubs with twenty unique cards in the agreed 
   }
 });
 
-test('2011–12 has a separate set of 20 cards per club and joins draws only after activation',()=>{
+test('expanded seasons have separate sets of 20 cards per club and join draws only after activation',()=>{
   const next=cardSeasons.find(season=>season.season==='2011-12');
-  assert.equal(next.clubs.length,98);
-  assert.equal(next.cards.length,1960);
-  assert.equal(catalog.cards.length,3920);
+  const latest=cardSeasons.find(season=>season.season==='2012-13');
+  assert.equal(catalog.cards.length,5880);
   assert.equal(new Set(catalog.cards.map(card=>card.id)).size,catalog.cards.length);
   assert.equal(new Set(catalog.clubs.map(club=>club.id)).size,catalog.clubs.length);
-  assert.equal(new Set(next.cards.map(card=>card.sourceQid).filter(Boolean)).size,next.cards.filter(card=>card.sourceQid).length);
-  assert(next.cards.every(card=>cardSeason(card)==='2011-12' && /[가-힣]/.test(card.nameKo) && !/[a-z]/i.test(card.nameKo)));
-  for (const club of next.clubs) {
-    const squad=next.cards.filter(card=>card.clubId===club.id && card.league===club.league);
-    assert.equal(squad.length,20,club.name);
-    const starters=squad.filter(card=>card.squadRole==='starter');
-    assert.equal(starters.length,11,club.name);
-    assert.deepEqual(['GK','DF','MF','FW'].map(position=>starters.filter(card=>card.position===position).length),[1,4,4,2],club.name);
-    assert.equal(squad.filter(card=>card.position==='GK').length,2,club.name);
+  for (const season of [next,latest]) {
+    assert.equal(season.clubs.length,98);
+    assert.equal(season.cards.length,1960);
+    const identities=season.cards.map(card=>card.sourceQid).filter(Boolean);
+    assert.equal(new Set(identities).size,identities.length);
+    assert(season.cards.every(card=>cardSeason(card)===season.season && /[가-힣]/.test(card.nameKo) && !/[a-z]/i.test(card.nameKo)));
+    for (const [league,count] of Object.entries({'ENG-PL':20,'DEU-BL':18,'ITA-SA':20,'FRA-L1':20,'ESP-LL':20})) {
+      assert.equal(season.clubs.filter(club=>club.league===league).length,count,league);
+    }
+    for (const club of season.clubs) {
+      const squad=season.cards.filter(card=>card.clubId===club.id && card.league===club.league);
+      assert.equal(squad.length,20,club.name);
+      const starters=squad.filter(card=>card.squadRole==='starter');
+      assert.equal(starters.length,11,club.name);
+      assert.deepEqual(['GK','DF','MF','FW'].map(position=>starters.filter(card=>card.position===position).length),[1,4,4,2],club.name);
+      assert.equal(squad.filter(card=>card.position==='GK').length,2,club.name);
+    }
   }
   const previousPark=data.find(card=>card.nameKo==='박지성');
   const nextPark=next.cards.find(card=>card.sourceQid===previousPark.sourceQid);
   assert.equal(nextPark.nameKo,'박지성');
   assert.equal(next.clubs.find(club=>club.id===nextPark.clubId).nameKo,'맨체스터 유나이티드');
   assert.equal(next.clubs.find(club=>club.id===next.cards.find(card=>card.sourceQid==='Q1936').clubId).nameKo,'라치오');
-  assert.deepEqual(applyPack([previousPark.id],[nextPark.id]),{owned:[previousPark.id,nextPark.id],duplicates:0});
+  const latestPark=latest.cards.find(card=>card.sourceQid===previousPark.sourceQid);
+  assert.equal(latest.clubs.find(club=>club.id===latestPark.clubId).nameKo,'퀸즈 파크 레인저스');
+  assert.equal(latest.clubs.find(club=>club.id===latest.cards.find(card=>card.sourceQid==='Q129700').clubId).nameKo,'맨체스터 시티');
+  assert.equal(latest.cards.filter(card=>card.nameKo==='안드레 쉬를레').length,1);
+  assert.deepEqual(applyPack([previousPark.id,nextPark.id],[latestPark.id]),
+    {owned:[previousPark.id,nextPark.id,latestPark.id],duplicates:0});
   assert.equal(availableCards().length,1960);
-  const enabled=availableCards({cardSeasons:['2010-11','2011-12']});
-  assert.equal(enabled.length,3920);
-  assert(packFor(enabled,()=>.999,'GK').every(id=>next.cards.some(card=>card.id===id && card.position==='GK')));
+  const prior=availableCards({cardSeasons:['2010-11','2011-12']});
+  assert.equal(prior.length,3920);
+  assert.equal(prior.some(card=>cardSeason(card)===latest.season),false);
+  const enabled=availableCards({cardSeasons:['2010-11','2011-12','2012-13']});
+  assert.equal(enabled.length,5880);
+  assert(packFor(enabled,()=>.999,'GK').every(id=>latest.cards.some(card=>card.id===id && card.position==='GK')));
 });
 
 test('manual starter swaps preserve the seats and auto selection keeps locked players',()=>{

@@ -1,6 +1,6 @@
 # 터치라인
 
-2010–11과 2011–12 유럽 5개 리그의 시즌별 98개 구단, 선수 카드 총 3,920장으로 구단을 운영하는 브라우저 축구 게임이다. 구단명과 구단주명을 정하면 C티어 선수 15명과 기본 선발 라인업을 받는다. 선수 배치와 전술을 바꾸고 카드팩을 열어 팀을 운영한다.
+2010–11부터 2012–13까지 유럽 5개 리그의 시즌별 98개 구단, 선수 카드 총 5,880장으로 구단을 운영하는 브라우저 축구 게임이다. 구단명과 구단주명을 정하면 C티어 선수 15명과 기본 선발 라인업을 받는다. 선수 배치와 전술을 바꾸고 카드팩을 열어 팀을 운영한다.
 
 ## 바로 실행
 
@@ -31,7 +31,7 @@ npm run build
 - **카드팩 → 일일 퀘스트**는 한국 시간 자정을 기준으로 수학·과학·역사·스포츠·철학 문제를 하루 한 문제씩 제시한다. 14일 분량 70문제를 순환하며, 분야별로 정답을 처음 맞힐 때 미개봉 팩 1개씩 받는다. 틀린 문제에는 다시 도전할 수 있다.
 - 퀴즈는 직접 작성한 문항을 사용한다. 일부 역사·스포츠·철학 개념의 참고 자료는 다음과 같다. [한국학중앙연구원 한글](https://encykorea.aks.ac.kr/Article/E0061508) · [FIVB 배구 기본 규칙](https://www.fivb.com/volleyball/the-game/basic-rules/) · [스탠퍼드 철학 백과사전의 롤스 원초적 입장](https://plato.stanford.edu/entries/original-position/)
 - **일정·순위 → 개인 순위**에서 득점왕, 도움왕, 골키퍼 선방 순위를 각각 최대 5명까지 본다. 정규 경기와 플레이오프 종료 결과를 합산하고 승부차기는 제외한다. 전술 엔진 경기는 공을 빼앗기거나 경기가 끊기기 전 득점 선수에게 전달된 마지막 패스·크로스·코너킥을 도움으로 센다. 경기 기록의 선방은 수비하는 구단의 골키퍼에게 집계한다. 지난 시즌을 선택하면 그 시즌의 유저 구단명과 기록이 표시된다.
-- 2011–12 카드 발매와 개인선수 순위 공개 안내는 업데이트 뒤 해당 브라우저의 첫 접속에만 카드팩 이미지와 함께 표시된다.
+- 2012–13 카드 출시 안내는 업데이트 뒤 브라우저의 첫 접속에 카드팩 이미지와 함께 표시된다. 구단이 있으면 안내에서 카드팩 탭을 열 수 있다.
 
 ## 경기와 저장
 
@@ -84,10 +84,10 @@ npm run test:rules
 - 라인업 이월 기능을 도입하기 전에 열린 시즌은 `npm run league -- carry-lineups --project=tinywebdbstart-264506`으로 과거 제출 기록을 한 번 이월할 수 있다. 적용 시각은 명령 실행 후 첫 경기 가능 정시다.
 - 진행 중인 시즌에 새 경기 엔진을 활성화하려면 웹과 Firestore 규칙 배포를 확인한 뒤 `npm run league -- activate-engine --project=tinywebdbstart-264506`을 실행한다. 서버가 기록한 적용 시각을 기준으로 킥오프별 엔진을 선택한다.
 - 확장 카드는 `stage-card-expansion`으로 등록한다. 운영 웹과 규칙이 올라간 뒤 `activate-card-expansion`을 실행하면 기존 시즌을 이어 가며 훈련, 확장 카드의 골키퍼 인식과 출시 팩을 켠다. 준비 단계에서 기존 발급 팩은 보존하고, 참가 자리마다 4개 추가 리그 중에서 뽑는 출시 팩을 한 번 만든다.
-- 2011–12 카드를 운영에 추가할 때는 `npm run league -- stage-card-expansion --card-season=2011-12 --project=tinywebdbstart-264506`으로 이 시즌 카드만 등록한다. 공개 웹에서 새 카드 자료가 올라온 것을 확인한 뒤 `npm run league -- activate-card-expansion --card-season=2011-12 --project=tinywebdbstart-264506`으로 운영 추첨에 포함한다. 이후 새로 생성되는 일반·보상·교환·운영자 지급 팩에서 두 시즌의 카드를 뽑는다. 이미 생성된 미개봉 팩의 내용과 보유 카드 ID는 이어 쓴다.
+- 2012–13 카드를 운영에 추가할 때는 `npm run league -- stage-card-expansion --card-season=2012-13 --project=tinywebdbstart-264506`으로 이 시즌 카드만 등록한다. 공개 웹에서 새 카드 자료가 올라온 것을 확인한 뒤 `npm run league -- activate-card-expansion --card-season=2012-13 --project=tinywebdbstart-264506`으로 운영 추첨에 포함한다. 이후 새로 생성되는 일반·보상·교환·운영자 지급 팩에서 활성화된 시즌의 카드를 뽑는다. 이미 생성된 미개봉 팩의 내용과 보유 카드 ID는 이어 쓴다.
 - 경기 보상·일일 퀴즈는 `npm run league -- stage-rewards --project=tinywebdbstart-264506`으로 정답표와 미개봉 팩을 준비한다. Firestore 규칙과 웹을 배포한 뒤 `npm run league -- activate-rewards --project=tinywebdbstart-264506`으로 사용을 시작한다. 기존 시즌 예약 작업이 하루 한 번 자리별 잔량을 확인하고 부족분만 채운다. 활성화 때 기존 방식에서 이미 획득한 경기도 확인해 지난 보상에 보관한다.
 - 카드 지급 권한을 부여하는 `authorize-card-operator --operator-email=...`은 프로젝트 관리 자격 증명과 대상자의 인증된 Google 계정을 확인한다. 운영 계약 설정의 기본값은 비활성이다.
 - 결승 생중계가 끝나고 결과가 저장되면 시즌이 종료되고 다음 시즌을 연다. 첫 경기 시각은 시즌 종료 다음의 경기 가능 정시(한국 시간 08:00~22:00)다. [GitHub Actions](.github/workflows/season-rollover.yml)가 5분 간격으로 전환 가능 여부를 확인하며, 실행이 늦어져도 이미 정한 첫 경기 시각은 그대로 적용한다. 작업은 GitHub의 지정한 워크플로와 이 게임 Firestore 데이터베이스에 범위를 제한한 단기 인증을 사용한다. 즉시 확인하려면 GitHub Actions에서 **Open the next Touchline season**을 실행한다.
 - 과금 연결 없이 제공되는 Spark의 Firebase Authentication과 Firestore를 사용한다. 읽기·쓰기 사용량과 전송량은 접속자 수와 관전·리플레이 이용량에 따라 달라진다. 서버 예약 함수는 사용하지 않는다. [Firebase 요금제](https://firebase.google.com/docs/projects/billing/firebase-pricing-plans)
 
-카드 선정 기준과 원본 데이터 이용 조건은 [2010–11 선수 카드 명단](data/PLAYER_CARDS_2010-11.md)과 [2011–12 선수 카드 자료](data/PLAYER_CARDS_2011-12.md)에 있다.
+카드 선정 기준과 원본 데이터 이용 조건은 각 시즌의 자료에 있다. [2010–11](data/PLAYER_CARDS_2010-11.md) · [2011–12](data/PLAYER_CARDS_2011-12.md) · [2012–13](data/PLAYER_CARDS_2012-13.md)

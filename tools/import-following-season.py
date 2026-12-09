@@ -1,4 +1,4 @@
-"""Build the 2011–12 card set from attributed squads and league starting lineups."""
+"""Build a season's card set from attributed squads and league starting lineups."""
 import argparse
 import csv
 from collections import Counter, defaultdict
@@ -15,10 +15,7 @@ import duckdb
 from card_ratings import canonical, rating_for
 from names_ko import transliterate
 
-SEASON = "2011-12"
-START, END = date(2011, 7, 1), date(2012, 6, 30)
 LINEUP = {"GK": 1, "DF": 4, "MF": 4, "FW": 2}
-TEAM_FILE = Path(__file__).with_name("teams-2011-12.tsv")
 TEAM_LEAGUES = {1729: "ENG-PL", 4769: "FRA-L1", 7809: "DEU-BL", 10257: "ITA-SA", 21518: "ESP-LL"}
 NAME_ALIASES = {
     "Ji-Sung Park": "Park Ji-sung", "Chu-Young Park": "Park Chu-young",
@@ -28,6 +25,19 @@ NAME_ALIASES = {
 }
 KOREAN = {"Son Heung-min": "손흥민", "Ji Dong-won": "지동원", "Lee Chung-yong": "이청용",
           "Thierry Henry": "티에리 앙리"}
+# The match database uses alternate names or nicknames for these 2012–13 players.
+MATCH_IDENTITIES = {"2012-13": {
+    178812: ("Q58377", "André Schürrle"),
+    164319: ("Q428603", "Luís Neto"),
+    56686: ("Q459713", "Chory Castro"),
+    37656: ("Q381809", "Rubén Martínez"),
+    194479: ("Q928931", "Sadio Diallo"),
+    30143: ("Q2061855", "Alberto Frison"),
+}}
+KOREAN_BY_ID = {"2012-13": {
+    "Q428603": "루이스 네투", "Q459713": "초리 카스트로", "Q381809": "루벤 마르티네스",
+    "Q928931": "사디오 디알로", "Q204054": "크리스티안 반더", "Q316836": "네네",
+}}
 
 
 def name_keys(name):
@@ -37,18 +47,18 @@ def name_keys(name):
     return {"".join(sequence), "|".join(sorted(sequence))} - {""}
 
 
-def read_view(connection, directory, name):
-    pattern = f"{SEASON}.*.parquet" if name in ("squad", "club_season") else "*.parquet"
+def read_view(connection, directory, name, season):
+    pattern = f"{season}.*.parquet" if name in ("squad", "club_season") else "*.parquet"
     connection.from_parquet(str(next((directory / name).glob(pattern)))).create_view(name)
 
 
-def records(connection, query):
-    cursor = connection.execute(query)
+def records(connection, query, parameters=()):
+    cursor = connection.execute(query, parameters)
     headers = [column[0] for column in cursor.description]
     return [dict(zip(headers, row)) for row in cursor.fetchall()]
 
 
-def official_starts(match_file, teams):
+def official_starts(match_file, teams, match_season):
     outings = defaultdict(lambda: {"dates": [], "positions": Counter(), "goals": 0, "assists": 0})
     points = Counter()
     match_totals = Counter()
@@ -56,8 +66,8 @@ def official_starts(match_file, teams):
         connection.row_factory = sqlite3.Row
         players = {pid: (name, birthday[:10] if birthday else None) for pid, name, birthday in
                    connection.execute("select player_api_id,player_name,birthday from Player")}
-        for game in connection.execute("""select * from Match where season='2011/2012'
-                and league_id in (1729,4769,7809,10257,21518)"""):
+        for game in connection.execute("""select * from Match where season=?
+                and league_id in (1729,4769,7809,10257,21518)""", (match_season,)):
             league = TEAM_LEAGUES[game["league_id"]]
             match_totals[league] += 1
             day = date.fromisoformat(game["date"][:10])
@@ -97,7 +107,7 @@ def historical_squads(connection, teams):
     pages = records(connection, """select competition,club,source_lang,source_title,source_revid from club_season
         where competition in ('ENG-PL','DEU-BL','ITA-SA','FRA-L1','ESP-LL')""")
     if {page["club"] for page in pages} != set(by_title):
-        raise ValueError("Team list does not match the five 2011–12 leagues")
+        raise ValueError("Team list does not match the five source leagues")
     sources = {by_title[page["club"]]: page for page in pages}
     squads = defaultdict(list)
     for row in records(connection, "select * from squad where position in ('GK','DF','MF','FW')"):
@@ -123,17 +133,40 @@ def known_players(connection, squads, previous):
     return aliases
 
 
-def read_appearances(connection):
+def read_appearances(connection, season):
     result = defaultdict(list)
     for row in records(connection, """select player_qid,club,club_link,apps,goals,assists from stat_club
-                         where season='2011–12' and competition_group='League' and player_qid is not null"""):
+                         where season=? and competition_group='League' and player_qid is not null""",
+                       (season.replace("-", "–"),)):
         result[row["player_qid"]].append(row)
     return result
 
 
-def merge_stints(teams, squads, outings, players, aliases, appearances, birthdays, moves):
+def read_moves(connection, teams, season):
+    moves = defaultdict(list)
+    counterparts = defaultdict(list)
+    club_titles = {key: team["name"] for team in teams.values()
+                   for key in name_keys(team["name"]) | name_keys(team["matchName"])}
+    for title, qid, direction, moved, other in connection.execute("""select club,player_qid,direction,moved_on,other_club_link
+            from work_squad_movement where season=? and player_qid is not null and moved_on is not null""",
+            (season.replace("-", "/"),)).fetchall():
+        moves[title, qid].append((direction, moved))
+        clubs = {club_titles[key] for key in name_keys(other) if key in club_titles} - {title}
+        if len(clubs) == 1 and direction in ("in", "out"):
+            counterparts[next(iter(clubs)), qid].append(("out" if direction == "in" else "in", moved))
+    if season != "2011-12":
+        for club_player, inferred in counterparts.items():
+            directions = {direction for direction, _ in moves[club_player]}
+            moves[club_player].extend((direction, moved) for direction, moved in inferred if direction not in directions)
+    return moves
+
+
+def merge_stints(teams, squads, outings, players, aliases, appearances, birthdays, moves, identities):
     qids = {}
     for team, player in outings:
+        if player in identities:
+            qids[player] = {identities[player][0]}
+            continue
         name, birth = players.get(player, (None, None))
         keys = name_keys(name)
         slug = canonical(name or "")
@@ -188,7 +221,7 @@ def merge_stints(teams, squads, outings, players, aliases, appearances, birthday
     return stints.values()
 
 
-def membership(record):
+def membership(record, start, end):
     dates = record["dates"]
     first, last = (min(dates), max(dates)) if dates else (None, None)
     moves = list(record["moves"])
@@ -201,29 +234,29 @@ def membership(record):
             moved = date.fromisoformat(recorded)
         except ValueError:
             continue
-        if START <= moved <= END:
+        if start <= moved <= end:
             if direction == "in" and (not first or moved <= first):
                 starts.append(moved)
             elif direction == "out" and (not last or moved >= last):
                 ends.append(moved)
-    if first and first < START + timedelta(days=75):
-        first = START
-    if last and last > END - timedelta(days=60):
-        last = END
-    first = max(starts) if starts else first or (START if ends else None)
-    last = min(ends) if ends else last or (END if starts else None)
+    if first and first < start + timedelta(days=75):
+        first = start
+    if last and last > end - timedelta(days=60):
+        last = end
+    first = max(starts) if starts else first or (start if ends else None)
+    last = min(ends) if ends else last or (end if starts else None)
     if first and last:
         return max(0, (last - first).days + 1)
     return 0
 
 
-def select(stints, teams):
+def select(stints, teams, start, end):
     by_player = defaultdict(list)
     for row in stints:
         by_player[row["key"]].append(row)
     squads = defaultdict(list)
     for rows in by_player.values():
-        player = max(rows, key=lambda row: (membership(row), row["starts"], row["apps"], -row["team"]))
+        player = max(rows, key=lambda row: (membership(row, start, end), row["starts"], row["apps"], -row["team"]))
         squads[player["team"]].append(player)
     selected = {}
     for team, club in teams.items():
@@ -238,27 +271,32 @@ def select(stints, teams):
     return selected
 
 
-def build(source, matches, base):
+def build(source, matches, base, season, older_cards=()):
+    year = int(season.split("-")[0])
+    start, end = date(year, 7, 1), date(year + 1, 6, 30)
+    previous_cards = [*older_cards, *base["cards"]]
     connection = duckdb.connect()
     for table in ("squad", "club_season", "stat_club", "player_profile", "birth", "work_squad_movement"):
-        read_view(connection, source, table)
+        read_view(connection, source, table, season)
     with sqlite3.connect(matches) as db:
         match_names = dict(db.execute("select team_api_id,team_long_name from Team"))
-    with TEAM_FILE.open(encoding="utf8") as file:
-        teams = {int(team): {"id": f"club-{SEASON}-{team}", "name": title, "nameKo": ko,
+    with Path(__file__).with_name(f"teams-{season}.tsv").open(encoding="utf8") as file:
+        teams = {int(team): {"id": f"club-{season}-{team}", "name": title, "nameKo": ko,
                               "league": league, "matchName": match_names[int(team)]}
                  for league, team, title, ko in csv.reader(file, delimiter="\t")}
     squads, sources = historical_squads(connection, teams)
-    outings, players, points = official_starts(matches, teams)
-    aliases = known_players(connection, squads, base["cards"])
+    outings, players, points = official_starts(matches, teams, f"{year}/{year + 1}")
+    identities = MATCH_IDENTITIES.get(season, {})
+    for pid, (_, name) in identities.items():
+        players[pid] = (name, players[pid][1])
+    aliases = known_players(connection, squads, previous_cards)
     birthdays = dict(connection.sql("select player_qid,birth_date from birth where precision=11").fetchall())
-    moves = defaultdict(list)
-    for title, qid, direction, moved in connection.sql("""select club,player_qid,direction,moved_on from work_squad_movement
-                    where season like '2011%' and player_qid is not null and moved_on is not null""").fetchall():
-        moves[title, qid].append((direction, moved))
-    selected = select(merge_stints(teams, squads, outings, players, aliases, read_appearances(connection), birthdays, moves), teams)
-    previous = {row["sourceQid"]: row for row in base["cards"] if row.get("sourceQid")}
-    previous_names = {key: row for row in base["cards"] for key in name_keys(row["name"])}
+    moves = read_moves(connection, teams, season)
+    stints = merge_stints(teams, squads, outings, players, aliases, read_appearances(connection, season), birthdays, moves, identities)
+    selected = select(stints, teams, start, end)
+    previous = {row["sourceQid"]: row for row in previous_cards if row.get("sourceQid")}
+    portraits = {row["sourceQid"]: row["photo"] for row in previous_cards if row.get("sourceQid") and row.get("photo")}
+    previous_names = {key: row for row in previous_cards for key in name_keys(row["name"])}
     all_players = [p for players in selected.values() for p in players]
     for player in all_players:
         player["pid"] = player["key"]
@@ -267,10 +305,12 @@ def build(source, matches, base):
             old = next((previous_names[key] for key in sorted(name_keys(player["name"])) if key in previous_names), None)
         if old:
             player["nameKo"] = old["nameKo"]
-            if player["qid"] and old.get("photo"):
-                player["photo"] = old["photo"]
+        if photo := portraits.get(player["qid"]):
+            player["photo"] = photo
         if player["name"] in KOREAN:
             player["nameKo"] = KOREAN[player["name"]]
+        if name := KOREAN_BY_ID.get(season, {}).get(player["qid"]):
+            player["nameKo"] = name
     translated = transliterate(all_players)
     output = []
     for league in TEAM_LEAGUES.values():
@@ -280,11 +320,11 @@ def build(source, matches, base):
             club = teams[team]
             for index, p in enumerate(selected[team]):
                 key = p["key"].lower()
-                card_id = 'euro-' + SEASON + '-' + (key if re.fullmatch(r"[qp]\d+", key) else sha256(key.encode()).hexdigest()[:16])
-                row = {"name": p["name"], "position": p["position"], "qid": p["qid"], "season": SEASON,
+                card_id = 'euro-' + season + '-' + (key if re.fullmatch(r"[qp]\d+", key) else sha256(key.encode()).hexdigest()[:16])
+                row = {"name": p["name"], "position": p["position"], "qid": p["qid"], "season": season,
                        "stats": {"minutes": p["starts"] * 90, "goals": p["goals"], "assists": p["assists"]}}
                 profile, attributes, overall = rating_for(row, rank)
-                card = {"id": card_id, "name": p["name"], "nameKo": translated[p["key"]], "season": SEASON,
+                card = {"id": card_id, "name": p["name"], "nameKo": translated[p["key"]], "season": season,
                         "clubId": club["id"], "league": league, "position": p["position"], "profile": profile,
                         "overall": overall, "attributes": attributes, "shirtNumber": p["shirt_number"],
                         "squadRole": "starter" if index < 11 else "reserve", "starts": p["starts"]}
@@ -308,7 +348,7 @@ def build(source, matches, base):
         if revision := sources[key]["source_revid"]:
             team["sourceRevision"] = revision
             team["sourceLang"] = sources[key]["source_lang"]
-    return {"schemaVersion": base["schemaVersion"], "cardSetId": "euro-" + SEASON, "season": SEASON,
+    return {"schemaVersion": base["schemaVersion"], "cardSetId": "euro-" + season, "season": season,
             "leagues": base["leagues"], "clubs": list(teams.values()), "cards": output}
 
 
@@ -316,7 +356,11 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     for arg in ("source", "matches", "base", "output"):
         parser.add_argument(arg, type=Path)
+    parser.add_argument("--season", default="2011-12")
+    parser.add_argument("--older-cards", type=Path)
     args = parser.parse_args()
-    data = build(args.source, args.matches, json.loads(args.base.read_text(encoding="utf8")))
+    base = json.loads(args.base.read_text(encoding="utf8"))
+    older_cards = json.loads(args.older_cards.read_text(encoding="utf8"))["cards"] if args.older_cards else ()
+    data = build(args.source, args.matches, base, args.season, older_cards)
     args.output.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n", encoding="utf8")
     print(Counter(card["league"] for card in data["cards"]))
