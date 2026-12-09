@@ -16,6 +16,8 @@ import {crossedGoal,placeMatchLabel} from '../src/viewer.js';
 import {lineupStrength} from '../src/lineup-strength.js';
 import {availableCards,cardSeason,cardSeasons,dataset as catalog} from '../src/catalog.js';
 import {playerLeaders} from '../src/player-leaders.js';
+import {matchRewardIds,unopenedRewards} from '../src/earned-rewards.js';
+import {QUIZ_CYCLE,QUIZ_TOPICS,quizDay,quizQuestion,quizRewardId} from '../src/daily-quiz.js';
 
 const dataset=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8'));
 const data=dataset.cards;
@@ -57,6 +59,47 @@ const memory=()=>{
   const values=new Map();
   return {getItem:k=>values.get(k),setItem:(k,v)=>values.set(k,v)};
 };
+
+test('match rewards appear at full time per participating club and persist as unopened rewards',()=>{
+  const fixture={id:'r1m1',home:'a',away:'b',kickoff:time};
+  const playoff={...fixture,id:'p2m1',kickoff:time+3600000,playoff:2};
+  const missed={...fixture,id:'r2m1',home:'c',away:'b'};
+  const season={id:'s1',fixtures:[fixture,missed,playoff,{...fixture,id:'r3m1',cancelled:true}]};
+  const results={r1m1:{},r2m1:{},r3m1:{},p2m1:{}};
+  assert.deepEqual(matchRewardIds(season,results,time+LIVE_MS-1,'a',time),[]);
+  assert.deepEqual(matchRewardIds(season,results,time+LIVE_MS,'a',time),['m-s1-r1m1']);
+  assert.deepEqual(matchRewardIds(season,results,time+LIVE_MS,'b',time),['m-s1-r1m1','m-s1-r2m1']);
+  assert.deepEqual(matchRewardIds(season,results,time+3600000+LIVE_MS,'a',time+LIVE_MS+1),['m-s1-p2m1']);
+  const club={receiptIds:['m-s1-r1m1','q-1-0'],pastPacks:['m-s1-r1m1','m-s1-p2m1'],quizEarned:['q-1-0','q-1-1']};
+  assert.deepEqual(unopenedRewards(club,season,results,time+3600000+LIVE_MS,'a',time),{
+    matches:['m-s1-p2m1'],quizzes:['q-1-1'],
+  });
+});
+
+test('a correct daily quiz answer grants one sealed pack and the next KST day starts a new set',async()=>{
+  const midnight=Date.parse('2026-12-10T00:00:00+09:00');
+  let now=midnight-1000, state;
+  const local=createLocalStore(data,starter,{clock:()=>now,storage:memory(),earnedRewards:true});
+  local.start(next=>{state=next;});
+  await local.register({name:'테스트 구단',owner:'감독'});
+  assert.equal(QUIZ_TOPICS.length,5);
+  assert(QUIZ_TOPICS.every(topic=>topic.questions.length===QUIZ_CYCLE && topic.questions.every(([,choices,index])=>
+    choices.length===4 && new Set(choices).size===4 && index>=0 && index<4)));
+  const first=quizDay(now), key=quizRewardId(first,0), correct=quizQuestion(first,0)[2];
+  assert.equal(await local.answerQuiz(first,0,(correct+1)%4),false);
+  assert.equal(await local.answerQuiz(first,0,correct),true);
+  assert.equal(await local.answerQuiz(first,0,correct),true);
+  assert.deepEqual(state.club.quizEarned,[key]);
+  now=midnight;
+  await assert.rejects(local.answerQuiz(first,1,quizQuestion(first,1)[2]),/바뀌었습니다/);
+  const second=quizDay(now);
+  assert.equal(second,first+1);
+  assert.notDeepEqual(quizQuestion(first,0),quizQuestion(second,0));
+  await local.answerQuiz(second,0,quizQuestion(second,0)[2]);
+  assert.deepEqual(state.club.quizEarned,[key,quizRewardId(second,0)]);
+  assert.equal((await local.openPack(key)).cards.length,3);
+  await assert.rejects(local.openPack(key),/이미 사용했거나/);
+});
 
 test('season player leaders credit decisive passes to the right club and include completed playoff goals',()=>{
   const [firstPass,scorer,cornerTaker]=[6,7,4].map(index=>base.ids[index]);

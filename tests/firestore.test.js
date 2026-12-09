@@ -10,6 +10,7 @@ import {onlineWorkshop} from '../src/workshop-store.js';
 import {DAY_MS} from '../src/training.js';
 import {grantedCards,MAX_GIFT_PACKS,saveGrantJob,sendGiftPacks} from '../src/card-grants.js';
 import {openGiftPack} from '../src/gift-packs.js';
+import {QUIZ_CYCLE,QUIZ_TOPICS,quizDay,quizQuestion,quizRewardId} from '../src/daily-quiz.js';
 
 const data=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8')).cards;
 const cards=new Map(data.map(card=>[card.id,card]));
@@ -28,6 +29,61 @@ function publishOnline(db,change) {
   for (const game of change.roundFixtures || []) batch.set(doc(db,'seasons','s2','fixtures',game.id),game);
   return batch.commit();
 }
+
+test('match and daily quiz rewards are available once and only to the eligible club',async()=>{
+  const env=await initializeTestEnvironment({
+    projectId:'demo-touchline-earned',
+    firestore:{host:'127.0.0.1',port:8280,rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')},
+  });
+  try {
+    await env.clearFirestore();
+    const now=Date.now(), day=quizDay(now), choice=quizQuestion(day,2)[2], quiz=quizRewardId(day,2);
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const db=ctx.firestore(), batch=writeBatch(db);
+      batch.set(doc(db,'system','league'),{seasonId:'s2',rewardsFrom:now-300000});
+      batch.set(doc(db,'system','dailyQuiz'),{cycle:QUIZ_CYCLE,
+        answers:Object.fromEntries(QUIZ_TOPICS.map((topic,i)=>[String(i),topic.questions.map(q=>q[2])]))});
+      for (const uid of ['alice','bob','rival']) {
+        batch.set(doc(db,'clubs',uid),{invite:uid,owned,tickets:0,pastPacks:[],receiptIds:[],pendingPack:''});
+        for (const sequence of [1,2]) batch.set(doc(db,'invites',uid,'packs','earned-'+sequence),{kind:'earned',sequence,cards:pack});
+      }
+      const record=(id,home,away,kickoff)=>batch.set(doc(db,'seasons','s1','results',id),{home,away,kickoff});
+      record('r1m1','alice','bob',now-180000);
+      record('r2m1','alice','bob',now-1000);
+      record('r3m1','alice','bob',now-600000);
+      await batch.commit();
+    });
+    const alice=env.authenticatedContext('alice').firestore();
+    const bob=env.authenticatedContext('bob').firestore();
+    const club=doc(alice,'clubs','alice'), deck=doc(alice,'invites','alice','packs','earned-1');
+    const first='m-s1-r1m1';
+    await assertFails(getDoc(deck));
+    await assertFails(getDoc(doc(alice,'system','dailyQuiz')));
+    await assertFails(updateDoc(doc(env.authenticatedContext('rival').firestore(),'clubs','rival'),{pendingPack:'earned-1',pendingReward:first}));
+    for (const id of ['m-s1-r2m1','m-s1-r3m1','m-s1-r4m1',quiz]) {
+      await assertFails(updateDoc(club,{pendingPack:'earned-1',pendingReward:id}));
+    }
+    await assertSucceeds(updateDoc(club,{pendingPack:'earned-1',pendingReward:first}));
+    await assertSucceeds(updateDoc(doc(bob,'clubs','bob'),{pendingPack:'earned-1',pendingReward:first}));
+    assert.deepEqual((await assertSucceeds(getDoc(deck))).data().cards,pack);
+    await assertFails(getDoc(doc(bob,'invites','alice','packs','earned-1')));
+    const result=applyPack(owned,pack);
+    const updates={pendingPack:'',owned:result.owned,tickets:result.duplicates};
+    await assertFails(updateDoc(club,{...updates,receiptIds:['earned-1']}));
+    await assertSucceeds(updateDoc(club,{...updates,receiptIds:[first],pendingReward:'',rewardOpened:1}));
+    await assertFails(updateDoc(club,{pendingPack:'earned-2',pendingReward:first}));
+
+    await assertFails(updateDoc(club,{lastQuiz:{day,topic:2,choice:(choice+1)%4},quizEarned:[quiz]}));
+    await assertFails(updateDoc(club,{lastQuiz:{day:day-1,topic:2,choice},quizEarned:[quizRewardId(day-1,2)]}));
+    await assertSucceeds(updateDoc(club,{lastQuiz:{day,topic:2,choice},quizEarned:[quiz]}));
+    await assertFails(updateDoc(club,{lastQuiz:{day,topic:2,choice},quizEarned:[quiz,quiz]}));
+    await assertSucceeds(updateDoc(club,{pendingPack:'earned-2',pendingReward:quiz}));
+    const second=applyPack(result.owned,pack);
+    await assertSucceeds(updateDoc(club,{pendingPack:'',pendingReward:'',rewardOpened:2,
+      owned:second.owned,tickets:result.duplicates+second.duplicates,receiptIds:[first,quiz]}));
+    await assertFails(updateDoc(club,{pendingPack:'earned-3',pendingReward:quiz}));
+  } finally { await env.cleanup(); }
+});
 
 test('trainer, operator grant and disabled contract writes work through the Firebase rules',async()=>{
   const env=await initializeTestEnvironment({

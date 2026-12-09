@@ -18,13 +18,15 @@ import {CONTRACT_COST,CONTRACT_POINTS,contractEnd,quoteRenewal} from './contract
 import {lineupStrength} from './lineup-strength.js';
 import {openPackShop} from './pack-shop.js';
 import {playerLeaders} from './player-leaders.js';
+import {unopenedRewards} from './earned-rewards.js';
+import {QUIZ_TOPICS,quizDay,quizQuestion,quizRewardId} from './daily-quiz.js';
 
 const root = document.getElementById('touchline');
 const q = selector => root.querySelector(selector);
 const qa = selector => [...root.querySelectorAll(selector)];
 const clubs = new Map(dataset.clubs.map(club=>[club.id,club.nameKo]));
 const store = onlineEnabled ? createOnlineStore(dataset.cards,loadCardDetails) :
-  createLocalStore(dataset.cards,createStarter(availableCards()),{loadDetails:loadCardDetails});
+  createLocalStore(dataset.cards,createStarter(availableCards()),{loadDetails:loadCardDetails,earnedRewards:true});
 const qDate = new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'short',day:'numeric'});
 const qTime = new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const dateTime = ms=>qDate.format(ms)+' '+qTime.format(ms);
@@ -32,6 +34,7 @@ const teamName = (season,id) => season?.teams.find(team=>team.id===id)?.name || 
 const state = {
   page:'start',draft:null,club:null,season:null,results:{},archives:[],archive:null,privateKey:'',
   match:null,selected:0,editingPositions:false,dirty:false,pack:null,busy:false,settling:false,scheduleAll:false,leagueTab:'regular',bracketLevel:0,
+  packTab:'inventory',
 };
 let timelineKey = '', statusTimer=0, lastSettleAttempt=-Infinity, dialogOpener, draggedSlot=null;
 let locked = new Set(), lockUid = '', swapFrom = null;
@@ -39,6 +42,7 @@ let workshopUid='', workshop, trainingPlayer='', trainingSkill='';
 let contractRequest;
 let matchDetails;
 let rosterView='cards', compareIds=[], shownPack, revealTimer, rosterScoreRequest, bracketView='tree', browserClub;
+const quizFeedback=new Map();
 const label = card => card.nameKo;
 const short = card => card.nameKo.length<=8 ? card.nameKo : card.nameKo.split(' ').at(-1);
 const escape = input => String(input).replace(/[&<>"']/g,char=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[char]);
@@ -534,12 +538,37 @@ function updateTrainingProgress() {
     claim.disabled=cancel.disabled=state.busy;
   }
 }
+function renderDailyQuiz(unopened) {
+  const day=quizDay(store.quizClock());
+  const earned=new Set(state.club.quizEarned || []);
+  const solved=QUIZ_TOPICS.filter((_,index)=>earned.has(quizRewardId(day,index))).length;
+  q('#tl-quest-progress').textContent=solved+' / '+QUIZ_TOPICS.length+' 정답 · 퀴즈 팩 '+unopened+'개';
+  q('#tl-quest-questions').innerHTML=QUIZ_TOPICS.map(({name},index)=>{
+    const id=quizRewardId(day,index), correct=earned.has(id);
+    const [question,choices,answer]=quizQuestion(day,index);
+    return '<section class="tl-panel tl-quest-card"><div class="tl-split"><h3>'+escape(name)+'</h3>'+
+      (correct?'<span class="tl-pill">정답 · 보상 획득</span>':'')+'</div><p>'+escape(question)+'</p>'+
+      (correct?'<p class="tl-quiet">정답 '+escape(choices[answer])+'</p>':'<div class="tl-quest-choices">'+choices.map((choice,i)=>
+        '<button type="button" class="tl-btn" data-action="answer-quiz" data-id="'+index+'" data-index="'+i+'" data-day="'+day+'">'+escape(choice)+'</button>').join('')+'</div>')+
+      (quizFeedback.has(id)?'<p class="tl-status" role="status">'+escape(quizFeedback.get(id))+'</p>':'')+'</section>';
+  }).join('');
+}
 function renderPacks() {
-  const count=state.season ? standings(state.season,state.results,store.clock()).find(team=>team.id===store.uid)?.p || 0 : 0;
-  const packs=packOptions(state.club,state.season,count,state.expansionPack);
+  const now=store.clock();
+  const count=state.season && !state.rewardsFrom ? standings(state.season,state.results,now).find(team=>team.id===store.uid)?.p || 0 : 0;
+  const packs=packOptions(state.club,state.season,count,state.expansionPack,state.rewardsFrom);
+  const earned=unopenedRewards(state.club,state.season,state.results,now,store.uid,state.rewardsFrom);
   const amount=(state.gifts||[]).reduce((sum,gift)=>sum+gift.remaining,0);
   const gift=state.gifts?.[0];
-  q('#tl-inventory').textContent='일반 팩 '+packs.filter(pack=>!pack.position).length+'개 · 선물 팩 '+amount+'개 · 교환권 '+state.club.tickets+'장';
+  q('#tl-inventory').textContent='일반 팩 '+packs.filter(pack=>!pack.position).length+'개 · 선물 팩 '+amount+'개'+
+    (state.rewardsFrom?' · 경기 보상 '+earned.matches.length+'개 · 퀴즈 보상 '+earned.quizzes.length+'개':'')+' · 교환권 '+state.club.tickets+'장';
+  const quests=!!state.rewardsFrom && state.packTab==='quests';
+  q('#tl-pack-tabs').hidden=!state.rewardsFrom;
+  q('[data-action=pack-inventory]').setAttribute('aria-pressed',String(!quests));
+  q('[data-action=pack-quests]').setAttribute('aria-pressed',String(quests));
+  q('#tl-pack-inventory-view').hidden=quests;
+  q('#tl-pack-quest-view').hidden=!quests;
+  if (quests) { renderDailyQuiz(earned.quizzes.length); return; }
   const giftButton=gift?'<button type="button" class="tl-btn tl-primary" data-action="open-gift" data-id="'+escape(gift.id)+
     '" data-index="'+gift.opened+'" data-resume="'+gift.pending+'">'+(gift.pending?'선물 팩 이어서 열기':'운영자 선물 팩 열기')+'</button>':'';
   const last = state.pack;
@@ -552,16 +581,18 @@ function renderPacks() {
     q('#tl-pack-credits').innerHTML='';
     if (last) revealPackCards(matchMedia('(prefers-reduced-motion: reduce)').matches || last.resume);
   }
+  const rewardButtons=[['경기 보상 팩 열기',earned.matches],['퀴즈 보상 팩 열기',earned.quizzes]].filter(([,ids])=>ids.length)
+    .map(([label,ids])=>'<button type="button" class="tl-btn tl-primary" data-action="open-pack" data-id="'+escape(ids[0])+'">'+label+'</button>').join('');
   q('#tl-pack-actions').innerHTML=giftButton+(state.club.pendingPack ?
-    '<button type="button" class="tl-btn tl-primary" data-action="open-pack" data-id="'+escape(state.club.pendingPack)+'">팩 지급 이어서 받기</button>' :
-    packs.map(pack=>'<button type="button" class="tl-btn'+(pack.position?'':' tl-primary')+'" data-action="open-pack" data-id="'+pack.id+'">'+
+    '<button type="button" class="tl-btn tl-primary" data-action="open-pack" data-id="'+escape(state.club.pendingReward || state.club.pendingPack)+'">팩 지급 이어서 받기</button>' :
+    rewardButtons+packs.map(pack=>'<button type="button" class="tl-btn'+(pack.position?'':' tl-primary')+'" data-action="open-pack" data-id="'+pack.id+'">'+
       (pack.position?POSITION_NAMES[pack.position]+' 팩 교환':pack.label+' 열기')+'</button>').join(''));
   const revealing=!!q('#tl-pack-result .tl-pack-back');
   q('[data-action=skip-pack]').hidden=!revealing;
   qa('[data-action=open-pack],[data-action=open-gift]').forEach(button=>{ button.disabled=revealing; });
   q('#tl-pack-status').textContent=last ? revealing?'선수 카드를 공개하는 중입니다.':
     last.alreadyRedeemed?'이미 지급된 카드팩입니다.':'새 선수 '+(last.cards.length-last.duplicates)+'명 · 교환권 '+last.duplicates+'장' :
-    gift?'관리자가 보낸 미개봉 카드팩입니다.':packs.length?'':'받을 수 있는 팩이 없습니다.';
+    gift?'관리자가 보낸 미개봉 카드팩입니다.':packs.length || rewardButtons || state.club.pendingPack?'':'받을 수 있는 팩이 없습니다.';
 }
 function revealPackCards(all=false) {
   clearTimeout(revealTimer);
@@ -839,6 +870,8 @@ function receive(update) {
   if (browserClub!==account) {
     browserClub=account;
     compareIds=[];
+    state.packTab='inventory';
+    quizFeedback.clear();
     state.pack=undefined;
     shownPack=undefined;
     clearTimeout(revealTimer);
@@ -1043,8 +1076,22 @@ root.addEventListener('click',event=>{
         throw error;
       } finally { closeDialog(); }
     }); break;
+    case 'pack-inventory': case 'pack-quests':
+      state.packTab=action==='pack-quests'?'quests':'inventory';
+      renderPacks();
+      break;
+    case 'answer-quiz': void perform(async()=>{
+      const day=Number(button.dataset.day),topic=Number(id),owner=store.uid;
+      const key=quizRewardId(day,topic);
+      const correct=await store.answerQuiz(day,topic,Number(index));
+      if (owner!==store.uid) return;
+      if (correct) quizFeedback.delete(key);
+      else quizFeedback.set(key,'다시 골라 보세요.');
+      renderPacks();
+      if (!correct) q('[data-action=answer-quiz][data-id="'+topic+'"][data-index="'+Number(index)+'"]')?.focus();
+    }); break;
     case 'open-pack': void perform(async()=>{
-      const resume=state.club.pendingPack===id;
+      const resume=(state.club.pendingReward || state.club.pendingPack)===id;
       const owner=store.uid;
       const pack=await store.openPack(id);
       if (owner===store.uid) {
@@ -1166,7 +1213,8 @@ setInterval(()=>{
   updateTrainingProgress();
   const now=store.clock();
   const opensAt=nextSeasonOpening(state.season,state.results.p2m1);
-  const currentKey=(state.season?.fixtures.map(f=>matchState(f,state.results[f.id],now)).join('|') || '')+'|'+(!!opensAt && opensAt<=now);
+  const currentKey=(state.season?.fixtures.map(f=>matchState(f,state.results[f.id],now)).join('|') || '')+'|'+(!!opensAt && opensAt<=now)+
+    (state.rewardsFrom?'|'+quizDay(store.quizClock()):'');
   if (currentKey!==timelineKey) {
     timelineKey=currentKey;
     if (state.page==='lineup') renderFixture();

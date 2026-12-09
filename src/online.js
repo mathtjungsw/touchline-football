@@ -17,6 +17,8 @@ import { emulatorProject, firebaseConfig } from './firebase-settings.js';
 import {onlineWorkshop} from './workshop-store.js';
 import {contractEnd,contractLineup,quoteRenewal} from './contracts.js';
 import {openGiftPack} from './gift-packs.js';
+import {isEarnedReward,rewardDeckId} from './earned-rewards.js';
+import {quizDay,quizQuestion,quizRewardId} from './daily-quiz.js';
 
 const ACK_LIMIT = 12_000;
 const LEASE_MS = 24_000;
@@ -111,6 +113,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       club:profile,season:display,results:resultMap,gifts,submitted:selected?.lineup,submittedAt:selected?.at,
       inherited:!!inherited && !submitted,loading,error,schedulePending:!!scheduleDue(),
       trainingEnabled:!!config?.trainingEffectiveAt,contractsAt:contracts(),expansionPack:config?.expansionPack,
+      rewardsFrom:config?.rewardsFrom || 0,
       needsLogin:!activeUid() && !loading, waiting:!!profile && !display?.teams?.some(team=>team.id===activeUid()),
       archives:season ? Array.from({length:season.number-1},(_,i)=>({id:'s'+(season.number-i-1),number:season.number-i-1})) : [],
     });
@@ -339,30 +342,55 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
   }
   async function revealPack(id) {
     const profileRef = clubRef();
-    const path = doc(db,'invites',profile.invite,'packs',id);
-    const initial = await getDocFromServer(profileRef);
-    if (initial.data().receiptIds.includes(id)) throw new Error('이미 개봉한 팩입니다.');
-    if (initial.data().pendingPack!==id) {
-      const positional = id.startsWith('p-');
-      await runTransaction(db,async tx=>{
-        const snap = (await tx.get(profileRef)).data();
-        if (snap.pendingPack===id) return;
-        if (snap.pendingPack || snap.receiptIds.includes(id)) throw new Error('열고 있는 팩을 먼저 확인해 주세요.');
-        tx.update(profileRef,{pendingPack:id,tickets:snap.tickets-(positional ? 4 : 0)});
-      });
+    const earned=isEarnedReward(id);
+    const {invite,deckId}=await runTransaction(db,async tx=>{
+      const snap=(await tx.get(profileRef)).data();
+      if (snap.receiptIds.includes(id)) throw new Error('이미 개봉한 팩입니다.');
+      if (snap.pendingPack) {
+        if ((snap.pendingReward || snap.pendingPack)!==id) throw new Error('열고 있는 팩을 먼저 확인해 주세요.');
+        return {invite:snap.invite,deckId:snap.pendingPack};
+      }
+      const sequence=(snap.rewardOpened || 0)+1;
+      const deckId=earned ? rewardDeckId(sequence) : id;
+      tx.update(profileRef,{pendingPack:deckId,tickets:snap.tickets-(id.startsWith('p-')?4:0),
+        ...(earned?{pendingReward:id}:{})});
+      return {invite:snap.invite,deckId};
+    });
+    const path=doc(db,'invites',invite,'packs',deckId);
+    let pack;
+    try {
+      pack=(await getDocFromServer(path)).data();
+    } catch (error) {
+      if (error.code==='permission-denied' && (await getDocFromServer(profileRef)).data()?.receiptIds.includes(id)) {
+        throw new Error('이미 개봉한 팩입니다.');
+      }
+      throw error;
     }
-    const pack = (await getDocFromServer(path)).data();
     if (!pack) throw new Error('팩 내용을 불러오지 못했습니다. 개봉을 다시 눌러 주세요.');
     return runTransaction(db,async tx=>{
       const snap = (await tx.get(profileRef)).data();
       if (snap.receiptIds.includes(id)) return {cards:pack.cards,alreadyRedeemed:true};
-      if (snap.pendingPack!==id) throw new Error('팩 개봉 상태가 바뀌었습니다.');
+      if (snap.pendingPack!==deckId || (snap.pendingReward || snap.pendingPack)!==id) throw new Error('팩 개봉 상태가 바뀌었습니다.');
       const {owned,duplicates} = applyPack(snap.owned,pack.cards);
-      tx.update(profileRef,{owned,tickets:snap.tickets+duplicates,pendingPack:'',receiptIds:[...snap.receiptIds,id]});
+      tx.update(profileRef,{owned,tickets:snap.tickets+duplicates,pendingPack:'',receiptIds:[...snap.receiptIds,id],
+        ...(earned?{pendingReward:'',rewardOpened:pack.sequence}:{})});
       return {cards:pack.cards,duplicates};
     });
   }
   return {
+    quizClock:now,
+    async answerQuiz(day,topic,choice) {
+      if (!clockReady || performance.now()-syncAt>TIME_VALID_MS) await syncClock();
+      if (!config?.rewardsFrom || day!==quizDay(now())) throw new Error('오늘의 퀴즈가 바뀌었습니다.');
+      if (!Number.isInteger(choice) || quizQuestion(day,topic)?.[2]!==choice) return false;
+      const id=quizRewardId(day,topic), path=clubRef();
+      return timeout(runTransaction(db,async tx=>{
+        const snap=(await tx.get(path)).data();
+        const earned=snap.quizEarned || [];
+        if (!earned.includes(id)) tx.update(path,{lastQuiz:{day,topic,choice},quizEarned:[...earned,id]});
+        return true;
+      }));
+    },
     loadWorkshop:()=>timeout(workshop.loadWorkshop()),
     hireCoach:role=>timeout(workshop.hireCoach(role)),
     startTraining:(id,skill)=>timeout(workshop.startTraining(id,skill)),

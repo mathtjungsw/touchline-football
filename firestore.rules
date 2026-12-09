@@ -3,6 +3,8 @@
 // An optional administrator-written engine change uses the server commit time as its cutoff.
 // Lineups keep a passing style, optional mentality and, for engine 4, grid cells, roles and instructions.
 // Results use a fixed legacy move list or a bounded, numeric tactical action log.
+// Earned packs have an admin-written sequence. A club opens them in order and records the unique match or quiz key.
+// Quiz answers live in an admin-only system document. Clubs only append the key of a correct answer for the current KST day.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{db}/documents {
@@ -326,7 +328,7 @@ service cloud.firestore {
         return pack.kind=='welcome' ||
           (pack.kind=='expansion' && c.pendingPack==config().get('expansionPack','')) ||
           (pack.kind=='reward' && (c.pendingPack in old.pastPacks ||
-            (current(pack.seasonId) && get(table(pack.seasonId,uid)).data.p>=pack.milestone &&
+            (config().get('rewardsFrom',0)==0 && current(pack.seasonId) && get(table(pack.seasonId,uid)).data.p>=pack.milestone &&
               (pack.unlockAt>0 ? clockMs()>=pack.unlockAt :
                 clockMs()>=get(result(pack.seasonId,get(table(pack.seasonId,uid)).data.lastMatch)).data.kickoff+120000)))) ||
           (pack.kind=='position' && current(pack.seasonId) && old.tickets>=4);
@@ -340,9 +342,51 @@ service cloud.firestore {
       function redeemPack(old,c) {
         let pack = deck(old.invite,old.pendingPack);
         let owned = old.owned.toSet().union(pack.cards.toSet());
-        return old.pendingPack!='' && c.pendingPack=='' && !(old.pendingPack in old.receiptIds) &&
+        return pack.kind!='earned' && old.pendingPack!='' && c.pendingPack=='' && !(old.pendingPack in old.receiptIds) &&
           changes(['owned','receiptIds','pendingPack','tickets']) && c.receiptIds==old.receiptIds.concat([old.pendingPack]) &&
           c.owned.toSet()==owned && c.owned.size()==owned.size() && c.tickets==old.tickets+3-(owned.size()-old.owned.size());
+      }
+      function eligibleMatchReward(claim,from) {
+        let parts = claim.split('-');
+        let game = get(result(parts[1],parts[2])).data;
+        let ends = game.kickoff+120000;
+        return (game.home==uid || game.away==uid) && ends>=from && ends<=clockMs();
+      }
+      function rewardsEnabled() {
+        let from = config().get('rewardsFrom',0);
+        return from>0 && from<=clockMs();
+      }
+      function unlockEarned(old,c) {
+        let claim = c.pendingReward;
+        let pack = deck(old.invite,c.pendingPack);
+        let next = old.get('rewardOpened',0)+1;
+        return rewardsEnabled() && old.pendingPack=='' && old.get('pendingReward','')=='' &&
+          changes(['pendingPack','pendingReward']) && claim is string && !(claim in old.receiptIds) &&
+          c.pendingPack=='earned-'+string(next) && pack.kind=='earned' && pack.sequence==next &&
+          ((claim.matches('m-s[0-9]{1,6}-[rp][0-9]{1,4}m[0-9]{1,2}') && eligibleMatchReward(claim,config().rewardsFrom)) ||
+            (claim.matches('q-[0-9]{1,9}-[0-4]') && claim in old.get('quizEarned',[])));
+      }
+      function redeemEarned(old,c) {
+        let pack = deck(old.invite,old.pendingPack);
+        let claim = old.pendingReward;
+        let owned = old.owned.toSet().union(pack.cards.toSet());
+        return pack.kind=='earned' && pack.sequence==old.get('rewardOpened',0)+1 &&
+          c.rewardOpened==pack.sequence && c.pendingPack=='' && c.pendingReward=='' && !(claim in old.receiptIds) &&
+          changes(['owned','tickets','pendingPack','pendingReward','receiptIds','rewardOpened']) &&
+          c.receiptIds==old.receiptIds.concat([claim]) && c.owned.toSet()==owned && c.owned.size()==owned.size() &&
+          c.tickets==old.tickets+3-(owned.size()-old.owned.size());
+      }
+      function earnQuiz(old,c) {
+        let answer = c.lastQuiz;
+        let day = int((clockMs()+32400000) / 86400000);
+        let key = 'q-'+string(day)+'-'+string(answer.topic);
+        let bank = get(/databases/$(db)/documents/system/dailyQuiz).data;
+        let earned = old.get('quizEarned',[]);
+        return rewardsEnabled() && changes(['lastQuiz','quizEarned']) && answer is map &&
+          answer.keys().hasOnly(['day','topic','choice']) && answer.day is int && answer.day==day &&
+          answer.topic is int && answer.topic>=0 && answer.topic<5 && answer.choice is int &&
+          answer.choice==bank.answers[string(answer.topic)][day%bank.cycle] && !(key in earned) &&
+          c.quizEarned==earned.concat([key]);
       }
       allow get: if own(uid) || operator() || (member() && contractsEnabled());
       allow create: if own(uid) && initial(request.resource.data);
@@ -353,6 +397,11 @@ service cloud.firestore {
       );
       allow update: if own(uid) && ('lastGift' in request.resource.data) &&
         redeemGift(resource.data,request.resource.data);
+      allow update: if own(uid) && (
+        (request.resource.data.get('pendingReward','')!='' && unlockEarned(resource.data,request.resource.data)) ||
+        (resource.data.get('pendingReward','')!='' && redeemEarned(resource.data,request.resource.data)) ||
+        (request.resource.data.diff(resource.data).affectedKeys().hasAny(['quizEarned']) && earnQuiz(resource.data,request.resource.data))
+      );
       allow update: if own(uid) && contractsEnabled() && (renew(resource.data,request.resource.data) || lineupHead(request.resource.data));
 
       // Sealed packs are stored separately so an owner can read only the pack being opened.

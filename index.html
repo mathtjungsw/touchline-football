@@ -147,6 +147,11 @@
       </section>
       <section data-page="packs" hidden>
         <div class="tl-pagehead"><div><h1>카드팩</h1></div><span class="tl-pill tl-neutral" id="tl-inventory"></span></div>
+        <div class="tl-chips tl-pack-tabs" id="tl-pack-tabs" aria-label="카드팩 구분" hidden>
+          <button type="button" class="tl-btn" data-action="pack-inventory" aria-pressed="true">팩 보관함</button>
+          <button type="button" class="tl-btn" data-action="pack-quests" aria-pressed="false">일일 퀘스트</button>
+        </div>
+        <div id="tl-pack-inventory-view">
         <section class="tl-panel tl-shop-banner" aria-labelledby="tl-shop-heading">
           <img class="tl-shop-art" src="./pack-shop.webp" alt="" loading="lazy" decoding="async" width="840" height="560">
           <div class="tl-shop-copy">
@@ -171,6 +176,14 @@
             <p class="tl-quiet">이미 보유한 선수는 교환권 1장으로 바뀝니다.</p>
           </section>
         </div>
+        </div>
+        <section id="tl-pack-quest-view" aria-labelledby="tl-quest-title" hidden>
+          <div class="tl-panel tl-quest-head">
+            <div><h2 id="tl-quest-title">오늘의 퀴즈</h2><p class="tl-quiet">한국 시간 자정에 새 문제가 열리고, 정답마다 카드팩 1개를 받아요.</p></div>
+            <strong class="tl-pill" id="tl-quest-progress" role="status"></strong>
+          </div>
+          <div id="tl-quest-questions" class="tl-quest-questions"></div>
+        </section>
       </section>
       <section data-page="league" hidden>
         <div class="tl-pagehead"><div><p class="tl-context" id="tl-league-context"></p><h1>일정·순위</h1></div><div class="tl-head-actions" id="tl-season-actions"></div></div>

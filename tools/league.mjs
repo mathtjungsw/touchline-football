@@ -8,6 +8,8 @@ import {
 } from '../src/game.js';
 import {matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,playoffResult,seasonCompletedAt,seasonMembers} from '../src/league.js';
 import {availableCards,cardSeasons,dataset,originalSeason} from '../src/catalog.js';
+import {matchRewardIds} from '../src/earned-rewards.js';
+import {activateRewards,refillEarnedPacks,stageRewards} from './rewards.mjs';
 
 const [, , command, ...argv] = process.argv;
 const args = Object.fromEntries(argv.map(arg => arg.slice(2).split(/=(.*)/s).slice(0,2)));
@@ -24,9 +26,9 @@ const app = initializeApp(emulator ? {projectId} : {projectId,credential:applica
 const db = getFirestore(app);
 const system = db.doc('system/league');
 const random = () => randomFillSync(Buffer.alloc(4)).readUInt32LE()/4294967296;
-function prepareSeasonPacks(batch,code,seasonId,format,deck) {
+function prepareSeasonPacks(batch,code,seasonId,format,deck,rewardsFrom) {
   const base='invites/'+code+'/packs/';
-  for (const count of format>=2 ? [4] : MILESTONES) {
+  for (const count of rewardsFrom ? [] : format>=2 ? [4] : MILESTONES) {
     batch.create(db.doc(base+'g-'+seasonId+'-'+count),{
       kind:'reward',seasonId,milestone:count,unlockAt:0,cards:packFor(deck,random),
     });
@@ -86,9 +88,10 @@ async function init() {
   for (const code of codes) {
     batch.create(db.doc('invites/'+code),{ownerUid:''});
     batch.create(db.doc('invites/'+code+'/packs/welcome'),{kind:'welcome',cards:packFor(deck,random)});
-    prepareSeasonPacks(batch,code,initial.data()?.seasonId || 's1',format,deck);
+    prepareSeasonPacks(batch,code,initial.data()?.seasonId || 's1',format,deck,initial.data()?.rewardsFrom);
   }
   await batch.commit();
+  if (initial.data()?.rewardsFrom) await refillEarnedPacks(db,system,initial.data(),random,true);
   console.log('등록할 수 있는 참가 자리 '+count+'개를 준비했습니다.');
 }
 
@@ -174,15 +177,18 @@ async function startSeason(expectedSeasonId) {
       const name = club.nextName||club.name, owner=club.nextOwner||club.owner;
       enrolled[doc.id]={name,owner,at:club.createdAt};
       const pastPacks = new Set(club.pastPacks);
-      if (previous) for (const count of (previous.format>=2 ? [4] : MILESTONES)) {
+      if (previous && !current.rewardsFrom) for (const count of (previous.format>=2 ? [4] : MILESTONES)) {
         const id = 'g-'+previous.id+'-'+count;
         if ((regularPlayed.get(doc.id)||0)>=count && !club.receiptIds.includes(id)) pastPacks.add(id);
+      }
+      for (const id of matchRewardIds(previous,complete,now,doc.id,current.rewardsFrom)) {
+        if (!club.receiptIds.includes(id)) pastPacks.add(id);
       }
       tx.update(doc.ref,{name,owner,nextName:'',nextOwner:'',pastPacks:[...pastPacks]});
     }
     tx.set(roster.ref,{members:enrolled});
     const deck=availableCards(current);
-    for (const invite of inviteList.docs) prepareSeasonPacks(tx,invite.id,season.id,season.format,deck);
+    for (const invite of inviteList.docs) prepareSeasonPacks(tx,invite.id,season.id,season.format,deck,current.rewardsFrom);
     return {season,clubs:people.length,closed:previous?.id || '',settled:missing.length};
   });
   if (!outcome) {
@@ -195,6 +201,8 @@ async function startSeason(expectedSeasonId) {
 
 async function autoStartSeason() {
   const config=await system.get();
+  if (config.data()?.rewardsFrom) await refillEarnedPacks(db,system,config.data(),random)
+    .catch(error=>console.warn('보상 팩 보충 실패:',error.message));
   const id=config.data()?.seasonId;
   const previousRef=id ? db.doc('seasons/'+id) : null;
   const previous=previousRef && (await previousRef.get()).data();
@@ -335,6 +343,8 @@ try {
   else if (command==='activate-engine') await activateMatchEngine();
   else if (command==='stage-card-expansion') await stageCardExpansion();
   else if (command==='activate-card-expansion') await activateCardExpansion();
+  else if (command==='stage-rewards') await stageRewards(db,system,random);
+  else if (command==='activate-rewards') await activateRewards(db,system);
   else if (command==='authorize-card-operator') await authorizeCardOperator();
   else if (command==='per-opponent') await updateOpponentSchedule();
   else throw new Error('지원되는 리그 작업을 지정해 주세요.');

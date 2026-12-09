@@ -147,6 +147,17 @@
   #touchline .tl-player-card .tl-overall{grid-area:auto;font-size:29px}
   #touchline .tl-card-art{min-height:62px;position:relative;display:flex;align-items:center;justify-content:center;overflow:hidden;border-radius:5px;background:repeating-linear-gradient(135deg,transparent 0 7px,var(--surface-hi) 7px 8px),var(--soft);color:var(--accent);font-size:37px;font-weight:760}
   #touchline .tl-packs{max-width:760px;display:grid;grid-template-columns:minmax(0,1fr) minmax(190px,36%);gap:13px}
+  #touchline [data-page=packs] .tl-pagehead h1{white-space:nowrap}
+  #touchline #tl-inventory{display:block;white-space:normal;text-align:right}
+  #touchline .tl-pack-tabs{margin-bottom:13px}
+  #touchline .tl-quest-head{max-width:760px;display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:9px;padding:13px 14px;margin-bottom:12px}
+  #touchline .tl-quest-questions{max-width:760px;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:start}
+  #touchline .tl-quest-card{display:grid;gap:9px;padding:12px 13px;overflow:visible}
+  #touchline .tl-quest-card h3{font-size:15px;margin:0;color:var(--accent)}
+  #touchline .tl-quest-card p{word-break:keep-all;overflow-wrap:anywhere}
+  #touchline .tl-quest-choices{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  #touchline .tl-quest-choices button{white-space:normal;text-align:left;min-width:0;word-break:keep-all;overflow-wrap:anywhere}
+  @media(max-width:620px){#touchline .tl-quest-questions{grid-template-columns:minmax(0,1fr)}}
   #touchline .tl-shop-banner{position:relative;isolation:isolate;max-width:760px;margin-bottom:13px;
     background:#0b1610;color:#f6fff0;border-color:#37533e}
   #touchline .tl-shop-art{position:absolute;inset:0 0 0 auto;width:60%;height:100%;object-fit:cover;object-position:center;z-index:-2}
