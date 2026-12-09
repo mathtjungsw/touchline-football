@@ -105,7 +105,9 @@ function show(page) {
   if (page==='feedback') feedback?.enter();
   draw();
   if (['lineup','training'].includes(page) && needsCardDetails(state.club?.owned||[])) {
-    void perform(async()=>{ await loadCardDetails(state.club.owned); draw(); });
+    void loadCardDetails(state.club.owned).then(draw,error=>{
+      if (state.page===page) system(error.message,undefined,undefined,false);
+    });
   }
 }
 
