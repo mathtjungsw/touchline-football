@@ -2,7 +2,7 @@ import {MATCH_SECONDS,matchState} from './game.js';
 import {tacticalActions} from './tactical.js';
 
 const passes=new Set(['pass','through','switch','cross','corner']);
-const goalCredits=new WeakMap();
+const matchCredits=new WeakMap();
 const teamOf=index=>Math.floor(index/11);
 
 function assistsFromMoves(result,lineups) {
@@ -24,17 +24,26 @@ function assistsFromMoves(result,lineups) {
 }
 
 function contributions(result) {
-  if (goalCredits.has(result)) return goalCredits.get(result);
-  const events=(result.events || []).filter(event=>event.kind==='goal' && event.playerId && (event.side===0 || event.side===1));
+  if (matchCredits.has(result)) return matchCredits.get(result);
+  const events=result.events || [];
   const lineups=[result.homeLineup?.ids || [],result.awayLineup?.ids || []];
-  const assists=events.length && typeof result.moves==='string' ? assistsFromMoves(result,lineups) : null;
+  const assists=typeof result.moves==='string' && events.some(event=>event.kind==='goal') ? assistsFromMoves(result,lineups) : null;
   const credits=[];
-  for (const {at,side,playerId,assistId} of events) {
-    const direct=assists?.get(at);
-    const assist=assists ? (direct?.side===side && direct.scorer===playerId ? direct.player : '') : assistId;
-    credits.push({side,scorer:playerId,assist:assist!==playerId && lineups[side].includes(assist) ? assist : ''});
+  for (const {at,kind,side,playerId,assistId} of events) {
+    if (!playerId || (side!==0 && side!==1)) continue;
+    if (kind==='goal') {
+      const direct=assists?.get(at);
+      const assist=assists ? (direct?.side===side && direct.scorer===playerId ? direct.player : '') : assistId;
+      credits.push({side,playerId,stat:'goals'});
+      if (assist && assist!==playerId && lineups[side].includes(assist)) {
+        credits.push({side,playerId:assist,stat:'assists'});
+      }
+    } else if (kind==='save' && lineups[1-side][0]===playerId) {
+      // The saved event's side is the shooting team.
+      credits.push({side:1-side,playerId,stat:'saves'});
+    }
   }
-  goalCredits.set(result,credits);
+  matchCredits.set(result,credits);
   return credits;
 }
 
@@ -49,18 +58,16 @@ export function playerLeaders(season,results,now) {
   const players=new Map();
   function add(clubId,playerId,stat) {
     const key=JSON.stringify([clubId,playerId]);
-    if (!players.has(key)) players.set(key,{clubId,playerId,goals:0,assists:0});
+    if (!players.has(key)) players.set(key,{clubId,playerId,goals:0,assists:0,saves:0});
     players.get(key)[stat]++;
   }
   for (const fixture of season?.fixtures || []) {
     const result=results[fixture.id];
     if (matchState(fixture,result,now)!=='past') continue;
-    for (const {side,scorer,assist} of contributions(result)) {
-      const clubId=side ? fixture.away : fixture.home;
-      add(clubId,scorer,'goals');
-      if (assist) add(clubId,assist,'assists');
+    for (const {side,playerId,stat} of contributions(result)) {
+      add(side ? fixture.away : fixture.home,playerId,stat);
     }
   }
   const rows=[...players.values()];
-  return {goals:firstFive(rows,'goals'),assists:firstFive(rows,'assists')};
+  return {goals:firstFive(rows,'goals'),assists:firstFive(rows,'assists'),saves:firstFive(rows,'saves')};
 }

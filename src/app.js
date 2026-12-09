@@ -640,6 +640,7 @@ function renderPlayerLeaders(season,results,now) {
   for (const [selector,rows,empty] of [
     ['#tl-goal-leaders',leaders.goals,'아직 득점 기록이 없습니다.'],
     ['#tl-assist-leaders',leaders.assists,'아직 도움 기록이 없습니다.'],
+    ['#tl-save-leaders',leaders.saves,'아직 선방 기록이 없습니다.'],
   ]) {
     q(selector).innerHTML=rows.length ? rows.map(({rank,clubId,playerId,count})=>{
       const card=cards.get(playerId);
@@ -782,6 +783,20 @@ function closeDialog() {
   q('.tl-head').inert=false;
   dialogOpener?.focus({preventScroll:true});
 }
+function showReleaseNotice() {
+  const key='touchline-release:2011-12-rankings-saves:'+(store.online?'online':'practice');
+  try {
+    if (localStorage.getItem(key)==='1') return;
+    localStorage.setItem(key,'1');
+  } catch { /* A blocked browser store still allows one notice per page load. */ }
+  openDialog('업데이트 안내',`<div class="tl-release-notice">
+    <img src="./pack-shop.webp" alt="" width="840" height="560" decoding="async">
+    <p><span>2011-12시즌 선수 발매,</span> <span>개인선수 순위 공개</span></p>
+    </div><div class="tl-release-actions">
+      <button type="button" class="tl-btn" data-action="close">확인</button>
+      <button type="button" class="tl-btn tl-primary" data-action="release-leaders"${state.club?'':' hidden'}>개인 순위 보기</button>
+    </div>`);
+}
 function settings() {
   const club=state.club;
   openDialog('구단 설정','<p class="tl-quiet">현재 '+escape(club.name)+' · 구단주 '+escape(club.owner)+
@@ -827,7 +842,7 @@ function receive(update) {
     state.pack=undefined;
     shownPack=undefined;
     clearTimeout(revealTimer);
-    if (!q('#tl-overlay').hidden) closeDialog();
+    if (!q('#tl-overlay').hidden && !q('.tl-release-notice')) closeDialog();
     ['search','position','tier','league','season'].forEach(key=>{ q('#tl-roster-'+key).value=''; });
   }
   const trainingUid=state.club && state.trainingEnabled ? store.uid : '';
@@ -863,6 +878,8 @@ function receive(update) {
   if (!state.club) show('start');
   else if (state.page==='start') show('lineup');
   else draw();
+  const noticeLink=q('[data-action=release-leaders]');
+  if (noticeLink) noticeLink.hidden=!state.club;
   if (state.error && state.club) system(state.error);
   else if (seasonReady() && !state.settling && /^(밀린 경기 처리|경기 결과를 기다리는 중)/.test(q('#tl-system-message').textContent)) system();
   if (performance.now()-lastSettleAttempt>2500) void settle();
@@ -893,6 +910,12 @@ root.addEventListener('click',event=>{
     case 'logout': closeDialog(); void perform(store.logout); break;
     case 'settings':settings(); break;
     case 'close':closeDialog(); break;
+    case 'release-leaders':
+      closeDialog();
+      state.leagueTab='leaders';
+      show('league');
+      q('[data-action=leaders]').focus();
+      break;
     case 'pack-shop': openPackShop(openDialog,q('#tl-dialog'),state.club.name); break;
     case 'auto-lineup': {
       swapFrom=null;
@@ -1157,3 +1180,4 @@ document.addEventListener('visibilitychange',()=>{
   if (!document.hidden) { draw(); void settle(); }
 });
 store.start(receive);
+showReleaseNotice();

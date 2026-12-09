@@ -81,6 +81,7 @@ test('season player leaders credit decisive passes to the right club and include
     goals:[{clubId:'b',playerId:scorer,count:3,rank:1},{clubId:'a',playerId:scorer,count:2,rank:2}],
     assists:[{clubId:'a',playerId:firstPass,count:1,rank:1},{clubId:'a',playerId:cornerTaker,count:1,rank:1},
       {clubId:'b',playerId:firstPass,count:1,rank:1}].sort((a,b)=>a.clubId.localeCompare(b.clubId)||a.playerId.localeCompare(b.playerId)),
+    saves:[],
   });
   assert.equal(playerLeaders(season,results,time+LIVE_MS-1).goals.length,1);
 });
@@ -92,7 +93,26 @@ test('player leader tables show no more than five players and give equal totals 
   const leaders=playerLeaders({fixtures:[game]},{r1:{events,homeLineup:base}},time+LIVE_MS);
   assert.deepEqual(leaders.goals.map(({rank,count})=>[rank,count]),[[1,6],[1,6],[3,5],[4,4],[5,3]]);
   assert.deepEqual(leaders.assists,[]);
-  assert.deepEqual(playerLeaders(null,{},time),{goals:[],assists:[]});
+  assert.deepEqual(playerLeaders(null,{},time),{goals:[],assists:[],saves:[]});
+});
+
+test('goalkeeper leaders count official saves for the defending club',()=>{
+  const goalkeeper=base.ids[0];
+  const fixture={id:'match',home:'home',away:'away',kickoff:time,playoff:2};
+  const old={...fixture,id:'old',home:'away',away:'home',kickoff:time-LIVE_MS,playoff:0};
+  const cancelled={...fixture,id:'closed',cancelled:true};
+  const recent={...fixture,id:'live',kickoff:time+LIVE_MS};
+  const save=(side,playerId=goalkeeper)=>({kind:'save',side,playerId});
+  const match={engine:'4',homeLineup:base,awayLineup:base,kicks:[4,3],events:[save(0),save(0),save(1),
+    {...save(0),kind:'shot'},save(1,base.ids[2]),save(2)]};
+  const legacy={engine:'1',homeLineup:base,awayLineup:base,events:[save(1),save(1)]};
+  const results={match,old:legacy,closed:match,live:match};
+  const season={fixtures:[fixture,old,cancelled,recent]};
+  assert.deepEqual(playerLeaders(season,results,time+LIVE_MS).saves,[
+    {clubId:'away',playerId:goalkeeper,count:4,rank:1},
+    {clubId:'home',playerId:goalkeeper,count:1,rank:2},
+  ]);
+  assert.deepEqual(playerLeaders(season,results,time+LIVE_MS-1).saves,[{clubId:'away',playerId:goalkeeper,count:2,rank:1}]);
 });
 
 test('the final closes the season and fixes opening day at the next playable hour',()=>{
