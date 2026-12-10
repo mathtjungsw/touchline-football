@@ -1,3 +1,4 @@
+import {versionFor,catchUpWallet} from './device-games.mjs';
 import {randomBytes} from 'node:crypto';
 import {FieldValue,Timestamp} from 'firebase-admin/firestore';
 import {availableCards,dataset} from '../src/catalog.js';
@@ -29,6 +30,8 @@ function saveWallet(tx,snapshot,wallet) {
 async function officialMatch(db,seasonRef,job,config,now) {
   return db.runTransaction(async tx=>{
     const season=(await tx.get(seasonRef)).data();
+    const mode=(await tx.get(db.doc('system/league'))).data();
+    if(mode?.deviceGames && !mode.deviceGamesPaused)return;
     const fixture=season?.byMatch?.[job.id];
     if (!fixture || fixture.kickoff>now || season.closedAt || fixtureEngine(season,fixture.kickoff)!==POSITION_ENGINE_VERSION) return;
     const resultRef=scoreRef(seasonRef,fixture.id);
@@ -66,7 +69,7 @@ async function officialMatch(db,seasonRef,job,config,now) {
       }));
       const boosts=Object.fromEntries(lineup.ids.filter(id=>!loans.includes(id) && condition(account,id).level)
         .map(id=>[id,condition(account,id).level]));
-      return {lineup,loans,account,abilities,boosts,wallet,table,stat};
+      return {lineup,loans,account,abilities,boosts,wallet,table,stat,owned};
     }));
     const matchInput=({lineup,abilities,boosts,loans})=>({lineup,abilities,boosts,loans});
     const input=pinned || {home:matchInput(side[0]),away:matchInput(side[1]),deadline:now+10000};
@@ -84,6 +87,7 @@ async function officialMatch(db,seasonRef,job,config,now) {
     side.forEach(team=>{
       wearContracts(team.account,team.lineup.ids,team.loans);
       saveWallet(tx,team.wallet,team.account);
+      if(mode?.deviceGames && team.owned)versionFor(tx,db,team.wallet.id,team.owned,team.account);
       if (team.table) tx.set(team.stat,{p:(team.table.data()?.p||0)+1,lastMatch:fixture.id});
     });
     tx.create(seasonRef.collection('credits').doc(fixture.id),{ready:broadcastAt+LIVE_MS});
@@ -165,6 +169,7 @@ async function playerRequest(db,job,seasonRef,config,now,expectedPackId) {
       }
     }
     const account=wallet.data()||blankWallet();
+    if(config.deviceGames && ((await tx.get(db.doc('matchBooks/'+uid))).data()?.seq||0)>(account.gameSeq||0))return;
     const original=club.data(), profile={...original,owned:[...original.owned]};
     const protectedIds=[...(staff.data()?.slots||[]),
       ...(request.kind==='sell' ? original.lineupHead?.ids || carriedLineup(season,uid)?.lineup.ids || [] : [])];
@@ -172,6 +177,8 @@ async function playerRequest(db,job,seasonRef,config,now,expectedPackId) {
     const sold=request.processed||0;
     const bulk=request.kind==='sell';
     const batch=bulk ? request.keys.slice(sold,sold+SALE_BATCH) : [];
+    const tracked=config.deviceGames ? (bulk ? batch : request.kind==='upgrade' ? [request.key] : []) : [];
+    const histories=tracked.length ? await tx.getAll(...tracked.map(id=>playerRef(db,uid,id))) : [];
     let result;
     try {
       if (bulk && !sold) {
@@ -193,10 +200,16 @@ async function playerRequest(db,job,seasonRef,config,now,expectedPackId) {
       return;
     }
     saveWallet(tx,wallet,account);
+    if(config.deviceGames && ['renew','upgrade','sell'].includes(request.kind))versionFor(tx,db,uid,profile.owned,account);
     if (profile.owned.length!==original.owned.length) tx.update(club.ref,{owned:profile.owned});
     if (result.packId) {
       tx.create(db.doc('invites/'+original.invite+'/packs/'+result.packId),{kind:'points',cards:result.pack});
       tx.update(club.ref,{pastPacks:profile.pastPacks});
+    }
+    for(const snap of histories){
+      if(result.removed?.includes(snap.id) && Object.keys(snap.data()?.stamps||{}).length){
+        tx.create(db.collection('matchBooks').doc(uid).collection('departures').doc(),{card:snap.id,stamps:snap.data().stamps,at:FieldValue.serverTimestamp()});
+      }
     }
     for (const id of result.removed||[]) tx.delete(playerRef(db,uid,id));
     const processed=sold+batch.length;
@@ -234,10 +247,17 @@ async function marketTick(db,config,active,now) {
       const state=wallet.data()||blankWallet();
       return {uid:doc.id,club:doc.data(),wallet:state,snapshot:wallet,clubRef:doc.ref,hadBid:Object.keys(state.bids).length>0,owned:doc.data().owned.length};
     }));
+    if(config.deviceGames){
+      const heads=await Promise.all(teams.map(team=>tx.get(db.doc('matchBooks/'+team.uid))));
+      if(teams.some((team,i)=>(heads[i].data()?.seq||0)>(team.wallet.gameSeq||0)))return;
+    }
     const items=settleMarket(market,teams,cards,randomFrom(seed),now);
     for (const team of teams) {
       if (team.hadBid) saveWallet(tx,team.snapshot,team.wallet);
-      if (team.club.owned.length!==team.owned) tx.update(team.clubRef,{owned:team.club.owned});
+      if (team.club.owned.length!==team.owned) {
+        tx.update(team.clubRef,{owned:team.club.owned});
+        if(config.deviceGames)versionFor(tx,db,team.uid,team.club.owned,team.wallet);
+      }
     }
     tx.create(db.doc('faHistory/'+market.id),{...market,items,status:'closed',settledAt:now});
     const next=madeMarket(availableCards(config),now,randomFrom(seed),(market.number||1)+1,config.economySTier===true);
@@ -258,16 +278,28 @@ export async function tickEconomy(db,config,now=Date.now()) {
   const seasonRef=db.doc('seasons/'+config.seasonId);
   const season=(await seasonRef.get()).data();
   if (season?.engine!==POSITION_ENGINE_VERSION || season.closedAt) return;
-  const jobs=(await seasonRef.collection('economyQueue').get()).docs;
+  if(config.deviceGames){
+    const market=(await db.doc('system/faMarket').get()).data();
+    if(market?.closesAt<=now){
+      const participants=(await db.doc('system/roster').get()).data()?.members||{};
+      for(const uid of Object.keys(participants))await catchUpWallet(db,uid,now);
+    }
+  }
+  const jobs=config.deviceGames && !config.deviceGamesPaused ? [] : (await seasonRef.collection('economyQueue').get()).docs;
   jobs.sort((a,b)=>(season.byMatch[a.id]?.kickoff||0)-(season.byMatch[b.id]?.kickoff||0) || a.id.localeCompare(b.id));
   let retryAt=Infinity;
-  for (const job of jobs) retryAt=Math.min(retryAt,await officialMatch(db,seasonRef,job,config,now) || Infinity);
+  for(const job of jobs){
+    const f=season.byMatch[job.id];
+    if(config.deviceGames && f)await Promise.all([f.home,f.away].map(uid=>catchUpWallet(db,uid,now)));
+    retryAt=Math.min(retryAt,await officialMatch(db,seasonRef,job,config,now)||Infinity);
+  }
   const credits=(await seasonRef.collection('credits').where('ready','<=',now).get()).docs;
   for (const credit of credits) await creditMatch(db,seasonRef,credit,now);
-  if (season.byMatch?.p2m1?.kickoff+LIVE_MS<=now) await finalCredits(db,seasonRef,now);
+  if (!config.deviceGames && season.byMatch?.p2m1?.kickoff+LIVE_MS<=now) await finalCredits(db,seasonRef,now);
   const requests=(await db.collection('economyRequests').where('status','==','pending').get()).docs;
   requests.sort((a,b)=>millis(a.data().at)-millis(b.data().at));
   for (const job of requests) {
+    if(config.deviceGames)await catchUpWallet(db,job.id,now);
     for (let batch=0;batch<8;batch++) if (!await playerRequest(db,job,seasonRef,config,now)) break;
   }
   await marketTick(db,config,season,now);

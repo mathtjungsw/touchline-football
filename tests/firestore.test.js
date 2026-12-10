@@ -111,7 +111,8 @@ test('the browser completes a 66-card sale with checked amounts and resumes safe
     const id=crypto.randomUUID();
     await assertSucceeds(setDoc(request,{id,kind:'sell',key:'',keys:items,amount:0,confirmed:false,market:'',
       at:serverTimestamp(),status:'pending',route:'direct',receipt:'',processed:0,awarded:0}));
-    const options={uid,requestId:id,seasonId,cards,clock:Date.now};
+    await env.withSecurityRulesDisabled(ctx=>updateDoc(doc(ctx.firestore(),'system/league'),{deviceGames:true}));
+    const options={uid,requestId:id,seasonId,cards,clock:Date.now,deviceGames:true};
     assert.equal(await settleDirectSale(db,options),null);
     assert.equal((await getDoc(wallet)).data().balance,30);
     await assertFails(updateDoc(wallet,{balance:2000}));

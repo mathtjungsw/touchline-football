@@ -1,0 +1,105 @@
+import {collection,doc,getDocFromServer,getDocsFromServer,limit,orderBy,query,runTransaction,serverTimestamp,Timestamp,where} from 'firebase/firestore';
+import {blankWallet,matchPoints,walletEntry,wearContracts} from './economy.js';
+import {gameSide,matchReceipt} from './device-game.js';
+import {lineupPolicy} from './game.js';
+import {runPreparedMatch} from './browser-match.js';
+
+const book=(db,uid)=>doc(db,'matchBooks',uid);
+const ledger=(db,uid,seq)=>doc(book(db,uid),'games',String(seq));
+export function writeMatchProjection(db,tx,uid,owned,wallet) {
+  const version=doc(collection(book(db,uid),'versions'));
+  tx.set(doc(book(db,uid),'source','current'),{version:version.id,at:serverTimestamp()});
+  tx.set(version,{owned,players:wallet?.players||{},seq:wallet?.gameSeq||0,at:serverTimestamp()});
+}
+
+async function calculate(active,fixture,input,cards) {
+  const season={id:active.id,seed:active.seed,engine:active.engine};
+  const keys=[...new Set([...input.home.lineup.ids,...input.away.lineup.ids])];
+  if(typeof Worker==='undefined') return runPreparedMatch(season,fixture,input,cards);
+  const worker=new Worker(new URL('device-worker.js',document.baseURI),{type:'module'});
+  return new Promise((resolve,reject)=>{
+    const stop=()=>{clearTimeout(timer);worker.terminate();};
+    const timer=setTimeout(()=>{stop();reject(new Error('경기 계산을 다시 시도합니다.'));},15000);
+    worker.onmessage=({data})=>{stop();if(data.error) reject(new Error(data.error));else resolve(data.match);};
+    worker.onerror=()=>{stop();try{resolve(runPreparedMatch(season,fixture,input,cards));}catch(error){reject(error);}};
+    worker.postMessage({season,fixture,input,cards:keys.map(id=>[id,cards.get(id)])});
+  });
+}
+
+export async function settleDeviceGame({db,active,fixture,uid,tab,now,cards,starters,findLineup,loadDetails,growth,observed,onHeld=()=>{}}) {
+  const root=doc(db,'seasons',active.id),ref=doc(root,'results',fixture.id), lock=doc(root,'deviceControl','lease');
+  const lease=await runTransaction(db,async tx=>{
+    const [saved,held]=await Promise.all([tx.get(ref),tx.get(lock)]);
+    if(saved.exists()) return 'saved';
+    const old=held.data(),at=Math.floor(now());
+    if(old && old.until>at && (old.tab!==tab || old.uid!==uid)){onHeld(old.until);return null;}
+    const value={uid,tab,until:at+20000,generation:(old?.generation||0)+1};
+    tx.set(lock,value);return value;
+  });
+  if(lease==='saved')return true;
+  if(!lease)return false;
+  const teams=[fixture.home,fixture.away];
+  const prepared=await Promise.all(teams.map(async id=>{
+    const [lineup,latest,head]=await Promise.all([findLineup(id),getDocsFromServer(query(collection(book(db,id),'versions'),
+      where('at','<',Timestamp.fromMillis(fixture.kickoff)),orderBy('at','desc'),limit(1))),getDocFromServer(book(db,id))]);
+    const row=latest.docs[0], snapshot=row?.data()||{owned:starters,players:{},seq:0};
+    const seq=head.data()?.seq||0;
+    const pending=seq>snapshot.seq ? (await getDocsFromServer(query(collection(book(db,id),'games'),
+      where('seq','>',snapshot.seq),where('seq','<=',seq),orderBy('seq')))).docs.map(d=>d.data()):[];
+    const side=gameSide(lineup,snapshot,pending,cards,starters);
+    side.abilities=await growth(id,side.lineup);
+    return {side,seq,version:row?.id||'starter'};
+  }));
+  const input={home:prepared[0].side,away:prepared[1].side};
+  await loadDetails([...input.home.lineup.ids,...input.away.lineup.ids]);
+  const calculated=await calculate(active,fixture,input,cards);
+  return runTransaction(db,async tx=>{
+    const tabs=fixture.playoff?[]:teams.map(id=>doc(root,'table',id));
+    const [saved,current,held,home,away,...table]=await Promise.all([tx.get(ref),tx.get(root),tx.get(lock),
+      ...teams.map(id=>tx.get(book(db,id))),...tabs.map(t=>tx.get(t))]);
+    if(saved.exists())return true;
+    const s=current.data(),l=held.data(),at=Math.floor(now());
+    if(s.closedAt || !s.byMatch[fixture.id] || l?.tab!==tab || l.generation!==lease.generation || l.until<=at)return false;
+    if([home,away].some((b,i)=>(b.data()?.seq||0)!==prepared[i].seq))return false;
+    const broadcastAt=observed<fixture.kickoff+120000 && at<fixture.kickoff+600000 ? Math.max(at,fixture.kickoff) : fixture.kickoff;
+    const match={...calculated,...lineupPolicy(s,fixture.kickoff),tab,broadcastAt,settledAt:serverTimestamp(),device:1,
+      generation:lease.generation,versions:prepared.map(p=>p.version),loans:{home:input.home.loans,away:input.away.loans},
+      sequence:prepared.map(p=>p.seq+1)};
+    tx.set(ref,match);
+    teams.forEach((id,i)=>{
+      const row=matchReceipt(match,id,prepared[i].seq+1,active.id,fixture.id);
+      tx.set(book(db,id),{seq:row.seq,sid:active.id,mid:fixture.id});
+      tx.set(ledger(db,id,row.seq),row);
+    });
+    tabs.forEach((t,i)=>tx.set(t,{p:(table[i].data()?.p||0)+1,lastMatch:fixture.id}));
+    tx.update(root,{pending:s.pending-1,lastSavedMatch:fixture.id});
+    return true;
+  });
+}
+
+export async function collectGameCredits(db,uid,now) {
+  const account=doc(db,'wallets',uid),head=(await getDocFromServer(book(db,uid))).data()?.seq||0;
+  if(!head)return;
+  for(;;){
+    const done=await runTransaction(db,async tx=>{
+      const w=(await tx.get(account)).data()||blankWallet();
+      const next=(w.paidGameSeq||0)+1;
+      if(next>head)return true;
+      const row=(await tx.get(ledger(db,uid,next))).data();
+      if(!row)throw new Error('경기 출전 기록을 다시 확인해 주세요.');
+      const needsWear=(w.gameSeq||0)<next;
+      if(needsWear){wearContracts(w,row.used,[]);w.gameSeq=next;}
+      if(row.ready>now()){
+        if(needsWear)tx.set(account,w);
+        return true;
+      }
+      const match=(await tx.get(doc(db,'seasons',row.sid,'results',row.mid))).data();
+      const id=row.sid+'-'+row.mid;
+      const entry=walletEntry(w,id,Math.floor(now()),'match','경기 보상',matchPoints(match,uid));
+      w.paidGameSeq=next;w.ledger=w.ledger.slice(0,20);
+      tx.set(account,w);tx.set(doc(account,'ledger',id),entry);
+      return next>=head;
+    });
+    if(done)return;
+  }
+}

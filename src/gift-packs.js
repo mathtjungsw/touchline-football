@@ -1,7 +1,9 @@
 import {doc,getDocFromServer,runTransaction} from 'firebase/firestore';
 import {applyPack} from './game.js';
 
-export async function openGiftPack(db,uid,job,index,isCurrent=()=>true) {
+import {writeMatchProjection} from './device-settlement.js';
+
+export async function openGiftPack(db,uid,job,index,isCurrent=()=>true,deviceGames=false) {
   const club=doc(db,'clubs',uid), gift=doc(club,'gifts',job);
   const sealed=doc(gift,'packs',String(index));
   const alreadyRedeemed=()=>{ throw new Error('이미 개봉한 선물 팩입니다.'); };
@@ -21,6 +23,7 @@ export async function openGiftPack(db,uid,job,index,isCurrent=()=>true) {
       if (data?.opened>index) return {cards:deck.cards,alreadyRedeemed:true};
       if (!data?.pending || data.opened!==index || data.remaining<1) alreadyRedeemed();
       const {owned,duplicates}=applyPack(profile.owned,deck.cards);
+      if(deviceGames && owned.length!==profile.owned.length) writeMatchProjection(db,tx,uid,owned,(await tx.get(doc(db,'wallets',uid))).data());
       tx.update(club,{owned,tickets:profile.tickets+duplicates,lastGift:{job,index}});
       tx.update(gift,{pending:false,opened:index+1,remaining:data.remaining-1});
       return {cards:deck.cards,duplicates};

@@ -3,6 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#18251d">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icons/pitch-180.png">
 <meta name="color-scheme" content="light dark">
 <title>터치라인</title>
 <link rel="stylesheet" href="./src/style.css">
@@ -330,6 +333,8 @@
       </section>
       <section data-page="more" hidden><div class="tl-pagehead"><h1>더보기</h1></div>
         <div class="tl-more-menu">
+          <button class="tl-btn" type="button" id="tl-install">터치라인 설치</button>
+          <p class="tl-quiet" id="tl-install-help" role="status" hidden></p>
           <button class="tl-btn" type="button" data-phone-page="economy">지갑·FA 시장</button>
           <button class="tl-btn" type="button" data-action="settings">구단 설정</button>
           <button class="tl-btn" type="button" data-phone-page="feedback">개선 의견</button>

@@ -10,6 +10,7 @@ import {createLocalStore, packOptions} from './local.js';
 import {createOnlineStore, onlineEnabled} from './online.js';
 import {createViewer} from './viewer.js';
 import {createMatchFullscreen} from './match-fullscreen.js';
+import {initInstall} from './install.js';
 import {mobileLayout} from './mobile.js';
 import {createFeedbackBoard} from './feedback-board.js';
 import {watchPortraits} from './portraits.js';
@@ -1054,7 +1055,8 @@ async function settle() {
   lastSettleAttempt=performance.now();
   try {
     const pending = await store.settle((done,total,phase)=>{
-      if (phase==='requesting') system('밀린 경기 정산을 요청하고 있습니다.');
+      if (phase==='device' || phase==='other') system((phase==='other'?'다른 기기에서 정산 중':'밀린 경기 정산 중')+' · '+total+'경기 중 '+done+'경기 저장',done,total);
+      else if (phase==='requesting') system('밀린 경기 정산을 요청하고 있습니다.');
       else system('밀린 경기 처리 중입니다 · '+total+'경기 중 '+done+'경기 완료',done,total);
     });
     if (!pending) system();
@@ -1062,8 +1064,10 @@ async function settle() {
       const count=pending.requested.filter(id=>!state.results[id]).length;
       system(count?'공식 결과 대기 · '+count+'경기 · 다른 메뉴를 이용할 수 있습니다.':'');
     }
-  } catch {
-    system('경기 결과를 기다리는 중입니다. 연결되면 이어서 처리합니다.');
+  } catch(error) {
+    console.warn('경기 정산 재시도',error.code||error.message);
+    const progress=q('#tl-system-progress');
+    system(navigator.onLine===false?'연결을 기다리는 중 · '+progress.value+'경기 저장':'경기 결과를 기다리는 중입니다. 잠시 뒤 이어서 처리합니다.');
   } finally {
     state.settling=false;
     draw();
@@ -1129,7 +1133,7 @@ function receive(update) {
   if (noticeLink) noticeLink.hidden=!state.club;
   syncGrantNotices();
   if (state.error && state.club) system(state.error);
-  else if (seasonReady() && !state.settling && /^(밀린 경기|공식 결과 대기|경기 결과를 기다리는 중)/.test(q('#tl-system-message').textContent)) system();
+  else if (seasonReady() && !state.settling && /^(밀린 경기|다른 기기에서 정산|공식 결과 대기|경기 결과를 기다리는 중)/.test(q('#tl-system-message').textContent)) system();
   if (performance.now()-lastSettleAttempt>2500) void settle();
 }
 const seasonReady = () => !state.season?.fixtures.some(f=>!f.cancelled && f.kickoff<=store.clock() && !state.results[f.id]);
@@ -1453,6 +1457,7 @@ root.addEventListener('keydown',event=>{
 setInterval(()=>{
   if (!state.club) return;
   updateTrainingProgress();
+  void store.refreshGameCredits?.()?.catch(()=>{});
   const now=store.clock();
   const opensAt=nextSeasonOpening(state.season,state.results.p2m1);
   const currentKey=(state.season?.fixtures.map(f=>matchState(f,state.results[f.id],now)).join('|') || '')+'|'+(!!opensAt && opensAt<=now)+
@@ -1470,5 +1475,6 @@ document.addEventListener('visibilitychange',()=>{
   if (!document.hidden) { draw(); syncGrantNotices(); showGrantNotices(); void settle(); }
 });
 const phone=mobileLayout(root,state,{show,dismissDialog,portraits:watchPortraits,train:()=>{if(!workshop) void perform(refreshWorkshop);}});
+initInstall();
 store.start(receive);
 showReleaseNotice();

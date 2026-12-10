@@ -11,6 +11,7 @@ import {addSeasonTitles,matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpe
 import {availableCards,cardSeasons,dataset,originalSeason} from '../src/catalog.js';
 import {matchRewardIds} from '../src/earned-rewards.js';
 import {activateRewards,refillEarnedPacks,refillPointPacks,stageRewards} from './rewards.mjs';
+import {enableDeviceGames} from './device-games.mjs';
 import {finishPendingPacks,tickEconomy} from './economy.mjs';
 
 const [, , command, ...argv] = process.argv;
@@ -224,12 +225,30 @@ async function startSeason(expectedSeasonId) {
     alreadyScheduled:!!outcome.unchanged,firstKickoff:new Date(outcome.season.firstKickoff).toISOString()}));
 }
 
+async function prepareDeviceExchanges(config) {
+  if(!config.deviceGames)return;
+  const number=Number(config.seasonId.slice(1));
+  for(const n of [number,number+1]){
+    // The cutover season already has its sealed position packs.
+    if(n<=config.deviceFirstSeason)continue;
+    const sid='s'+n,marker=db.doc('seasonPackStock/'+sid);
+    if((await marker.get()).exists)continue;
+    const seats=await db.collection('invites').select().get(),deck=availableCards(config);
+    await db.runTransaction(async tx=>{
+      if((await tx.get(marker)).exists)return;
+      for(const seat of seats.docs)prepareSeasonPacks(tx,seat.id,sid,3,deck,true);
+      tx.create(marker,{prepared:FieldValue.serverTimestamp()});
+    });
+  }
+}
+
 async function autoStartSeason() {
   const config=await system.get();
   try {
     await tickEconomy(db,config.data());
     await rollCompletedSeason(config.data());
   } finally {
+    if(config.data()?.deviceGames)await prepareDeviceExchanges(config.data());
     if (config.data()?.browserPacks) await refillPointPacks(db,config.data(),random);
     if (config.data()?.rewardsFrom) await refillEarnedPacks(db,system,config.data(),random)
       .catch(error=>console.warn('보상 팩 보충 실패:',error.message));
@@ -237,6 +256,7 @@ async function autoStartSeason() {
 }
 
 async function rollCompletedSeason(config,{waitForBroadcast=true,quiet=false}={}) {
+  if(config?.deviceGames)return;
   const id=config?.seasonId;
   const previousRef=id ? db.doc('seasons/'+id) : null;
   const previous=previousRef && (await previousRef.get()).data();
@@ -464,6 +484,17 @@ try {
   else if (command==='tick-economy') await tickEconomy(db,(await system.get()).data());
   else if (command==='watch-economy') await watchEconomy();
   else if (command==='browser-match-test' && emulator) await system.update({browserMatchCalculation:!argv.includes('--disable')});
+  else if(command==='device-games'){
+    if(argv.includes('--pause') || argv.includes('--resume')){
+      const config=(await system.get()).data();
+      if(!config?.deviceGames)throw Error('기기 정산 전환이 먼저 필요합니다.');
+      if(argv.includes('--resume') && config.deviceGamesPaused)await tickEconomy(db,config);
+      await system.update({deviceGamesPaused:argv.includes('--pause')});
+    }else{
+      console.log(await enableDeviceGames(db,tickEconomy));
+      await prepareDeviceExchanges((await system.get()).data());
+    }
+  }
   else if (command==='browser-sales') await configureBrowserSales();
   else if (command==='browser-packs') {
     const config=(await system.get()).data();

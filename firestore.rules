@@ -107,7 +107,7 @@ service cloud.firestore {
       let held = old.bids.get('1',{}).get('amount',0)+old.bids.get('2',{}).get('amount',0);
       let keys = r.keys;
       let previous = old.ledger.size()<=19 ? old.ledger : old.ledger[0:19];
-      return r.committed==request.time && c.keys().hasOnly(['balance','bids','players','ledger']) &&
+      return r.committed==request.time && c.keys().hasOnly(['balance','bids','players','ledger','gameSeq','paidGameSeq']) && c.get('gameSeq',0)==old.get('gameSeq',0) && c.get('paidGameSeq',0)==old.get('paidGameSeq',0) &&
         c.balance==old.balance+r.delta && c.bids==old.bids && r.available==c.balance-held &&
         c.players.diff(old.players).affectedKeys().hasOnly(keys) &&
         c.players.keys().toSet()==old.players.keys().toSet().difference(keys.toSet()) &&
@@ -222,7 +222,159 @@ service cloud.firestore {
         l.ids.toSet().intersection(config().keepers.toSet()).size()==1;
     }
 
+    function deviceOn(){return config().get('deviceGames',false)==true;}
+    function book(uid){return /databases/$(db)/documents/matchBooks/$(uid);}
+    function gameRow(uid,n){return /databases/$(db)/documents/matchBooks/$(uid)/games/$(n);}
+    function deviceLock(sid){return /databases/$(db)/documents/seasons/$(sid)/deviceControl/lease;}
+    function linkedGame(uid,c) {
+      let r=result(c.sid,c.mid);
+      let m=getAfter(r).data;
+      return deviceOn() && member() && current(c.sid) && !exists(r) && m.device==1 && uid in [m.home,m.away] &&
+        c.seq==m.sequence[m.home==uid ? 0 : 1] && m.settledAt==request.time;
+    }
+    function publishedChange(uid,old,c) {
+      return c.owned==old.owned || !deviceOn() ||
+        getAfter(/databases/$(db)/documents/matchBooks/$(uid)/source/current).data.at==request.time;
+    }
+    match /matchBooks/{uid} {
+      match /source/current {
+        function validSource(c){
+          let p=/databases/$(db)/documents/matchBooks/$(uid)/versions/$(c.version);
+          return own(uid) && deviceOn() && c.keys().hasOnly(['at','version']) && c.at==request.time && getAfter(p).data.at==request.time;
+        }
+        allow get: if member();
+        allow create,update: if validSource(request.resource.data);
+      }
+      function validBook(c,n){return c.keys().hasOnly(['seq','sid','mid']) && c.seq==n && linkedGame(uid,c);}
+      allow get: if member();
+      allow create: if validBook(request.resource.data,1);
+      allow update: if validBook(request.resource.data,resource.data.seq+1);
+      match /departures/{id} {
+        function validExit(c){
+          let path=training(uid,c.card);
+          return own(uid) && deviceOn() && c.keys().hasOnly(['card','at','stamps']) && c.at==request.time &&
+            exists(path) && c.stamps==get(path).data.stamps && !existsAfter(path) && !(c.card in getAfter(club(uid)).data.owned);
+        }
+        allow read: if member();
+        allow create: if validExit(request.resource.data);
+      }
+      match /versions/{version} {
+        function validVersion(c) {
+          let w=exists(wallet(uid)) ? getAfter(wallet(uid)).data : emptyWallet();
+          return own(uid) && deviceOn() && c.keys().hasOnly(['owned','players','seq','at']) &&
+            c.at==request.time && c.owned==getAfter(club(uid)).data.owned && c.players==w.players && c.seq==w.get('gameSeq',0);
+        }
+        allow read: if member();
+        allow create: if validVersion(request.resource.data);
+      }
+      match /games/{number} {
+        function eligibleUsed(m,home,ids,loans){
+          let v=m.versions[home ? 0 : 1];
+          let p=/databases/$(db)/documents/matchBooks/$(uid)/versions/$(v);
+          let allowed=v=='starter' ? config().starterIds : get(p).data.owned;
+          return (v=='starter' || get(p).data.at.toMillis()<=m.kickoff) && loans.toSet().hasOnly(config().starterIds) &&
+            ids.toSet().hasAll(loans) && ids.removeAll(loans).toSet().hasOnly(allowed);
+        }
+        function validRow(c){
+          let m=getAfter(result(c.sid,c.mid)).data;
+          let home=m.home==uid;
+          let ids=home ? m.homeLineup.ids : m.awayLineup.ids;
+          let loans=home ? m.loans.home : m.loans.away;
+          let b=getAfter(book(uid)).data;
+          return c.keys().hasOnly(['seq','sid','mid','used','ready','kickoff']) && c.seq==b.seq && c.sid==b.sid && c.mid==b.mid &&
+            number==string(c.seq) && linkedGame(uid,c) && c.kickoff==m.kickoff && c.ready==m.broadcastAt+120000 &&
+            c.used==ids.removeAll(loans) && eligibleUsed(m,home,ids,loans);
+        }
+        allow read: if member();
+        allow create: if validRow(request.resource.data);
+      }
+    }
+    function playerWear(old,after,id) {
+      let was=old.get(id,{'remaining':30,'level':0,'failures':0});
+      let next=after[id];
+      return next.diff(was).affectedKeys().hasOnly(['remaining']) && next.remaining==(was.remaining>0 ? was.remaining-1 : 0);
+    }
+    function worn(old,after,ids){
+      let n=ids.size();
+      return after.diff(old).affectedKeys().hasOnly(ids) &&
+        (n<1 || playerWear(old,after,ids[0])) && (n<2 || playerWear(old,after,ids[1])) &&
+        (n<3 || playerWear(old,after,ids[2])) && (n<4 || playerWear(old,after,ids[3])) &&
+        (n<5 || playerWear(old,after,ids[4])) && (n<6 || playerWear(old,after,ids[5])) &&
+        (n<7 || playerWear(old,after,ids[6])) && (n<8 || playerWear(old,after,ids[7])) &&
+        (n<9 || playerWear(old,after,ids[8])) && (n<10 || playerWear(old,after,ids[9])) &&
+        (n<11 || playerWear(old,after,ids[10]));
+    }
+    function wearOnly(uid,old,c){
+      let row=get(gameRow(uid,string(c.gameSeq))).data;
+      return own(uid) && c.gameSeq==old.get('gameSeq',0)+1 && c.diff(old).affectedKeys().hasOnly(['players','gameSeq']) && worn(old.players,c.players,row.used);
+    }
+    function deviceReward(uid,old,c) {
+      let row=get(gameRow(uid,string(c.paidGameSeq))).data;
+      let m=get(result(row.sid,row.mid)).data;
+      let winner=m.homeGoals==m.awayGoals ? ('kicks' in m ? (m.kicks[0]>m.kicks[1] ? m.home : m.away) : '') :
+        (m.homeGoals>m.awayGoals ? m.home : m.away);
+      let amount=winner=='' ? 11 : winner==uid ? 12 : 10;
+      let id=row.sid+'-'+row.mid;
+      let entry=getAfter(saleReceipt(uid,id)).data;
+      let prior=old.ledger.size()>19 ? old.ledger[0:19] : old.ledger;
+      return own(uid) && c.paidGameSeq==old.get('paidGameSeq',0)+1 && c.gameSeq==c.paidGameSeq &&
+        c.diff(old).affectedKeys().hasOnly(['gameSeq','paidGameSeq','players','ledger','balance']) &&
+        row.ready<=clockMs() && c.balance==old.balance+amount && !exists(saleReceipt(uid,id)) && entry.kind=='match' &&
+        entry.id==id && entry.delta==amount && c.ledger==[entry].concat(prior) &&
+        (old.get('gameSeq',0)==c.gameSeq ? c.players==old.players : c.gameSeq==old.get('gameSeq',0)+1 && worn(old.players,c.players,row.used));
+    }
+    function deviceFinal(m){return m.homeGoals==m.awayGoals ? (m.kicks[0]>m.kicks[1] ? m.home : m.away) : (m.homeGoals>m.awayGoals ? m.home : m.away);}
+    function closeDeviceSeason(sid,old,c) {
+      let m=get(result(sid,'p2m1')).data;
+      let next='s'+string(old.number+1);
+      let end=m.broadcastAt+120000;
+      return old.pending==0 && old.get('closedAt',0)==0 && old.phase in ['playoff','finished'] &&
+        m.settledAt.toMillis()<=c.closedAt && c.closedAt>=end && c.closedAt<=clockMs() &&
+        c.closedAt<= (end>m.settledAt.toMillis() ? end : m.settledAt.toMillis()+1) &&
+        c.champion==deviceFinal(m) && c.phase=='finished' && c.teams is list && c.teams.size()<=8 &&
+        c.diff(old).affectedKeys().hasOnly(['phase','closedAt','champion','teams']) &&
+        getAfter(/databases/$(db)/documents/system/league).data.seasonId==next;
+    }
+    function deviceNext(sid,c) {
+      let old=getAfter(seasonDoc(c.previousId)).data;
+      let opening=c.firstKickoff;
+      let dayTime=(old.closedAt+32400000)%86400000;
+      let top=old.closedAt-old.closedAt%3600000;
+      return c.previousId==config().seasonId && old.closedAt==c.openedAt && c.number==old.number+1 && sid=='s'+string(c.number) &&
+        c.id==sid && c.engine=='5' && c.rolling==true && c.seed==c.openedAt && c.format==3 &&
+        opening==(dayTime<28800000 ? old.closedAt-dayTime+28800000 : dayTime>=79200000 ? old.closedAt-dayTime+115200000 : top+3600000) && c.nextAt==opening && c.lineupEffectiveAt==opening &&
+        c.phase=='regular' && c.published==0 && c.counts=={} && c.pairCounts=={} && c.requiredPlayed==0 &&
+        c.champion=='' && c.playoff==0 && c.regularEnd==0 && c.pending==0 && c.lastSavedMatch=='' &&
+        c.fixtures==[] && c.byMatch=={} && c.byeSlots==[] && c.founders==[] && c.roundFixtures==[] && c.activeIds==[] && c.seeds==[] &&
+        c.carriedLineups is map && c.carriedLineups.size()<=8 && c.keys().hasOnly(['id','number','format','engine','seed','rolling',
+          'openedAt','firstKickoff','nextAt','phase','published','founders','counts','fixtures','byMatch','byeSlots','regularEnd','pending',
+          'lastSavedMatch','roundFixtures','activeIds','seeds','playoff','champion','pairCounts','requiredPlayed','lineupEffectiveAt','carriedLineups','previousId']) &&
+        getAfter(/databases/$(db)/documents/system/league).data.seasonId==sid;
+    }
+    function advanceDevicePointer(old,c){
+      let s=getAfter(seasonDoc(old.seasonId)).data;
+      let next='s'+string(s.number+1);
+      let totals=old.get('titleCounts',{});
+      return c.diff(old).affectedKeys().hasOnly(['seasonId','titleCounts']) && c.seasonId==next && !exists(seasonDoc(next)) &&
+        s.closedAt>0 && s.phase=='finished' && getAfter(seasonDoc(next)).data.previousId==old.seasonId &&
+        c.titleCounts.diff(totals).affectedKeys().hasOnly([s.champion]) && c.titleCounts[s.champion]==totals.get(s.champion,0)+1;
+    }
+    function bonusValue(s,m,uid){
+      let rank=s.seeds.size()>0 && s.seeds[0]==uid ? 3 : s.seeds.size()>1 && s.seeds[1]==uid ? 2 : s.seeds.size()>2 && s.seeds[2]==uid ? 1 : 0;
+      return 20+rank+(s.champion==uid ? 5 : uid in [m.home,m.away] ? 3 : 0);
+    }
+    function validSeasonBonus(uid,old,c){
+      let entry=c.ledger[0];
+      let s=get(seasonDoc(entry.id)).data;
+      let m=get(result(entry.id,'p2m1')).data;
+      let prior=old.ledger.size()>19 ? old.ledger[0:19] : old.ledger;
+      return deviceOn() && s.number>=config().deviceFirstSeason && s.get('closedAt',0)>0 && (uid in s.counts || uid in s.seeds) && s.champion==deviceFinal(m) &&
+        c.diff(old).affectedKeys().hasOnly(['balance','ledger']) && entry.kind=='season' && entry.delta==bonusValue(s,m,uid) &&
+        c.balance==old.balance+entry.delta && c.ledger==[entry].concat(prior) &&
+        !exists(saleReceipt(uid,entry.id)) && getAfter(saleReceipt(uid,entry.id)).data==entry;
+    }
     match /system/league {
+      allow update: if member() && deviceOn() && advanceDevicePointer(resource.data,request.resource.data);
       allow get: if signed();
     }
     match /system/faMarket { allow get: if member(); }
@@ -231,12 +383,29 @@ service cloud.firestore {
       allow list: if member() && request.query.limit>0 && request.query.limit<=10;
     }
     match /wallets/{uid} {
+      allow create: if own(uid) && request.resource.data.ledger.size()>0 && request.resource.data.ledger[0].kind=='season' && validSeasonBonus(uid,emptyWallet(),request.resource.data);
+      allow update: if own(uid) && changes(['balance','ledger']) && request.resource.data.ledger[0].kind=='season' && validSeasonBonus(uid,resource.data,request.resource.data);
+      allow create: if own(uid) && 'gameSeq' in request.resource.data && wearOnly(uid,emptyWallet(),request.resource.data);
+      allow update: if own(uid) && changes(['gameSeq','players']) && wearOnly(uid,resource.data,request.resource.data);
+      allow create: if own(uid) && 'paidGameSeq' in request.resource.data && deviceReward(uid,emptyWallet(),request.resource.data);
+      allow update: if own(uid) && changes(['gameSeq','paidGameSeq','players','ledger','balance']) && request.resource.data.get('paidGameSeq',0)>resource.data.get('paidGameSeq',0) && deviceReward(uid,resource.data,request.resource.data);
       allow get: if own(uid) && member();
       allow update: if own(uid) && changes(['balance','ledger']) && pointWallet(uid,resource.data,request.resource.data);
       allow create: if own(uid) && validSaleWallet(uid,emptyWallet(),request.resource.data,saleProof(uid));
       allow update: if own(uid) && changes(['balance','players','ledger']) &&
         validSaleWallet(uid,resource.data,request.resource.data,saleProof(uid));
       match /ledger/{id} {
+        allow create: if own(uid) && request.resource.data.kind=='season' && id.matches('s[0-9]{1,7}') && request.resource.data.id==id &&
+          request.resource.data.label=='시즌 마감 보상' && request.resource.data.keys().hasOnly(['id','at','kind','label','delta','available']) &&
+          getAfter(wallet(uid)).data.ledger[0]==request.resource.data && getAfter(wallet(uid)).data.balance> (exists(wallet(uid)) ? get(wallet(uid)).data.balance : 0);
+        allow create: if own(uid) && request.resource.data.kind=='match' && validGameEntry(request.resource.data);
+        function validGameEntry(c) {
+          let w=getAfter(wallet(uid)).data;
+          let row=get(gameRow(uid,string(w.paidGameSeq))).data;
+          return (!exists(wallet(uid)) || get(wallet(uid)).data.get('paidGameSeq',0)<w.paidGameSeq) &&
+            id==row.sid+'-'+row.mid && c.keys().hasOnly(['id','kind','label','delta','at','available']) &&
+            c.id==id && c.label=='경기 보상' && c.at is int && c.at<=clockMs()+5000 && c.available==w.balance-w.bids.get('1',{}).get('amount',0)-w.bids.get('2',{}).get('amount',0) && w.ledger[0]==c;
+        }
         allow create: if own(uid) && request.resource.data.kind=='pack' && validPackPurchase(uid,id,request.resource.data);
         function validReceipt(r) {
           let pending = get(economyRequest(uid)).data;
@@ -294,6 +463,17 @@ service cloud.firestore {
         directProgress(resource.data,request.resource.data));
     }
     match /system/roster {
+      function scheduleName(uid) {
+        let c=getAfter(club(uid)).data;
+        let old=resource.data.members[uid];
+        let m=request.resource.data.members[uid];
+        let n=get(seasonDoc(config().seasonId)).data.number;
+        return changes(['members']) && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([uid]) &&
+          m.at==old.at && (m.diff(old).affectedKeys().hasOnly(['nextName','nextOwner','effectiveSeason']) &&
+          m.nextName==c.nextName && m.nextOwner==c.nextOwner && m.effectiveSeason==n+1 ||
+          old.get('effectiveSeason',n+1)<=n && m=={'name':old.nextName,'owner':old.nextOwner,'at':old.at} && m.name==c.name && m.owner==c.owner);
+      }
+      allow update: if member() && deviceOn() && scheduleName(request.auth.uid);
       function memberEntry(uid) {
         let c = getAfter(club(uid)).data;
         let entry = request.resource.data.members[uid];
@@ -519,6 +699,12 @@ service cloud.firestore {
           log.uid==uid && log.at==request.time && c.contracts.diff(old.get('contracts',{})).affectedKeys().hasOnly([log.card]) &&
           c.owned.size()==old.owned.size()-log.materials.size();
       }
+      function applyName(c){
+        let m=get(roster()).data.members[uid];
+        return deviceOn() && m.effectiveSeason<=get(seasonDoc(config().seasonId)).data.number &&
+          changes(['name','owner','nextName','nextOwner']) && c.name==m.nextName && c.owner==m.nextOwner && c.nextName=='' && c.nextOwner=='';
+      }
+      allow update: if own(uid) && changes(['name','owner','nextName','nextOwner']) && applyName(request.resource.data);
       function lineupHead(c) {
         let newHead = c.lineupHead;
         let submitted = getAfter(lineupEntry(newHead.season,uid,newHead.entry)).data;
@@ -601,19 +787,20 @@ service cloud.firestore {
       allow create: if own(uid) && initial(request.resource.data);
       allow update: if own(uid) && changes(['lastShopId','pastPacks']) && pointClub(uid,resource.data,request.resource.data);
       allow update: if own(uid) && changes(['owned','lastCardSale']) &&
-        validSaleClub(uid,resource.data,request.resource.data,saleProof(uid));
+        validSaleClub(uid,resource.data,request.resource.data,saleProof(uid)) && publishedChange(uid,resource.data,request.resource.data);
       allow update: if own(uid) && (
         (changes(['nextName','nextOwner']) && names(request.resource.data.nextName,request.resource.data.nextOwner)) ||
         (request.resource.data.pendingPack!='' && openPack(resource.data,request.resource.data)) ||
-        (resource.data.pendingPack!='' && redeemPack(resource.data,request.resource.data))
+        (resource.data.pendingPack!='' && redeemPack(resource.data,request.resource.data) && publishedChange(uid,resource.data,request.resource.data))
       );
       allow update: if own(uid) && ('lastGift' in request.resource.data) &&
-        redeemGift(resource.data,request.resource.data);
+        redeemGift(resource.data,request.resource.data) && publishedChange(uid,resource.data,request.resource.data);
       allow update: if own(uid) && (
         (request.resource.data.get('pendingReward','')!='' && unlockEarned(resource.data,request.resource.data)) ||
-        (resource.data.get('pendingReward','')!='' && redeemEarned(resource.data,request.resource.data)) ||
+        (resource.data.get('pendingReward','')!='' && redeemEarned(resource.data,request.resource.data) && publishedChange(uid,resource.data,request.resource.data)) ||
         (request.resource.data.diff(resource.data).affectedKeys().hasAny(['quizEarned']) && earnQuiz(resource.data,request.resource.data))
       );
+      allow update: if own(uid) && deviceOn() && changes(['lineupHead']) && lineupHead(request.resource.data);
       allow update: if own(uid) && contractsEnabled() && (renew(resource.data,request.resource.data) || lineupHead(request.resource.data));
 
       // Sealed packs are stored separately so an owner can read only the pack being opened.
@@ -901,6 +1088,8 @@ service cloud.firestore {
             (c.playoff==0 ? appendRegular(c,old) : appendPlayoff(c,old)));
       }
       allow get: if member();
+      allow create: if member() && deviceOn() && 'previousId' in request.resource.data && deviceNext(sid,request.resource.data);
+      allow update: if member() && deviceOn() && current(sid) && 'closedAt' in request.resource.data && closeDeviceSeason(sid,resource.data,request.resource.data);
       allow create: if member() && validFirst(request.resource.data);
       allow update: if member() && current(sid) &&
         (resource.data.get('format',1) in [2,3] ? onlineSeasonUpdate(request.resource.data,resource.data) :
@@ -974,7 +1163,36 @@ service cloud.firestore {
         allow update: if validLease(request.resource.data) &&
           (resource.data.until<=clockMs() || (resource.data.uid==request.auth.uid && resource.data.tab==request.resource.data.tab));
       }
+      match /deviceControl/lease {
+        function validLock(c,n){return member() && deviceOn() && !config().get('deviceGamesPaused',false) && current(sid) && c.keys().hasOnly(['uid','tab','until','generation']) &&
+          c.uid==request.auth.uid && c.tab is string && c.tab.size()<=48 && c.generation==n && c.until>clockMs() && c.until<=clockMs()+30000;}
+        allow get: if member();
+        allow create: if validLock(request.resource.data,1);
+        allow update: if validLock(request.resource.data,resource.data.generation+1) &&
+          (resource.data.until<=clockMs() || (resource.data.uid==request.auth.uid && resource.data.tab==request.resource.data.tab));
+      }
       match /results/{mid} {
+        function directSide(c,uid,index){
+          let h=getAfter(book(uid)).data;
+          let row=getAfter(gameRow(uid,string(c.sequence[index]))).data;
+          return h.sid==sid && h.mid==mid && h.seq==c.sequence[index] && row.mid==mid && row.sid==sid;
+        }
+        function validDevice(c,f){
+          let l=get(deviceLock(sid)).data;
+          return member() && deviceOn() && !config().get('deviceGamesPaused',false) && current(sid) && c.device==1 && c.engine=='5' && c.generation==l.generation &&
+            l.uid==request.auth.uid && c.tab==l.tab && l.until>=clockMs() && c.settledAt==request.time &&
+            c.keys().hasOnly(['home','away','kickoff','homeLineup','awayLineup','engine','homeGoals','awayGoals','shots','homePossession',
+              'events','moves','settledAt','tab','kicks','lineupPolicy','growth','enhancements','versions','device','generation','loans','sequence','broadcastAt']) &&
+            c.home==f.home && c.away==f.away && c.kickoff==f.kickoff && f.kickoff<=clockMs() &&
+            c.broadcastAt>=f.kickoff && c.broadcastAt<=clockMs()+3000 && (c.broadcastAt==f.kickoff || c.broadcastAt<=f.kickoff+600000) &&
+            c.homeGoals is int && c.homeGoals>=0 && c.homeGoals<=40 && c.awayGoals is int && c.awayGoals>=0 && c.awayGoals<=40 &&
+            c.moves is string && c.moves.size()<=12000 && c.events is list && c.events.size()<=40 &&
+            c.homePossession is int && c.homePossession>=0 && c.homePossession<=100 && c.shots is list && c.shots.size()==2 &&
+            c.versions is list && c.versions.size()==2 && c.sequence is list && c.sequence.size()==2 &&
+            c.loans.home is list && c.loans.away is list && replayLineup(c.homeLineup) && replayLineup(c.awayLineup) &&
+            validShootout(c,f) && counted(c,f) && directSide(c,c.home,0) && directSide(c,c.away,1);
+        }
+        allow create: if request.resource.data.get('device',0)==1 && validDevice(request.resource.data,matchFixture(sid,mid));
         function validShootout(c,f) {
           return f.get('playoff',0)>0 && c.homeGoals==c.awayGoals ?
             c.kicks is list && c.kicks.size()==2 && c.kicks[0] is int && c.kicks[1] is int &&

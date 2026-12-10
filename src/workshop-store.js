@@ -1,4 +1,4 @@
-import {collection,doc,documentId,getDocFromServer,getDocsFromServer,query,runTransaction,serverTimestamp,where} from 'firebase/firestore';
+import {collection,doc,documentId,Timestamp,orderBy,getDocFromServer,getDocsFromServer,query,runTransaction,serverTimestamp,where} from 'firebase/firestore';
 import {COACH_NAMES,discountFor,emptyWorkshop,growthAt,trainingEnds} from './training.js';
 
 export function onlineWorkshop(db,uid,clock,cards,owned) {
@@ -90,11 +90,19 @@ export function onlineWorkshop(db,uid,clock,cards,owned) {
         throw error;
       });
     },
-    async matchGrowth(id,lineup,cutoff) {
-      const snapshot=await getDocsFromServer(query(players(id),where(documentId(),'in',lineup.ids)));
-      return Object.fromEntries(snapshot.docs.flatMap(row=>{
-        const boosts=growthAt(completedHistory(row.data()),cutoff);
-        return Object.keys(boosts).length?[[row.id,boosts]]:[];
+    async matchGrowth(id,lineup,cutoff,includeRetired=false) {
+      const [snapshot,departures]=await Promise.all([
+        getDocsFromServer(query(players(id),where(documentId(),'in',lineup.ids))),
+        includeRetired ? getDocsFromServer(query(collection(db,'matchBooks',id,'departures'),where('at','>=',Timestamp.fromMillis(cutoff)),orderBy('at','desc'))) : null
+      ]);
+      const profiles=new Map(snapshot.docs.map(row=>[row.id,row.data()]));
+      for(const doc of departures?.docs||[]){
+        const value=doc.data();
+        if(lineup.ids.includes(value.card))profiles.set(value.card,value);
+      }
+      return Object.fromEntries([...profiles].flatMap(([id,profile])=>{
+        const boosts=growthAt(completedHistory(profile),cutoff);
+        return Object.keys(boosts).length?[[id,boosts]]:[];
       }));
     },
   };

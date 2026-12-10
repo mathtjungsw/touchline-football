@@ -12,7 +12,7 @@ import {
   applyPack,carriedLineup,defaultLineup,expandedEngine,fixtureEngine,LEGACY_ENGINE_VERSION,lineupPolicy,matchState,nextMatchSlot,ONLINE_ROUNDS,planOnlineRound,POSITION_ENGINE_VERSION,roundKickoff,simulateMatch,validateLineup,
 } from './game.js';
 import {LEGACY_FORMATIONS} from './formation.js';
-import {advancePlayoff,phaseDue,planRegularRound,playoffResult,regularSlot,seasonMembers} from './league.js';
+import {nextSeasonOpening,seasonCompletedAt,advancePlayoff,phaseDue,planRegularRound,playoffResult,regularSlot,seasonMembers} from './league.js';
 import { emulatorProject, firebaseConfig } from './firebase-settings.js';
 import {onlineWorkshop} from './workshop-store.js';
 import {contractEnd,contractLineup,quoteRenewal} from './contracts.js';
@@ -22,6 +22,8 @@ import {acknowledgeGrantNotices,readGrantNotices} from './card-grant-notices.js'
 import {quizDay,quizQuestion,quizRewardId} from './daily-quiz.js';
 import {blankWallet,condition} from './economy.js';
 import {settleDirectSale} from './direct-sales.js';
+import {archivedClub,rollDeviceSeason} from './device-season.js';
+import {collectGameCredits,settleDeviceGame,writeMatchProjection} from './device-settlement.js';
 import {buyPointPack} from './point-packs.js';
 import {compactMatchResult,runPreparedMatch} from './browser-match.js';
 
@@ -62,7 +64,18 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
   let members = {}, rosterStop, enrollment, rosterReady = false;
   let gifts=[];
   let economyWallet, economyMarket, economyRequest, economyBound=false;
-  let directWork;
+  let directWork,creditWork,bookStop,bookSeq=0,creditRetry=0;
+  const noticed=new Map();
+  let group,heldUntil=0;
+  function credits(force=false) {
+    const uid=activeUid();
+    if(!uid || !profile || !config?.deviceGames || (!force && (!bookSeq || (economyWallet?.paidGameSeq||0)>=bookSeq || performance.now()<creditRetry)))return;
+    if(!creditWork) {
+      creditRetry=performance.now()+7000;
+      creditWork=collectGameCredits(db,uid,now).finally(()=>{creditWork=undefined;});
+    }
+    return creditWork;
+  }
   const purchases=new Map();
   let packStatus='';
   const purchaseKey=uid=>'touchline:point-pack:'+web.projectId+':'+uid;
@@ -132,25 +145,49 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     directWork=work;
     void (async()=>{
       if (!clockReady || performance.now()-syncAt>TIME_VALID_MS) await syncClock();
-      await settleDirectSale(db,{uid,requestId:request.id,seasonId,cards,clock:now,
+      await credits(true);
+      await settleDirectSale(db,{uid,requestId:request.id,seasonId,cards,clock:now,deviceGames:config?.deviceGames,
         isCurrent:()=>directWork===work && uid===activeUid() && seasonId===season?.id});
     })().catch(error=>console.warn('일괄 판매를 이어서 처리하지 못했습니다.',error.code))
       .finally(()=>{ if (directWork===work) directWork=undefined; });
   }
+  let archiveLookup='',archivePacks=[],nameSeason=0;
+  async function refreshArchives(uid,id,number) {
+    if(!config.deviceGames || !config.deviceFirstSeason || !number || archiveLookup===uid+'/'+id)return;
+    const key=uid+'/'+id;archiveLookup=key;
+    const found=[];
+    try {
+      for(let n=config.deviceFirstSeason;n<number;n++){
+        const cacheKey='touchline:closed-packs:'+web.projectId+':'+uid+':s'+n;
+        let ids;
+        try{ids=JSON.parse(localStorage.getItem(cacheKey));}catch{}
+        if(!Array.isArray(ids)){
+          ids=await archivedClub(db,uid,'s'+n,now);
+          try{localStorage.setItem(cacheKey,JSON.stringify(ids));}catch{}
+        }
+        found.push(...ids);
+      }
+      if(key===archiveLookup){archivePacks=found;publish();}
+    }catch(e){if(key===archiveLookup)archiveLookup='';failed(e);}
+  }
+  const canRoll=()=>config?.deviceGames && seasonCompletedAt(season,resultMap.p2m1)!==null &&
+    seasonCompletedAt(season,resultMap.p2m1)<=now();
   const contracts=()=>emulator && config?.contractsEnabled===true ? config.contractsEffectiveAt : 0;
   const ref = (id,area,key) => doc(db,'seasons',id,area,key);
   const activeId = () => config?.seasonId || 's1';
   const canOpen = () => config && !config.seasonId && Object.keys(members).length>=2;
   const scheduleDue = () => {
     if (!season) return canOpen();
+    if(canRoll())return true;
     if (season.closedAt) return false;
     if (season.format>=2) return (season.phase==='regular' && !season.regularEnd && regularSlot(season,members)<=now()) ||
       (phaseDue(season,now()) && season.fixtures.every(game=>game.cancelled || matchState(game,resultMap[game.id],now())==='past'));
     return season.rolling && season.published<season.rounds && season.nextAt<=now();
   };
+  const namesFor=p=>p?.effectiveSeason && season?.number>=p.effectiveSeason ? {name:p.nextName,owner:p.nextOwner} : {name:p?.name,owner:p?.owner};
   const teamsFor = (roster,cutoff = Infinity) => Object.entries(roster)
     .filter(([,p])=>p.at.toMillis()<cutoff)
-    .map(([id,p])=>({id,name:p.name,owner:p.owner,joinedAt:p.at.toMillis(),lineup:defaultLineup(config.starterIds,cards)}));
+    .map(([id,p])=>({id,...namesFor(p),joinedAt:p.at.toMillis(),lineup:defaultLineup(config.starterIds,cards)}));
   const currentTeams = (active,roster)=>{
     const admitted = new Set(seasonMembers(active,roster));
     return teamsFor(roster).filter(team=>admitted.has(team.id));
@@ -169,7 +206,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       const teams=currentTeams(season,members);
       const admitted=new Set(teams.map(team=>team.id));
       const waitingTeams=Object.entries(members).filter(([id])=>!admitted.has(id))
-        .map(([id,member])=>({id,name:member.name}));
+        .map(([id,member])=>({id,name:namesFor(member).name}));
       return {...season,teams,waitingTeams,nextAt:plannedRound?.roundFixtures[0].kickoff || season.nextAt,
         fixtures:plannedRound?.fixtures || season.fixtures,byeSlots:plannedRound?.byeSlots || season.byeSlots};
     }
@@ -180,12 +217,26 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     return {...season,teams,fixtures:season.fixtures.concat(next?.fixtures||[]),byeSlots:rests};
   }
 
+  async function applyName(uid) {
+    await runTransaction(db,async tx=>{
+      const [r,c,s]=await Promise.all([tx.get(rosterRef),tx.get(clubRef()),tx.get(doc(db,'seasons',activeId()))]);
+      const entry=r.data()?.members?.[uid];
+      if(!entry?.effectiveSeason || s.data()?.number<entry.effectiveSeason || !c.exists())return;
+      const next={name:entry.nextName,owner:entry.nextOwner};
+      tx.update(clubRef(),{...next,nextName:'',nextOwner:''});
+      tx.update(rosterRef,{['members.'+uid]:{...next,at:entry.at}});
+    });
+  }
   function publish() {
+    const entry=members[activeUid()];
+    if(profile && config?.deviceGames && entry?.effectiveSeason && season?.number>=entry.effectiveSeason && nameSeason!==season.number){
+      nameSeason=season.number;void applyName(activeUid()).catch(e=>{nameSeason=0;failed(e);});
+    }
     const display = viewSeason();
     const inherited=carriedLineup(season,activeUid());
     const selected=submitted || inherited;
     listener?.({
-      club:profile,season:display,results:resultMap,gifts,submitted:selected?.lineup,submittedAt:selected?.at,
+      club:profile && {...profile,...(entry?.effectiveSeason && entry.effectiveSeason<=season?.number?namesFor(entry):{}),pastPacks:[...new Set([...(profile.pastPacks||[]),...archivePacks])]},season:display,results:resultMap,gifts,submitted:selected?.lineup,submittedAt:selected?.at,
       inherited:!!inherited && !submitted,loading,error,schedulePending:!!scheduleDue(),
       trainingEnabled:!!config?.trainingEffectiveAt,contractsAt:contracts(),expansionPack:config?.expansionPack,
       rewardsFrom:config?.rewardsFrom || 0,
@@ -209,6 +260,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     matchInputs={};
     candidates.clear();
     boundSeasonId = '';
+    group=undefined;heldUntil=0;noticed.clear();
     season = undefined;
     resultMap = {};
     submitted = undefined;
@@ -219,13 +271,15 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     boundSeasonId = id;
     seasonSubscriptions.push(onSnapshot(doc(db,'seasons',id),snap=>{
       season = snap.data();
+      if(config && activeUid())void refreshArchives(activeUid(),id,season?.number);
       recoverPurchase();
       publish();
       resumeDirectSale();
     },failed));
-    seasonSubscriptions.push(onSnapshot(collection(db,'seasons',id,'results'),snap=>{
+    seasonSubscriptions.push(onSnapshot(collection(db,'seasons',id,'results'),{includeMetadataChanges:true},snap=>{
       const next = {...resultMap};
-      for (const change of snap.docChanges()) {
+      for (const change of snap.docChanges({includeMetadataChanges:true})) {
+        if(change.doc.metadata.hasPendingWrites)continue;
         if (change.type==='removed') delete next[change.doc.id];
         else next[change.doc.id] = change.doc.data();
       }
@@ -294,6 +348,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     enrollment=undefined;
     members={};
     gifts=[];
+    archiveLookup='';archivePacks=[];nameSeason=0;bookStop?.();bookStop=undefined;bookSeq=0;creditRetry=0;noticed.clear();
     economyWallet=economyMarket=economyRequest=undefined;
     directWork=undefined;
     packStatus='';
@@ -310,9 +365,12 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     let configRead = false;
     const ready = () => { loading = !(ownRead && configRead); publish(); };
     const watchEconomy=()=>{
+      if (profile && config?.deviceGames && !bookStop) {
+        bookStop=onSnapshot(doc(db,'matchBooks',user.uid),s=>{bookSeq=s.data()?.seq||0;void credits()?.catch(failed);},failed);
+      }
       if (!profile || !config?.economySeason || economyBound) return;
       economyBound=true;
-      subscriptions.push(onSnapshot(doc(db,'wallets',user.uid),snap=>{economyWallet=snap.data(); publish();},failed));
+      subscriptions.push(onSnapshot(doc(db,'wallets',user.uid),snap=>{economyWallet=snap.data(); publish();resumeDirectSale();},failed));
       subscriptions.push(onSnapshot(doc(db,'economyRequests',user.uid),snap=>{
         economyRequest=snap.data();
         publish();
@@ -514,6 +572,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       if (snap.receiptIds.includes(id)) return {cards:pack.cards,alreadyRedeemed:true};
       if (snap.pendingPack!==deckId || (snap.pendingReward || snap.pendingPack)!==id) throw new Error('팩 개봉 상태가 바뀌었습니다.');
       const {owned,duplicates} = applyPack(snap.owned,pack.cards);
+      if(config?.deviceGames && owned.length!==snap.owned.length) writeMatchProjection(db,tx,activeUid(),owned,(await tx.get(doc(db,'wallets',activeUid()))).data());
       tx.update(profileRef,{owned,tickets:snap.tickets+duplicates,pendingPack:'',receiptIds:[...snap.receiptIds,id],
         ...(earned?{pendingReward:'',rewardOpened:pack.sequence}:{})});
       return {cards:pack.cards,duplicates};
@@ -525,6 +584,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     acknowledgeGrantNotices:notice=>timeout(acknowledgeGrantNotices(db,activeUid(),notice)),
     async economyAction(action) {
       if (season?.engine!==POSITION_ENGINE_VERSION) throw new Error('구단 포인트 기능은 새 시즌부터 이용할 수 있습니다.');
+      await credits(true);
       if (action.kind==='pack' && config?.browserPacks) {
         await purchase(true);
         return '미개봉 팩 1개를 받았습니다.';
@@ -604,7 +664,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
         return quote;
       }));
     },
-    online:true,get uid() { return activeUid(); },now,clock:now,scheduleDue,
+    online:true,refreshGameCredits:()=>credits(),get uid() { return activeUid(); },now,clock:now,scheduleDue,
     async login() {
       await setPersistence(auth,browserLocalPersistence);
       if (emulator) await signInAnonymously(auth);
@@ -633,6 +693,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
             const [existing,seat] = await Promise.all([tx.get(profileRef),tx.get(candidate.ref)]);
             if (existing.exists()) return true;
             if (!seat.exists() || seat.data().ownerUid!=='') return false;
+            if(config.deviceGames) writeMatchProjection(db,tx,uid,config.starterIds,null);
             tx.update(candidate.ref,{ownerUid:uid});
             tx.set(profileRef,{
               name,owner,nextName:'',nextOwner:'',invite:candidate.id,owned:config.starterIds,tickets:0,
@@ -651,9 +712,17 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       throw new Error('참가 자리를 확인하고 있습니다. 잠시 뒤 다시 시도해 주세요.');
     },
     async changeNames({name,owner}) {
-      await timeout(updateDoc(clubRef(),{nextName:name,nextOwner:owner}));
+      if(!config.deviceGames) return timeout(updateDoc(clubRef(),{nextName:name,nextOwner:owner}));
+      const uid=activeUid();
+      await timeout(runTransaction(db,async tx=>{
+        const [r,s]=await Promise.all([tx.get(rosterRef),tx.get(doc(db,'seasons',activeId()))]);
+        const old=r.data().members[uid];
+        tx.update(clubRef(),{nextName:name,nextOwner:owner});
+        tx.update(rosterRef,{['members.'+uid]:{...old,nextName:name,nextOwner:owner,effectiveSeason:s.data().number+1}});
+      }));
     },
     async saveLineup(lineup) {
+      await credits(true);
       if (!viewSeason()?.teams?.some(team=>team.id===activeUid())) {
         throw new Error('이번 시즌에 참가한 구단만 라인업을 제출할 수 있습니다.');
       }
@@ -681,6 +750,17 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       if (!profile || !config) return;
       if (!scheduleDue() && !season?.fixtures.some(f=>!f.cancelled && !resultMap[f.id] && f.kickoff<=now())) return;
       if (!clockReady || performance.now()-syncAt>TIME_VALID_MS) await syncClock();
+      if(canRoll()){
+        const current=season,final=resultMap.p2m1,teams=currentTeams(current,members),entryAt=nextSeasonOpening(current,final);
+        await rollDeviceSeason({db,season:current,final,teams,now,carry:async()=>{
+          const carried=await Promise.all(teamsFor(members,Infinity).map(async team=>{
+            const chosen=await lineupEntryAt(current,team,entryAt);
+            return chosen.source==='default' ? null : [team.id,{at:chosen.at,lineup:chosen.lineup}];
+          }));
+          return Object.fromEntries(carried.filter(Boolean));
+        }});
+        return;
+      }
       const waitingForSchedule = scheduleDue();
       if (waitingForSchedule) {
         for (let i=0;i<=ONLINE_ROUNDS*2 && scheduleDue();i++) if (!await publishSchedule()) break;
@@ -688,6 +768,27 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       const active = season;
       const due = active?.fixtures.filter(f=>!f.cancelled && !resultMap[f.id] && f.kickoff<=now()) || [];
       if (!due.length) return;
+      if (config.deviceGames && !config.deviceGamesPaused && active.engine===POSITION_ENGINE_VERSION) {
+        const ordered=due.sort((a,b)=>a.kickoff-b.kickoff||a.id.localeCompare(b.id));
+        const started=Math.floor(now());
+        for(const f of ordered) if(!noticed.has(active.id+'/'+f.id))noticed.set(active.id+'/'+f.id,started);
+        if(!group || group.sid!==active.id || ordered.every(f=>!group.ids.has(f.id)))group={sid:active.id,ids:new Set()};
+        for(const f of ordered)group.ids.add(f.id);
+        const total=group.ids.size;
+        let done=[...group.ids].filter(id=>resultMap[id]).length;
+        if(heldUntil>now()){onProgress(done,total,'other');return {waiting:true};}
+        for(const f of ordered){
+          if(activeId()!==active.id || !activeUid()) break;
+          onProgress(done,total,'device');
+          const saved=await settleDeviceGame({db,active,fixture:f,uid:activeUid(),tab,now,cards,starters:config.starterIds,
+            observed:noticed.get(active.id+'/'+f.id),loadDetails,onHeld:until=>{heldUntil=until;},
+            findLineup:id=>findLineup(active,active.teams?.find(t=>t.id===id)||{id,lineup:defaultLineup(config.starterIds,cards)},f.kickoff),
+            growth:(id,lineup)=>config.trainingEffectiveAt && f.kickoff>=config.trainingEffectiveAt ? workshop.matchGrowth(id,lineup,f.kickoff,true):{}});
+          if(!saved){onProgress(done,total,'other');return {waiting:true};}
+          done++;onProgress(done,total,'device');
+        }
+        return;
+      }
       if (active.engine===POSITION_ENGINE_VERSION) {
         if (due.some(f=>!queued.has(active.id+'/'+f.id))) onProgress(0,due.length,'requesting');
         await Promise.all(due.map(fixture=>timeout(requestOfficialMatch(active,fixture))));
@@ -709,11 +810,13 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       return finished===due.length ? null : {waiting:true,total:due.length,finished};
     },
     async openPack(id) {
+      await credits(true);
       return timeout(revealPack(id));
     },
     async openGift(id,index) {
+      await credits(true);
       const uid=activeUid();
-      return timeout(openGiftPack(db,uid,id,index,()=>activeUid()===uid));
+      return timeout(openGiftPack(db,uid,id,index,()=>activeUid()===uid,config?.deviceGames));
     },
     async archive(id) {
       const [old,results] = await Promise.all([

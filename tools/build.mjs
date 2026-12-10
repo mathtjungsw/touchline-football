@@ -42,14 +42,19 @@ const [bundle,practice,admin]=await Promise.all([
 ].map(([name,data])=>build({
   ...bundleOptions,entryPoints:[fileURLToPath(new URL('src/'+name+'.js',root))],plugins:[compactCatalog(data,name==='admin')],
 })));
+const matchWorker=await build({...bundleOptions,entryPoints:[fileURLToPath(new URL('src/device-worker.js',root))]});
+const workerName='device-worker-'+createHash('sha256').update(matchWorker.outputFiles[0].text).digest('hex').slice(0,16)+'.js';
 const gameHtml=output=>base
   .replace('<link rel="stylesheet" href="./src/style.css">',()=>'<style>\n'+css+'\n</style>')
   .replace('<script type="module" src="./src/app.js"></script>',
-    ()=>'<script>\n'+output.outputFiles[0].text.replace(/<\/script/gi,'<\\/script')+'\n</script>');
+    ()=>'<script>\n'+output.outputFiles[0].text.replaceAll('device-worker.js',workerName).replace(/<\/script/gi,'<\\/script')+'\n</script>');
 const html=gameHtml(bundle);
 await mkdir(new URL('dist/admin/',root),{recursive:true});
 const adminPage=await readFile(new URL('admin/index.html',root),'utf8');
 await Promise.all([
+  writeFile(new URL('dist/'+workerName,root),matchWorker.outputFiles[0].text),
+  ...['icons','manifest.webmanifest','offline.html'].map(name=>cp(new URL('public/'+name,root),new URL('dist/'+name,root),{recursive:true})),
+  writeFile(new URL('dist/sw.js',root),(await readFile(new URL('public/sw.js',root),'utf8')).replace('__BUILD__',createHash('sha256').update(html).digest('hex').slice(0,16))),
   writeFile(new URL('dist/index.html',root),html,'utf8'),
   writeFile(new URL('dist/practice.html',root),gameHtml(practice),'utf8'),
   cp(new URL('public/pack-shop.webp',root),new URL('dist/pack-shop.webp',root)),
