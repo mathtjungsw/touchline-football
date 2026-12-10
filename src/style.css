@@ -594,7 +594,7 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 #touchline[data-phone] #tl-phone-nav svg{width:22px;height:22px}
 #touchline[data-phone] #tl-phone-nav [aria-current=page]{color:var(--accent)}
 #touchline[data-phone] .tl-phone-sections{order:2;display:flex;gap:4px;flex:none;padding:0 10px;border-bottom:1px solid var(--line)}
-#touchline[data-phone] .tl-phone-sections button{flex:1;min-height:38px;background:transparent;color:var(--muted);border:0;border-bottom:2px solid transparent;font-weight:700}
+#touchline[data-phone] .tl-phone-sections button{flex:1;min-height:44px;background:transparent;color:var(--muted);border:0;border-bottom:2px solid transparent;font-weight:700}
 #touchline[data-phone] .tl-phone-sections [aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
 #touchline[data-phone] .tl-more-menu{display:grid;gap:8px}
 #touchline[data-phone] .tl-more-menu button{text-align:left;padding:14px}
@@ -624,10 +624,19 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 #touchline[data-phone] .tl-pitch-foot .tl-quiet{font-size:10px}
 #touchline[data-phone] :is(.tl-coaching,.tl-side-detail,.tl-roster-tools){display:none}
 #touchline[data-phone][data-sheet=tactics] .tl-coaching,#touchline[data-phone][data-sheet=player] .tl-side-detail,#touchline[data-phone][data-sheet=filters] .tl-roster-tools{position:fixed;display:block;z-index:32;left:max(3px,env(safe-area-inset-left));right:max(3px,env(safe-area-inset-right));bottom:var(--dock);max-height:68dvh;overflow:auto;overscroll-behavior:contain;margin:0;padding:14px 14px 12px;border:1px solid #5a6859;border-radius:17px 17px 0 0;background:#18221cfb;box-shadow:0 -12px 40px #07130c66}
-#touchline[data-phone] .tl-phone-close{float:right;margin:0 0 6px 8px;min-height:38px;position:relative;z-index:1}
-#touchline[data-phone] [data-sheet],#touchline[data-phone] .tl-roster-tools label{margin:4px}
+#touchline[data-phone] .tl-sheet-heading{position:sticky;top:-14px;z-index:2;display:flex;align-items:center;justify-content:space-between;gap:8px;background:#18221c;margin:-14px -14px 8px;padding:6px 12px;border-bottom:1px solid var(--line)}
+#touchline[data-phone] .tl-sheet-heading .tl-split{flex-wrap:wrap;justify-content:flex-start}
+#touchline[data-phone] .tl-sheet-heading button{flex:none;min-height:44px}
+#touchline[data-phone] .tl-roster-tools label{margin:4px 0;display:flex;align-items:center;justify-content:space-between;gap:8px}
+#touchline[data-phone] .tl-roster-tools :is(input,select){min-height:44px;max-width:70%}
+#touchline[data-phone] .tl-roster-filters{display:grid;gap:2px}
 #touchline[data-phone] .tl-phone-shade{position:fixed;inset:0 0 var(--dock);background:#06100952;z-index:31;border:0;width:100%}
-#touchline[data-phone] #tl-bench{max-height:26dvh;overflow:auto}
+#touchline[data-phone] #tl-bench{max-height:none;overflow:visible}
+#touchline[data-phone] #tl-bench .tl-sub{min-height:44px}
+#touchline[data-phone] #tl-player-extras{margin:4px 0}
+#touchline[data-phone] #tl-player-extras summary{min-height:44px;padding:12px 2px;cursor:pointer;font-weight:700}
+#touchline[data-phone] #tl-player-extras[open]{padding-bottom:8px}
+#touchline[data-phone] #tl-position-tools{padding-inline:0}
 #touchline[data-phone] :is(#tl-league-tabs,#tl-pack-tabs){position:sticky;top:-10px;z-index:4;display:flex;gap:3px;flex-wrap:nowrap;padding:4px 0;background:var(--canvas);margin-bottom:8px}
 #touchline[data-phone] :is(#tl-league-tabs,#tl-pack-tabs) button{flex:1;font-size:12px;white-space:normal;padding:3px 4px}
 #touchline[data-phone] :is(#tl-league-tabs,#tl-pack-tabs) [aria-pressed=true]{background:var(--action);color:var(--action-text)}
@@ -642,12 +651,18 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 #touchline[data-phone] .tl-credits{margin-top:19px;padding:12px 2px;border-top:1px solid var(--line)}
 #touchline[data-phone] #tl-phone-league-fixture{padding:12px;background:radial-gradient(ellipse at 8% 30%,#32523a,#18271d 52%,#111b15);border-color:#465747}
 #touchline[data-phone] #tl-phone-league-fixture .tl-kick{font-size:32px}
-#touchline[data-phone] .tl-player-identity{display:grid;grid-template-columns:46px minmax(0,1fr);gap:9px;align-items:center;margin:8px 0}
+#touchline[data-phone] .tl-player-identity{display:grid;grid-template-columns:46px minmax(0,1fr) auto;gap:9px;align-items:center;margin:8px 0}
 #touchline[data-phone] .tl-player-identity .tl-card-art{width:46px;height:52px;min-height:0}
 #touchline[data-phone] .tl-player-identity b{font-size:19px;display:block}
-#touchline[data-phone] #tl-player-detail:has(.tl-player-identity)>.tl-profile{display:none}
-#touchline[data-phone] #tl-pack-inventory-view:has(#tl-pack-result:not([hidden])) .tl-packs{order:-1}
-#touchline[data-phone] #tl-pack-inventory-view{display:flex;flex-direction:column;gap:10px}
+#touchline[data-phone] .tl-player-identity .tl-overall{grid-area:auto}
+#touchline[data-phone] #tl-lineup-player-actions{margin-top:5px}
+#touchline[data-phone] #tl-player-extras .tl-profile :is(b,.tl-overall){display:none}
+#touchline[data-phone] .tl-packs{grid-template-columns:minmax(0,1fr);gap:10px}
+#touchline[data-phone] .tl-packs .tl-shop-banner{margin:0}
+#touchline[data-phone] .tl-pack-box{min-height:0;gap:8px}
+#touchline[data-phone] .tl-pack-art{width:96px;height:108px;font-size:15px}
+#touchline[data-phone] .tl-pack-art span{font-size:12px}
+#touchline[data-phone] #tl-pack-credits:empty,#touchline[data-phone] #tl-pack-status:empty{display:none}
 #touchline[data-phone] #tl-pack-result:has([data-tier=S]){grid-template-columns:repeat(3,minmax(0,1fr))}
 #touchline[data-phone] #tl-pack-result .tl-pack-slot:has([data-tier=S]){grid-column:1/-1;width:min(66%,250px);justify-self:center}
 #touchline[data-phone] #tl-pack-result .tl-pack-slot:has([data-tier=S]) .tl-player-card{border:2px solid #e6c06b;background:linear-gradient(150deg,#493d29,#1d251e 75%);box-shadow:0 0 18px #d5a33e55}

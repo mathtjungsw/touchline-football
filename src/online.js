@@ -688,14 +688,15 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       const active = season;
       const due = active?.fixtures.filter(f=>!f.cancelled && !resultMap[f.id] && f.kickoff<=now()) || [];
       if (!due.length) return;
-      onProgress(0,due.length);
       if (active.engine===POSITION_ENGINE_VERSION) {
+        if (due.some(f=>!queued.has(active.id+'/'+f.id))) onProgress(0,due.length,'requesting');
         await Promise.all(due.map(fixture=>timeout(requestOfficialMatch(active,fixture))));
         if (config.browserMatchCalculation) {
           await Promise.all(due.map(fixture=>timeout(submitMatchCandidate(active,fixture))));
         }
-        return {waiting:true,total:due.length,finished:0};
+        return {waiting:true,seasonId:active.id,requested:due.map(f=>f.id)};
       }
+      onProgress(0,due.length);
       let finished = 0;
       for (const fixture of due) {
         if (active.id!==season?.id) break;

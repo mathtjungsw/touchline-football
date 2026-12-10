@@ -16,9 +16,11 @@ export function mobileLayout(root,state,{show,dismissDialog,train,portraits}) {
   const positions=new Map();
   const role=q('#tl-position-tools'), marker=document.createComment('position controls');
   role.before(marker);
+  const stats=q('#tl-lineup-player-stats'), extras=q('#tl-player-extras');
+  const shop=q('.tl-shop-banner'), inventory=q('#tl-pack-inventory-view');
   const credits=q('.tl-credits'), creditsHome=document.createComment('credits');
   credits.before(creditsHome);
-  let sheet='',opener,lastTabs='',restoring=false,returningLayer=false;
+  let sheet='',opener,lastTabs='',restoring=false,returningLayer=false,replaceSheetEntry=false;
   dock.innerHTML=Object.entries(sections).map(([page,[title,path]])=>
     '<button type="button" data-phone-page="'+page+'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="'+path+'"/></svg>'+title+'</button>').join('');
   const route=()=>({page:state.page,packTab:state.packTab,leagueTab:state.leagueTab});
@@ -32,13 +34,16 @@ export function mobileLayout(root,state,{show,dismissDialog,train,portraits}) {
     sync();
     if (!media.matches || !state.club || previous===state.page) return;
     main.scrollTop=positions.get(locationKey())||0;
-    mark(previous!=='start');
+    mark(previous!=='start' && !replaceSheetEntry);
+    replaceSheetEntry=false;
   }
   function beforePage() {
+    replaceSheetEntry=false;
     if (!media.matches) return;
+    replaceSheetEntry=!!sheet && history.state?.touchline?.layer==='sheet';
     if (sheet) closeSheet(false);
     positions.set(locationKey(),main.scrollTop);
-    if (state.page!=='start') mark();
+    if (state.page!=='start' && !replaceSheetEntry) mark();
   }
   function sync() {
     const active=media.matches && !!state.club;
@@ -71,6 +76,8 @@ export function mobileLayout(root,state,{show,dismissDialog,train,portraits}) {
     mark(); sheet=name; root.dataset.sheet=name;
     q('.tl-phone-shade').hidden=false;
     const panel=q(panels[name]);
+    if (name==='player') extras.open=false;
+    panel.scrollTop=0;
     panel.setAttribute('role','dialog');
     panel.setAttribute('aria-label',({player:'선수 교체와 역할',tactics:'감독 전술',filters:'선수단 필터'})[name]);
     if (name==='player') portraits(panel);
@@ -92,8 +99,16 @@ export function mobileLayout(root,state,{show,dismissDialog,train,portraits}) {
     history.back();
   }
   function arrange() {
-    if (media.matches) q('#tl-bench').before(role);
-    else {marker.after(role);closeSheet(false);if(state.page==='more') show('lineup');}
+    if (media.matches) {
+      extras.append(stats,role);
+      q('.tl-odds').before(shop);
+    } else {
+      marker.after(role);
+      q('#tl-lineup-player-actions').before(stats);
+      inventory.prepend(shop);
+      closeSheet(false);
+      if(state.page==='more') show('lineup');
+    }
     sync();
   }
   root.addEventListener('click',event=>{
@@ -141,7 +156,7 @@ export function mobileLayout(root,state,{show,dismissDialog,train,portraits}) {
   media.addEventListener('change',arrange);
   arrange();
   return {sync,beforePage,pageChanged,openSheet,closeSheet,
-    dialogOpened:()=>mark(true,'dialog'),
+    dialogOpened:()=>{if (!sheet) mark();mark(true,'dialog');},
     dialogClosed:()=>leaveLayer('dialog'),
     beforeTab:()=>{if(media.matches){positions.set(locationKey(),main.scrollTop);mark();}},
     afterTab:()=>{if(media.matches){main.scrollTop=positions.get(locationKey())||0;mark(true);}}};

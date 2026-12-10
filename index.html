@@ -63,8 +63,10 @@
               </div>
             </div>
             <section class="tl-coaching" aria-labelledby="tl-coaching-title">
-              <button class="tl-btn tl-phone-close tl-phone-only" type="button" data-phone-close>닫기</button>
-              <h3 id="tl-coaching-title">감독 전술</h3>
+              <div class="tl-sheet-heading">
+                <h3 id="tl-coaching-title">감독 전술</h3>
+                <button class="tl-btn tl-phone-only" type="button" data-phone-close>닫기</button>
+              </div>
               <div class="tl-coaching-fields">
                 <label class="tl-select">패스 전개 <select id="tl-tactic-select" aria-describedby="tl-pass-help"><option>균형</option><option value="점유">티키타카</option><option value="다이렉트">다이렉트 패스</option><option>역습</option><option value="측면">측면 전개</option></select></label>
                 <label class="tl-select">공격 성향 <select id="tl-mentality-select" aria-describedby="tl-mentality-help"><option>수비적</option><option>균형</option><option>공격적</option></select></label>
@@ -99,9 +101,16 @@
               <div id="tl-next-fixture"></div>
             </section>
             <section class="tl-panel tl-side-detail">
-              <button class="tl-btn tl-phone-close tl-phone-only" type="button" data-phone-close>닫기</button>
-              <div class="tl-split"><h2>선수 정보</h2><span class="tl-pill tl-neutral" id="tl-position-label">MF</span></div>
-              <div id="tl-player-detail"></div>
+              <div class="tl-sheet-heading">
+                <div class="tl-split"><h2>선수 정보</h2><span class="tl-pill tl-neutral" id="tl-position-label">MF</span></div>
+                <button class="tl-btn tl-phone-only" type="button" data-phone-close>닫기</button>
+              </div>
+              <div id="tl-player-detail">
+                <div id="tl-lineup-player-name"></div>
+                <div id="tl-lineup-player-stats"></div>
+                <div id="tl-lineup-player-actions" class="tl-chips tl-player-tools"></div>
+              </div>
+              <details class="tl-phone-only" id="tl-player-extras"><summary>선수 능력·역할</summary></details>
               <div class="tl-bench" id="tl-bench"></div>
             </section>
           </aside>
@@ -117,7 +126,7 @@
           </div></div>
           <button type="button" class="tl-btn tl-phone-only" data-phone-sheet="filters">검색·필터·정렬</button>
           <div class="tl-roster-tools">
-            <button type="button" class="tl-btn tl-phone-only tl-phone-close" data-phone-close>적용하고 닫기</button>
+            <div class="tl-sheet-heading tl-phone-only"><h2>검색·필터·정렬</h2><button type="button" class="tl-btn" data-phone-close>적용하고 닫기</button></div>
             <label class="tl-select">선수 이름 <input type="search" id="tl-roster-search" placeholder="한글 이름 검색"></label>
             <label class="tl-select">정렬 <select id="tl-roster-sort">
               <option value="high">종합능력치 높은 순</option><option value="low">종합능력치 낮은 순</option>

@@ -110,7 +110,7 @@ function scoutingInfo(card) {
 function system(message='',done,max,persist=true) {
   clearTimeout(statusTimer);
   q('#tl-system').hidden=!message;
-  q('#tl-system-message').textContent=message;
+  if (q('#tl-system-message').textContent!==message) q('#tl-system-message').textContent=message;
   const meter=q('#tl-system-progress');
   meter.hidden=!max;
   if (max) { meter.max=max; meter.value=done; }
@@ -335,13 +335,16 @@ function renderLineup() {
   const fit=selected && positionFit(selected,selectedSlot);
   q('#tl-position-label').textContent=detailPosition(selectedSlot)+' · '+POSITION_DETAIL[detailPosition(selectedSlot)]+
     (fit?' · '+fit.label+(fit.label==='미확인'?'':' '+Math.round(fit.factor*100)+'%'):'');
-  q('#tl-player-detail').innerHTML=selected ? '<div class="tl-phone-only tl-player-identity">'+portrait(selected)+
-    '<div><b>'+escape(label(selected))+'</b>'+tierBadge(selected.tier)+' '+escape(seasonLabel(cardSeason(selected)))+'</div></div>'+playerInfo(selected)+
-    '<div class="tl-chips tl-player-tools"><button type="button" class="tl-btn" data-action="swap-mode" aria-pressed="'+(swapFrom!==null)+'">'+
+  q('#tl-lineup-player-name').innerHTML=selected ? '<div class="tl-phone-only tl-player-identity">'+portrait(selected)+
+    '<div><b>'+escape(label(selected))+'</b>'+tierBadge(selected.tier)+' '+escape(seasonLabel(cardSeason(selected)))+'</div>'+
+    '<strong class="tl-overall tl-mono" aria-label="종합 능력치 '+selected.overall+'">'+selected.overall+'</strong></div>' :
+    '<p class="tl-quiet">후보에서 선수를 선택하세요.</p>';
+  q('#tl-lineup-player-stats').innerHTML=selected ? playerInfo(selected) : '';
+  q('#tl-player-extras').hidden=!selected && !expanded;
+  q('#tl-lineup-player-actions').innerHTML=selected ? '<button type="button" class="tl-btn" data-action="swap-mode" aria-pressed="'+(swapFrom!==null)+'">'+
     (swapFrom===null?'자리 교환':'교환 취소')+'</button><button type="button" class="tl-btn" data-action="lock-player" aria-pressed="'+locked.has(selected.id)+'">'+
     (locked.has(selected.id)?'고정 해제':'고정')+'</button>'+
-    (expanded && state.selected>0?'<button type="button" class="tl-phone-only tl-btn" data-phone-move>포지션 이동</button>':'')+
-    '</div>' : '<p class="tl-quiet">후보에서 선수를 선택하세요.</p>';
+    (expanded && state.selected>0?'<button type="button" class="tl-phone-only tl-btn" data-phone-move>포지션 이동</button>':'') : '';
   if (root.dataset.sheet==='player') watchPortraits(q('#tl-player-detail'));
   const reserve=club.owned.filter(id=>!draft.ids.includes(id)).map(ownCard).filter(Boolean);
   reserve.sort((a,b)=>Number(b.position===position)-Number(a.position===position));
@@ -922,7 +925,7 @@ function updateMatchPanel() {
   q('#tl-match-empty').hidden=displayed;
   if (!displayed) {
     matchFullscreen.close(false);
-    const message=phase==='pending'?'밀린 경기 처리 중입니다. 결과가 준비되면 화면이 열립니다.':
+    const message=phase==='pending'?'경기 결과를 기다리고 있습니다. 결과가 도착하면 이 화면이 자동으로 열립니다.':
       phase==='scheduled'?dateTime(fixture.kickoff)+' 경기 예정입니다. 시작 시각에 관전할 수 있습니다.':'아직 관전할 경기가 없습니다.';
     q('#tl-match-empty').textContent=message;
   }
@@ -1050,8 +1053,15 @@ async function settle() {
   state.settling=true;
   lastSettleAttempt=performance.now();
   try {
-    const pending = await store.settle((done,total)=>system('밀린 경기 처리 중입니다 · '+total+'경기 중 '+done+'경기 완료',done,total));
+    const pending = await store.settle((done,total,phase)=>{
+      if (phase==='requesting') system('밀린 경기 정산을 요청하고 있습니다.');
+      else system('밀린 경기 처리 중입니다 · '+total+'경기 중 '+done+'경기 완료',done,total);
+    });
     if (!pending) system();
+    else if (pending.requested && pending.seasonId===state.season?.id) {
+      const count=pending.requested.filter(id=>!state.results[id]).length;
+      system(count?'공식 결과 대기 · '+count+'경기 · 다른 메뉴를 이용할 수 있습니다.':'');
+    }
   } catch {
     system('경기 결과를 기다리는 중입니다. 연결되면 이어서 처리합니다.');
   } finally {
@@ -1119,7 +1129,7 @@ function receive(update) {
   if (noticeLink) noticeLink.hidden=!state.club;
   syncGrantNotices();
   if (state.error && state.club) system(state.error);
-  else if (seasonReady() && !state.settling && /^(밀린 경기 처리|경기 결과를 기다리는 중)/.test(q('#tl-system-message').textContent)) system();
+  else if (seasonReady() && !state.settling && /^(밀린 경기|공식 결과 대기|경기 결과를 기다리는 중)/.test(q('#tl-system-message').textContent)) system();
   if (performance.now()-lastSettleAttempt>2500) void settle();
 }
 const seasonReady = () => !state.season?.fixtures.some(f=>!f.cancelled && f.kickoff<=store.clock() && !state.results[f.id]);
