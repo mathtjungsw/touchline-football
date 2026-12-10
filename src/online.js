@@ -18,6 +18,7 @@ import {onlineWorkshop} from './workshop-store.js';
 import {contractEnd,contractLineup,quoteRenewal} from './contracts.js';
 import {openGiftPack} from './gift-packs.js';
 import {isEarnedReward,rewardDeckId} from './earned-rewards.js';
+import {acknowledgeGrantNotices,readGrantNotices} from './card-grant-notices.js';
 import {quizDay,quizQuestion,quizRewardId} from './daily-quiz.js';
 import {blankWallet,condition} from './economy.js';
 
@@ -405,6 +406,8 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     });
   }
   return {
+    readGrantNotices:()=>timeout(readGrantNotices(db,activeUid())),
+    acknowledgeGrantNotices:notice=>timeout(acknowledgeGrantNotices(db,activeUid(),notice)),
     async economyAction(action) {
       if (season?.engine!==POSITION_ENGINE_VERSION) throw new Error('구단 포인트 기능은 새 시즌부터 이용할 수 있습니다.');
       const path=doc(db,'economyRequests',activeUid());

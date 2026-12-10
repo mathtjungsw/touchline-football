@@ -23,6 +23,7 @@ import {QUIZ_TOPICS,quizDay,quizQuestion,quizRewardId} from './daily-quiz.js';
 import {condition} from './economy.js';
 import {detailPosition,positionFit,POSITION_DETAIL} from './player-positions.js';
 import {createEconomyView} from './economy-view.js';
+import {GRANT_NOTICE_PAGE_SIZE} from './card-grant-notices.js';
 
 const root = document.getElementById('touchline');
 const q = selector => root.querySelector(selector);
@@ -44,6 +45,7 @@ let locked = new Set(), lockUid = '', swapFrom = null;
 let workshopUid='', workshop, trainingPlayer='', trainingSkill='';
 let contractRequest;
 let matchDetails;
+let grantNoticeSession;
 let rosterView='cards', compareIds=[], shownPack, revealTimer, rosterScoreRequest, bracketView='tree', browserClub;
 const quizFeedback=new Map();
 const label = card => card.nameKo;
@@ -878,6 +880,57 @@ function closeDialog() {
   q('.tl-main').inert=false;
   q('.tl-head').inert=false;
   dialogOpener?.focus({preventScroll:true});
+  queueMicrotask(showGrantNotices);
+}
+function showGrantNotices() {
+  const session=grantNoticeSession;
+  if (!session?.notices?.length || session.uid!==store.uid || state.loading || document.hidden || !q('#tl-overlay').hidden) return;
+  openDialog('카드팩 지급 안내','<div id="tl-grant-notices">'+session.notices.map(notice=>
+    '<p>'+escape(notice.message)+'</p>').join('')+'</div><p id="tl-grant-notice-status" role="status" hidden></p>'+
+    '<div class="tl-release-actions"><button type="button" class="tl-btn tl-primary" data-action="close">확인</button></div>');
+}
+function syncGrantNotices() {
+  if (!store.readGrantNotices) return;
+  const uid=store.uid;
+  if (grantNoticeSession?.uid!==uid) {
+    grantNoticeSession=uid ? {uid} : undefined;
+    if (!q('#tl-overlay').hidden && q('#tl-grant-notices')) closeDialog();
+  }
+  const session=grantNoticeSession;
+  if (!session || session.loading || session.notices || state.loading || document.hidden ||
+      performance.now()<(session.retryAt||0)) return;
+  session.loading=true;
+  void store.readGrantNotices().then(notices=>{
+    session.notices=notices;
+    if (grantNoticeSession===session) showGrantNotices();
+  }).catch(()=>{
+    session.retryAt=performance.now()+15000;
+    setTimeout(()=>{ if (grantNoticeSession===session) syncGrantNotices(); },15100);
+  }).finally(()=>{ session.loading=false; });
+}
+async function dismissDialog() {
+  if (!q('#tl-grant-notices')) { closeDialog(); return; }
+  const session=grantNoticeSession;
+  if (!session || session.confirming || session.uid!==store.uid) return;
+  session.confirming=true;
+  const buttons=qa('#tl-dialog [data-action=close]');
+  buttons.forEach(button=>{ button.disabled=true; });
+  const status=q('#tl-grant-notice-status');
+  status.hidden=true;
+  try {
+    const page=session.notices;
+    await store.acknowledgeGrantNotices(page.at(-1));
+    if (grantNoticeSession!==session) return;
+    session.notices=page.length===GRANT_NOTICE_PAGE_SIZE ? undefined : [];
+    closeDialog();
+    syncGrantNotices();
+  } catch {
+    status.textContent='확인 상태를 저장하지 못했습니다. 다시 눌러 주세요.';
+    status.hidden=false;
+  } finally {
+    buttons.forEach(button=>{ button.disabled=false; });
+    session.confirming=false;
+  }
 }
 function showReleaseNotice() {
   const key='touchline-release:2012-13-cards:'+(store.online?'online':'practice');
@@ -987,6 +1040,7 @@ function receive(update) {
   else draw();
   const noticeLink=q('[data-action=release-packs]');
   if (noticeLink) noticeLink.hidden=!state.club;
+  syncGrantNotices();
   if (state.error && state.club) system(state.error);
   else if (seasonReady() && !state.settling && /^(밀린 경기 처리|경기 결과를 기다리는 중)/.test(q('#tl-system-message').textContent)) system();
   if (performance.now()-lastSettleAttempt>2500) void settle();
@@ -1020,7 +1074,7 @@ root.addEventListener('click',event=>{
     case 'login': void perform(store.login); break;
     case 'logout': closeDialog(); void perform(store.logout); break;
     case 'settings':settings(); break;
-    case 'close':closeDialog(); break;
+    case 'close':void dismissDialog(); break;
     case 'release-packs':
       closeDialog();
       show('packs');
@@ -1293,7 +1347,7 @@ q('#tl-formation').addEventListener('dragend',()=>{
   draggedSlot=null;
 });
 root.addEventListener('keydown',event=>{
-  if (event.key==='Escape' && !q('#tl-overlay').hidden) closeDialog();
+  if (event.key==='Escape' && !q('#tl-overlay').hidden) void dismissDialog();
 });
 
 setInterval(()=>{
@@ -1313,7 +1367,7 @@ setInterval(()=>{
   if (performance.now()-lastSettleAttempt>3500) void settle();
 },900);
 document.addEventListener('visibilitychange',()=>{
-  if (!document.hidden) { draw(); void settle(); }
+  if (!document.hidden) { draw(); syncGrantNotices(); showGrantNotices(); void settle(); }
 });
 store.start(receive);
 showReleaseNotice();

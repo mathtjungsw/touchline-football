@@ -20,7 +20,8 @@
         <label>구단 검색 <input type="search" id="club-search" placeholder="구단명 또는 구단주명"></label>
         <fieldset><legend>대상 구단</legend><div id="clubs"></div></fieldset>
         <label>구단당 카드팩 수량 <input type="number" id="quantity" min="1" step="1" value="1" inputmode="numeric" required></label>
-        <label>지급 사유 <input id="reason" required maxlength="180"></label>
+        <label>안내 문구 <input id="notice" required maxlength="180" aria-describedby="notice-help"></label>
+        <p id="notice-help">지급을 완료하면 모든 이용자의 다음 접속에 이 문구가 표시됩니다.</p>
         <p id="selection" aria-live="polite"></p>
         <div class="actions">
           <button type="submit" id="review">선택 구단 지급</button>
@@ -41,6 +42,8 @@
         <h2>선수 카드팩을 보낼까요?</h2>
         <p id="confirmation"></p>
         <ul id="confirm-clubs"></ul>
+        <p><strong>전체 이용자 안내</strong></p>
+        <p id="confirm-notice"></p>
         <p>받은 구단에서 미개봉 카드팩을 직접 열 수 있습니다. 팩당 선수 카드 3장이 들어 있습니다.</p>
         <button type="submit">돌아가기</button>
         <button type="button" id="send">지급</button>

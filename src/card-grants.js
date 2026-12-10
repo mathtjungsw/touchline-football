@@ -16,9 +16,11 @@ export function saveGrantJob(db,job) {
     if (prior.exists()) {
       const saved=prior.data();
       if (saved.operator!==job.operator || saved.kind!=='pack') throw new Error('이 카드팩 지급 요청을 확인해 주세요.');
-      return {id:job.id,operator:saved.operator,targets:saved.targets,reason:saved.reason,quantity:saved.quantity??1};
+      return {id:job.id,operator:saved.operator,targets:saved.targets,reason:saved.reason,quantity:saved.quantity??1,
+        ...(saved.announce ? {announce:true} : {})};
     }
-    tx.set(path,{operator:job.operator,targets:job.targets,reason:job.reason,quantity:job.quantity,kind:'pack',at:serverTimestamp()});
+    tx.set(path,{operator:job.operator,targets:job.targets,reason:job.reason,quantity:job.quantity,kind:'pack',at:serverTimestamp(),
+      ...(job.announce ? {announce:true} : {})});
     return job;
   });
 }

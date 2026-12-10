@@ -184,13 +184,15 @@
   #touchline .tl-shop-copy button span{margin-inline-start:.48em;font-size:11px;font-weight:700;color:#29443a}
   #touchline .tl-shop-copy .tl-shop-note{font-size:13px;color:#d1decf}
   #touchline .tl-shop-note small{font-size:10px}
-  #touchline .tl-overlay:has(.tl-shop-options,.tl-release-notice){position:fixed;place-items:center;padding:14px}
-  #touchline .tl-overlay:has(.tl-shop-options,.tl-release-notice) .tl-dialog{width:min(100%,440px)}
+  #touchline .tl-overlay:has(.tl-shop-options,.tl-release-notice,#tl-grant-notices){position:fixed;place-items:center;padding:14px}
+  #touchline .tl-overlay:has(.tl-shop-options,.tl-release-notice,#tl-grant-notices) .tl-dialog{width:min(100%,440px)}
   #touchline .tl-release-notice{overflow:hidden;border:1px solid #37533e;border-radius:9px;background:#0b1610;color:#f6fff0}
   #touchline .tl-release-notice img{width:100%;height:auto;display:block;aspect-ratio:2;object-fit:cover;object-position:center 43%}
   #touchline .tl-release-notice p{padding:13px 14px 15px;font-size:clamp(17px,5vw,23px);font-weight:800;line-height:1.3}
   #touchline .tl-release-notice p span{display:block;word-break:keep-all}
   #touchline .tl-release-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:7px}
+  #touchline #tl-grant-notices{display:grid;gap:8px;max-height:60dvh;overflow:auto}
+  #touchline #tl-grant-notices p{margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:7px;background:var(--surface-hi);white-space:pre-wrap;overflow-wrap:anywhere}
   #touchline .tl-shop-options{min-width:0;display:grid;gap:7px;margin:0;padding:0;border:0}
   #touchline .tl-shop-options legend{margin-bottom:6px;padding:0;color:var(--muted);font-size:12px;font-weight:700}
   #touchline .tl-dialog .tl-shop-option{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:9px;

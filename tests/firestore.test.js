@@ -9,6 +9,7 @@ import {FORMATIONS,moveLineupSlot} from '../src/formation.js';
 import {onlineWorkshop} from '../src/workshop-store.js';
 import {DAY_MS} from '../src/training.js';
 import {grantedCards,MAX_GIFT_PACKS,saveGrantJob,sendGiftPacks} from '../src/card-grants.js';
+import {acknowledgeGrantNotices,publishGrantNotice,readGrantNotices} from '../src/card-grant-notices.js';
 import {openGiftPack} from '../src/gift-packs.js';
 import {QUIZ_CYCLE,QUIZ_TOPICS,quizDay,quizQuestion,quizRewardId} from '../src/daily-quiz.js';
 import {initializeApp,deleteApp} from 'firebase-admin/app';
@@ -238,13 +239,16 @@ test('trainer, operator grant and disabled contract writes work through the Fire
 
     await assertFails(getDoc(doc(user,'cardGrants','release')));
     await assertSucceeds(getDoc(doc(operator,'system','roster')));
-    const job={id:'ReleaseGrantJob00001',targets:['coach','rival'],operator:'admin',reason:'에뮬레이터 확인',quantity:10};
+    const job={id:'ReleaseGrantJob00001',targets:['coach','rival'],operator:'admin',reason:'에뮬레이터 확인',quantity:10,announce:true};
     await assertFails(saveGrantJob(user,job));
     await assertFails(saveGrantJob(operator,{...job,targets:['missing']}));
     await assertFails(saveGrantJob(operator,{...job,quantity:0}));
     await assertFails(saveGrantJob(operator,{...job,quantity:MAX_GIFT_PACKS+1}));
     await assertSucceeds(saveGrantJob(operator,job));
     assert.deepEqual(await saveGrantJob(operator,{...job,targets:['coach'],quantity:1}),job);
+    const viewer=env.authenticatedContext('nonrecipient').firestore();
+    await assertFails(publishGrantNotice(operator,job));
+    assert.deepEqual(await readGrantNotices(viewer,'nonrecipient'),[]);
     await assertFails(setDoc(doc(operator,'cardGrants','legacy'),{
       uid:'coach',card:additionalIds[0],reason:'검증',operator:'admin',at:serverTimestamp(),
     }));
@@ -262,6 +266,7 @@ test('trainer, operator grant and disabled contract writes work through the Fire
     assert.equal(await sendGiftPacks(operator,job,'coach',deck,count=>prepared.push(count)),10);
     assert.deepEqual(prepared,[8,10]);
     assert.equal(await sendGiftPacks(operator,job,'coach',deck),10);
+    await assertFails(publishGrantNotice(operator,job));
     assert.deepEqual(await Promise.all([
       sendGiftPacks(operator,job,'rival',deck),sendGiftPacks(operator,job,'rival',deck),
     ]),[10,10]);
@@ -272,6 +277,33 @@ test('trainer, operator grant and disabled contract writes work through the Fire
     assert.equal(audit.kind,'pack');
     assert.equal(audit.quantity,10);
     assert.equal(audit.cards,undefined);
+    await assertFails(publishGrantNotice(viewer,job));
+    await assertFails(publishGrantNotice(operator,{...job,reason:'다른 문구'}));
+    const otherOperator=env.authenticatedContext('operator2',{touchlineAdmin:true}).firestore();
+    await assertFails(publishGrantNotice(otherOperator,job));
+    await Promise.all([publishGrantNotice(operator,job),publishGrantNotice(operator,job)]);
+    const news=await readGrantNotices(viewer,'nonrecipient');
+    assert.equal(news.length,1);
+    assert.equal(news[0].message,job.reason);
+    assert.deepEqual(Object.keys(news[0]).sort(),['at','id','message']);
+    await assertFails(getDoc(doc(env.unauthenticatedContext().firestore(),'cardGrantNotices',job.id)));
+    await assertFails(getDocs(collection(viewer,'cardGrantNotices')));
+    await assertFails(updateDoc(doc(operator,'cardGrantNotices',job.id),{message:'수정'}));
+    await assertFails(acknowledgeGrantNotices(viewer,'coach',news[0]));
+    await assertFails(setDoc(doc(viewer,'cardGrantNoticeReads','nonrecipient'),{notice:job.id,at:serverTimestamp()}));
+    await assertSucceeds(acknowledgeGrantNotices(viewer,'nonrecipient',news[0]));
+    const otherDevice=env.authenticatedContext('nonrecipient').firestore();
+    assert.deepEqual(await readGrantNotices(otherDevice,'nonrecipient'),[]);
+    assert.equal((await readGrantNotices(user,'coach')).length,1);
+    const followup={...job,id:'ReleaseGrantJob00002',targets:['coach'],quantity:1,reason:'두 번째 안내'};
+    await saveGrantJob(operator,followup);
+    await sendGiftPacks(operator,followup,'coach',deck);
+    await publishGrantNotice(operator,followup);
+    const next=(await readGrantNotices(otherDevice,'nonrecipient'))[0];
+    assert.equal(next.message,followup.reason);
+    await acknowledgeGrantNotices(otherDevice,'nonrecipient',next);
+    await assertFails(setDoc(doc(viewer,'cardGrantNoticeReads','nonrecipient'),{at:news[0].at,notice:job.id}));
+    assert.deepEqual(await readGrantNotices(viewer,'nonrecipient'),[]);
     await assertFails(getDoc(doc(coachGift,'packs','0')));
     await assertFails(getDoc(doc(rival,'clubs','coach','gifts',job.id)));
     await assertSucceeds(updateDoc(coachGift,{pending:true}));

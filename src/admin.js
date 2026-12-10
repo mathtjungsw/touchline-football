@@ -3,6 +3,7 @@ import {connectAuthEmulator,getAuth,GoogleAuthProvider,onAuthStateChanged,signIn
 import {collection,connectFirestoreEmulator,doc,getDocFromServer,getDocsFromServer,getFirestore,limit,orderBy,query,startAfter} from 'firebase/firestore';
 import {emulatorProject,firebaseConfig} from './firebase-settings.js';
 import {grantedCards,MAX_GIFT_PACKS,saveGrantJob,sendGiftPacks} from './card-grants.js';
+import {publishGrantNotice} from './card-grant-notices.js';
 import {availableCards,dataset} from './catalog.js';
 
 const emulated=location.hostname==='127.0.0.1' && new URLSearchParams(location.search).get('online')==='emulator';
@@ -40,6 +41,7 @@ function selection() {
   $('resume').hidden=!pending;
   $('resume').disabled=paying;
   $('quantity').disabled=paying || !!pending;
+  $('notice').disabled=paying || !!pending;
 }
 function filterClubs() {
   const term=$('club-search').value.trim().toLowerCase();
@@ -93,9 +95,9 @@ $('clubs').onchange=event=>{
 };
 $('grant-form').onsubmit=async event=>{
   event.preventDefault();
-  const operator=auth.currentUser?.uid, reason=$('reason').value.trim(), all=event.submitter?.id==='all';
+  const operator=auth.currentUser?.uid, reason=$('notice').value.trim(), all=event.submitter?.id==='all';
   if (paying || pending || !operator) return;
-  if (!reason) { setStatus('지급 사유를 입력하세요.'); $('reason').focus(); return; }
+  if (!reason) { setStatus('안내 문구를 입력하세요.'); $('notice').focus(); return; }
   const quantity=$('quantity').valueAsNumber;
   if (!Number.isSafeInteger(quantity) || quantity<1 || quantity>MAX_GIFT_PACKS) {
     setStatus('구단당 카드팩 수량을 1개부터 '+MAX_GIFT_PACKS+'개까지 입력하세요.');
@@ -118,8 +120,9 @@ $('grant-form').onsubmit=async event=>{
   }
   const targets=all?Object.keys(clubs):chosen.filter(id=>clubs[id]);
   if (!targets.length) { setStatus('지급 대상 구단을 선택하세요.'); return; }
-  request={id:doc(collection(db,'cardGrantJobs')).id,operator,targets,reason,quantity};
-  $('confirmation').textContent=targets.length+'개 구단 · 구단당 '+quantity+'팩 · 총 '+(targets.length*quantity)+'팩 · '+reason;
+  request={id:doc(collection(db,'cardGrantJobs')).id,operator,targets,reason,quantity,announce:true};
+  $('confirmation').textContent=targets.length+'개 구단 · 구단당 '+quantity+'팩 · 총 '+(targets.length*quantity)+'팩';
+  $('confirm-notice').textContent=reason;
   $('confirm-clubs').replaceChildren(...targets.map(uid=>{
     const item=document.createElement('li');
     item.textContent=clubLabel(uid);
@@ -158,11 +161,21 @@ async function pay(job) {
       $('job-entries').append(item);
     }
     const remaining=saved.targets.length-completed;
-    setStatus('총 '+total+'팩 지급 · 완료 '+completed+'곳'+(remaining?' · 다시 시도 '+remaining+'곳':''));
-    if (!remaining) {
-      pending=undefined;
-      try { localStorage.removeItem(storageKey(job.operator)); } catch {}
+    const result='총 '+total+'팩 지급 · 완료 '+completed+'곳';
+    if (remaining) {
+      setStatus(result+' · 다시 시도 '+remaining+'곳');
+      return;
     }
+    try { await publishGrantNotice(db,saved); }
+    catch {
+      setStatus(result+' · 안내 등록 대기. 이어서 지급을 누르면 안내 등록을 다시 시도합니다.');
+      return;
+    }
+    if (auth.currentUser?.uid!==job.operator) return;
+    setStatus(result+(saved.announce?' · 전체 안내 등록 완료':''));
+    pending=undefined;
+    $('notice').value='';
+    try { localStorage.removeItem(storageKey(job.operator)); } catch {}
   } catch (error) {
     setStatus(error.code?errorText(error):error.message);
   } finally {

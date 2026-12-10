@@ -8,6 +8,8 @@
 // Economy wallets and request status are club-private. Only the trusted worker writes balances and results.
 // The current FA market and completed auctions are member-readable; open bid amounts stay in each wallet.
 // Economy match queues contain immutable requests for a scheduled engine 5 fixture.
+// cardGrantNotices/{jobId} holds the public message (string) and publication time (timestamp)
+// of a completed, opted-in gift job. cardGrantNoticeReads/{uid} holds the user's last read notice ID and time.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{db}/documents {
@@ -202,7 +204,8 @@ service cloud.firestore {
     match /cardGrantJobs/{id} {
       function valid(j) {
         let quantity = j.get('quantity',1);
-        return id.matches('[A-Za-z0-9]{20}') && j.keys().hasOnly(['targets','reason','operator','at','quantity','kind']) &&
+        return id.matches('[A-Za-z0-9]{20}') && j.keys().hasOnly(['targets','reason','operator','at','quantity','kind','announce']) &&
+          (!('announce' in j) || j.announce==true) &&
           j.kind=='pack' && j.quantity is int && quantity>=1 && quantity<=1960 &&
           j.operator==request.auth.uid && j.at==request.time && j.reason is string &&
           j.reason.size()>=1 && j.reason.size()<=180 && j.targets is list &&
@@ -225,6 +228,36 @@ service cloud.firestore {
       }
       allow read: if operator();
       allow create: if operator() && confirmed(request.resource.data);
+    }
+    match /cardGrantNotices/{id} {
+      function delivered(targets,i) {
+        return targets.size()<=i || exists(grant(id+'_'+targets[i]));
+      }
+      function validNotice(n) {
+        let job = get(grantJob(id)).data;
+        let targets = job.targets;
+        return n.keys().hasOnly(['message','at']) && n.at==request.time &&
+          n.message is string && n.message.size()>=1 && n.message.size()<=180 &&
+          job.kind=='pack' && job.operator==request.auth.uid && job.get('announce',false)==true && n.message==job.reason &&
+          targets.size()>=1 && targets.size()<=8 && delivered(targets,0) && delivered(targets,1) &&
+          delivered(targets,2) && delivered(targets,3) && delivered(targets,4) && delivered(targets,5) &&
+          delivered(targets,6) && delivered(targets,7);
+      }
+      allow get: if signed();
+      allow list: if signed() && request.query.limit>0 && request.query.limit<=10;
+      allow create: if operator() && id.matches('[A-Za-z0-9]{20}') && validNotice(request.resource.data);
+    }
+    match /cardGrantNoticeReads/{uid} {
+      function validCursor(c) {
+        return c.keys().hasOnly(['at','notice']) && c.at is timestamp && c.at<=request.time &&
+          c.notice is string && c.notice.matches('[A-Za-z0-9]{20}') &&
+          get(/databases/$(db)/documents/cardGrantNotices/$(c.notice)).data.at==c.at;
+      }
+      allow get: if own(uid);
+      allow create: if own(uid) && validCursor(request.resource.data);
+      allow update: if own(uid) && validCursor(request.resource.data) &&
+        (request.resource.data.at>resource.data.at ||
+          (request.resource.data.at==resource.data.at && request.resource.data.notice>resource.data.notice));
     }
     match /workshops/{uid} {
       function empty() { return {'coaches':[],'slots':['','','']}; }
