@@ -47,14 +47,14 @@ function contributions(result) {
   return credits;
 }
 
-function firstFive(rows,stat) {
+function rankings(rows,stat,limit) {
   const leaders=rows.filter(row=>row[stat]>0).sort((a,b)=>b[stat]-a[stat] ||
-    a.clubId.localeCompare(b.clubId) || a.playerId.localeCompare(b.playerId)).slice(0,5);
+    a.clubId.localeCompare(b.clubId) || a.playerId.localeCompare(b.playerId)).slice(0,limit);
   return leaders.map(row=>({clubId:row.clubId,playerId:row.playerId,count:row[stat],
     rank:leaders.findIndex(leader=>leader[stat]===row[stat])+1}));
 }
 
-export function playerLeaders(season,results,now) {
+export function playerLeaders(season,results,now,limit=5) {
   const players=new Map();
   function add(clubId,playerId,stat) {
     const key=JSON.stringify([clubId,playerId]);
@@ -69,5 +69,5 @@ export function playerLeaders(season,results,now) {
     }
   }
   const rows=[...players.values()];
-  return {goals:firstFive(rows,'goals'),assists:firstFive(rows,'assists'),saves:firstFive(rows,'saves')};
+  return {goals:rankings(rows,'goals',limit),assists:rankings(rows,'assists',limit),saves:rankings(rows,'saves',limit)};
 }

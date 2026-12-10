@@ -2,13 +2,16 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {assertFails,initializeTestEnvironment} from '@firebase/rules-unit-testing';
-import {doc,getDoc,setDoc,writeBatch} from 'firebase/firestore';
+import {doc,getDoc,setDoc,updateDoc,writeBatch} from 'firebase/firestore';
 import {createStarter,defaultLineup} from '../src/game.js';
 import {newOnlineSeason} from '../src/league.js';
 import {collectGameCredits,settleDeviceGame} from '../src/device-settlement.js';
-import {archivedClub,rollDeviceSeason} from '../src/device-season.js';
+import {archivedClub,archivedSeason,redeemSeasonAward,rollDeviceSeason} from '../src/device-season.js';
 import {Timestamp} from 'firebase/firestore';
 import {dataset} from '../src/catalog.js';
+import {onlineWorkshop} from '../src/workshop-store.js';
+import {matchTrainingStatus} from '../src/training.js';
+import {seasonPrizes} from '../src/season-prizes.js';
 
 test('one device saves six matches, a new lease holder resumes and each club can collect only once',async()=>{
   const env=await initializeTestEnvironment({projectId:'demo-touchline-device',firestore:{host:'127.0.0.1',port:8280,
@@ -43,16 +46,91 @@ test('one device saves six matches, a new lease holder resumes and each club can
     await env.withSecurityRulesDisabled(async ctx=>{
       const adm=ctx.firestore(),batch=writeBatch(adm);
       batch.set(doc(adm,'seasons/s1'),cup);batch.set(doc(adm,'seasons/s1/results/p2m1'),final);
-      batch.set(doc(adm,'system/league'),{deviceFirstSeason:1,deviceGames:true,seasonId:'s1',titleCounts:{}});
+      batch.set(doc(adm,'system/league'),{deviceFirstSeason:1,deviceGames:true,seasonPrizesFrom:1,seasonId:'s1',titleCounts:{}});
       await batch.commit();
     });
     const teams=['a','b'].map(id=>({id,name:id,owner:id,joinedAt:start,lineup}));
-    const roll={db,season:cup,final,teams,now:Date.now,carry:async()=>({})};
+    const roll={db,season:cup,final,teams,now:Date.now,carry:async()=>({}),prizes:{awards:{},support:''}};
     assert.equal(await rollDeviceSeason(roll),true);assert.equal(await rollDeviceSeason(roll),false);
     const next=(await getDoc(doc(db,'seasons/s2'))).data();
     assert.equal(next.firstKickoff%3600000,0);assert.equal((await getDoc(doc(db,'system/league'))).data().titleCounts.a,1);
+    assert.deepEqual((await getDoc(doc(db,'seasons/s1'))).data().prizes,roll.prizes);
     assert.equal((await archivedClub(db,'a','s1',Date.now)).length,6);
     await archivedClub(db,'a','s1',Date.now);
     assert.equal((await getDoc(doc(db,'wallets/a'))).data().balance,w.balance+28);
+  }finally{await env.cleanup();}
+});
+
+test('match training, season awards and support packs consume each official right once',async()=>{
+  const env=await initializeTestEnvironment({projectId:'demo-touchline-prizes',firestore:{host:'127.0.0.1',port:8280,
+    rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')}});
+  try{
+    const user=env.authenticatedContext('a').firestore(), rival=env.authenticatedContext('b').firestore();
+    const card=dataset.cards.find(item=>item.attributes?.passing<16 && item.attributes.speed<16);
+    const roster=['a','b','c','d'], now=Date.now(), kickoff=now-500000;
+    const fixtures=Array.from({length:6},(_,i)=>({id:'r'+(i+1)+'m1',home:'b',away:'a',kickoff:kickoff-i*1000}));
+    const goals=Object.fromEntries(fixtures.map(f=>[f.id,{kickoff:f.kickoff,homeGoals:0,awayGoals:1,events:[
+      {side:1,playerId:card.id,kind:'goal'},{side:1,playerId:card.id,kind:'goal'}]}]));
+    const season={...newOnlineSeason(5,kickoff,kickoff),closedAt:now-1000,phase:'finished',founders:roster,seeds:['b','c','d','a'],fixtures};
+    const prize=seasonPrizes(season,goals,now);
+    assert.deepEqual(prize,{awards:{a:{[card.id]:['goals']}},support:'a'});
+    await env.clearFirestore();
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const db=ctx.firestore(),batch=writeBatch(db);
+      batch.set(doc(db,'system','league'),{deviceGames:true,trainingEffectiveAt:1,matchTraining:true,seasonPrizesFrom:5,
+        seasonId:'s6',rewardsFrom:1});
+      for(const uid of roster){
+        batch.set(doc(db,'clubs',uid),{owned:[card.id],invite:uid,pendingPack:'',receiptIds:[],tickets:0});
+        batch.set(doc(db,'invites',uid),{ownerUid:uid});
+        for(const n of [1,2]) batch.set(doc(db,'invites',uid,'packs','earned-'+n),{kind:'earned',sequence:n,cards:[card.id,card.id,card.id]});
+      }
+      batch.set(doc(db,'catalog',card.id),{attributes:card.attributes,position:card.position});
+      batch.set(doc(db,'seasons','s5'),season);
+      batch.set(doc(db,'seasons/s5/table/a'),{p:6});
+      for(const [id,result] of Object.entries(goals)) batch.set(doc(db,'seasons','s5','results',id),result);
+      await batch.commit();
+    });
+    const cards=new Map([[card.id,card]]);
+    const workshop=onlineWorkshop(user,()=> 'a',Date.now,cards,()=>[card.id],()=>true);
+    await workshop.startTraining(card.id,'passing');
+    const ref=doc(user,'workshops','a','players',card.id);
+    const newSession=(await getDoc(ref)).data();
+    assert.equal(newSession.matchTarget,10);
+    await assert.rejects(workshop.claimTraining(card.id),/훈련이 아직/);
+    const started=now-1000000;
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const db=ctx.firestore(),batch=writeBatch(db);
+      batch.update(doc(db,'workshops','a','players',card.id),{started:Timestamp.fromMillis(started)});
+      for(let i=1;i<=11;i++){
+        const at=started+(i-1)*1000;
+        batch.set(doc(db,'matchBooks','a','games',String(i)),{seq:i,sid:i<6?'s5':'s6',mid:'r'+i+'m1',kickoff:at,ready:at+120000,used:[]});
+      }
+      await batch.commit();
+    });
+    const loaded=await workshop.loadWorkshop(), progress=matchTrainingStatus(loaded.players[card.id],loaded.games[card.id],Date.now());
+    assert.equal(progress.played,10);assert.equal(progress.first,2);
+    await assertFails(updateDoc(ref,{started:null}));
+    const otherTab=env.authenticatedContext('a').firestore();
+    const anotherWorkshop=onlineWorkshop(otherTab,()=> 'a',Date.now,cards,()=>[card.id],()=>true);
+    await Promise.all([workshop.claimTraining(card.id),anotherWorkshop.claimTraining(card.id)]);
+    assert.ok((await getDoc(ref)).data().stamps.passing.first);
+    await workshop.startTraining(card.id,'passing');
+    assert.equal((await getDoc(ref)).data().matchTarget,15);
+    await workshop.cancelTraining(card.id,(await getDoc(ref)).data().started.toMillis());
+    const frozen=await archivedSeason(user,doc(user,'seasons','s5'),season,5,goals);
+    assert.deepEqual(frozen.prizes,prize);
+    await assertFails(updateDoc(doc(rival,'seasons','s5'),{prizes:{...prize,support:'b'}}));
+    await assertFails(redeemSeasonAward(rival,'b','s5',card,'speed'));
+    await Promise.all([redeemSeasonAward(user,'a','s5',card,'speed'),redeemSeasonAward(otherTab,'a','s5',card,'passing')]);
+    const claimed=(await getDoc(doc(user,'awardClaims','a','cards','s5-'+card.id))).data();
+    assert.ok(claimed);
+    assert.equal(Object.values((await getDoc(ref)).data().awardCounts).reduce((a,b)=>a+b,0),1);
+    await assertFails(updateDoc(doc(rival,'clubs','b'),{pendingPack:'earned-1',pendingReward:'b-s5-1'}));
+    const club=doc(user,'clubs','a');
+    await assertFails(updateDoc(club,{pendingPack:'earned-1',pendingReward:'b-s5-3'}));
+    await updateDoc(club,{pendingPack:'earned-1',pendingReward:'b-s5-1'});
+    await updateDoc(club,{receiptIds:['b-s5-1'],pendingPack:'',pendingReward:'',rewardOpened:1,tickets:3});
+    await assertFails(updateDoc(club,{pendingPack:'earned-2',pendingReward:'b-s5-1'}));
+    await updateDoc(club,{pendingPack:'earned-2',pendingReward:'b-s5-2'});
   }finally{await env.cleanup();}
 });

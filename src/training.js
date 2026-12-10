@@ -13,6 +13,25 @@ export function trainingEnds(session) {
   return millis(session.started)+TRAIN_MS*(100-session.discount)/100;
 }
 
+export function trainingTarget(profile,skill,discount) {
+  const grown=Object.keys(profile?.stamps?.[skill]||{}).length;
+  const trained=grown-(profile?.awardCounts?.[skill]||0);
+  return Math.ceil([10,15,20][Math.min(2,Math.max(0,trained))]*(100-discount)/100);
+}
+
+export function matchTrainingStatus(session,games,now) {
+  const start=millis(session.started);
+  const finished=games.filter(game=>game.kickoff>start && game.ready<=now);
+  const target=session.matchTarget;
+  return {played:Math.min(finished.length,target),target,first:finished[0]?.seq,ready:finished.length>=target};
+}
+
+export function addGrowthStamp(profile,skill,stamp) {
+  const stamps=profile?.stamps||{}, previous=stamps[skill]||{};
+  const key=['first','second','third'][Object.keys(previous).length];
+  return {...stamps,[skill]:{...previous,[key]:stamp}};
+}
+
 export function growthAt(history,cutoff=Infinity) {
   return Object.fromEntries(Object.entries(history||{}).flatMap(([skill,times])=>{
     const count=times.filter(time=>millis(time)<cutoff).length;

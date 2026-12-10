@@ -81,6 +81,8 @@
                 <summary>추가 전술</summary>
                 <div class="tl-coaching-fields" id="tl-team-instructions"></div>
               </details>
+              <div class="tl-chips"><button class="tl-btn" type="button" data-action="manager-report">감독 조언 · 다음 상대</button><button class="tl-btn" type="button" data-action="restore-tactics" hidden>저장 전술로 되돌리기</button></div>
+              <div id="tl-tactic-effect" class="tl-tactic-effect" aria-live="polite"></div>
             </section>
             <div class="tl-pitch tl-formation" id="tl-formation" role="group" aria-label="선발 선수 배치">
               <span class="tl-direction" aria-hidden="true">↑ 공격 방향</span>
@@ -114,7 +116,7 @@
                 <div id="tl-lineup-player-actions" class="tl-chips tl-player-tools"></div>
               </div>
               <details class="tl-phone-only" id="tl-player-extras"><summary>선수 능력·역할</summary></details>
-              <div class="tl-bench" id="tl-bench"></div>
+              <div class="tl-bench" id="tl-bench"><div class="tl-split"><p id="tl-bench-summary"></p><label class="tl-select">정렬 <select id="tl-bench-options"><option value="recommended">자리 추천</option><option value="position">포지션</option><option value="tier">티어</option><option value="overall">능력치</option></select></label></div><div id="tl-bench-list"></div></div>
             </section>
           </aside>
         </div>
@@ -251,7 +253,9 @@
           </section>
         </div>
         <section class="tl-panel" id="tl-playoffs" aria-label="플레이오프 대진표" hidden></section>
+        <div id="tl-season-prize-banner" class="tl-panel" hidden></div>
         <section id="tl-player-leaders" aria-label="시즌 개인 순위" hidden>
+          <div id="tl-season-awards" hidden></div>
           <p class="tl-quiet tl-leaders-note">정규 시즌과 플레이오프 합산 · 승부차기 제외</p>
           <div class="tl-leader-tables">
             <section class="tl-panel" aria-labelledby="tl-goal-leader-title">

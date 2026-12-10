@@ -1,7 +1,13 @@
-import {collection,doc,documentId,Timestamp,orderBy,getDocFromServer,getDocsFromServer,query,runTransaction,serverTimestamp,where} from 'firebase/firestore';
-import {COACH_NAMES,discountFor,emptyWorkshop,growthAt,trainingEnds} from './training.js';
+import {collection,doc,documentId,Timestamp,limit,orderBy,getDocFromServer,getDocsFromServer,query,runTransaction,serverTimestamp,where} from 'firebase/firestore';
+import {addGrowthStamp,COACH_NAMES,discountFor,emptyWorkshop,growthAt,matchTrainingStatus,trainingEnds,trainingTarget} from './training.js';
 
-export function onlineWorkshop(db,uid,clock,cards,owned) {
+export function onlineWorkshop(db,uid,clock,cards,owned,byGames=()=>false) {
+  const gamesSince=async (owner,session)=>{
+    if(!session?.matchTarget || !session.started) return [];
+    const rows=query(collection(db,'matchBooks',owner,'games'),where('kickoff','>',session.started.toMillis()),
+      orderBy('kickoff'),limit(session.matchTarget));
+    return (await getDocsFromServer(rows)).docs.map(row=>row.data());
+  };
   const workspace=id=>doc(db,'workshops',id);
   const players=id=>collection(workspace(id),'players');
   const player=(id,card)=>doc(players(id),card);
@@ -10,7 +16,10 @@ export function onlineWorkshop(db,uid,clock,cards,owned) {
   return {
     async loadWorkshop() {
       const [details,records]=await Promise.all([setting(),recent()]);
-      return {...details,players:Object.fromEntries(records.map(row=>[row.id,row.data()]))};
+      const profiles=Object.fromEntries(records.map(row=>[row.id,row.data()]));
+      const owner=uid();
+      const games=await Promise.all(details.slots.filter(id=>profiles[id]?.matchTarget).map(async id=>[id,await gamesSince(owner,profiles[id])]));
+      return {...details,players:profiles,games:Object.fromEntries(games)};
     },
     async hireCoach(role) {
       if (!Object.hasOwn(COACH_NAMES,role)) throw new Error('코치 직책을 확인하세요.');
@@ -39,38 +48,47 @@ export function onlineWorkshop(db,uid,clock,cards,owned) {
         const slots=[...details.slots];
         slots[slot]=cardId;
         tx.set(path,{...details,slots});
-        tx.set(playerPath,{started:serverTimestamp(),slot,skill,discount:discountFor(details.coaches,card.position),stamps});
+        const discount=discountFor(details.coaches,card.position);
+        const awards=profile?.awardCounts ? {awardCounts:profile.awardCounts} : {};
+        const matches=byGames() ? {matchTarget:trainingTarget(profile,skill,discount)} : {};
+        tx.set(playerPath,{started:serverTimestamp(),slot,skill,discount,stamps,...awards,...matches});
       });
     },
     async claimTraining(cardId) {
       const owner=uid();
       const path=workspace(owner), playerPath=player(owner,cardId);
+      const session=(await getDocFromServer(playerPath)).data();
+      if(!session?.started) return;
+      const games=await gamesSince(owner,session);
       await runTransaction(db,async tx=>{
         const [staff,previous]=await Promise.all([tx.get(path),tx.get(playerPath)]);
         const details=staff.data(), profile=previous.data();
         if (!profile?.started) return;
-        if (clock()<trainingEnds(profile)) throw new Error('훈련이 아직 끝나지 않았습니다.');
-        const {slot,skill,stamps}=profile;
-        const stampField=['first','second','third'][Object.keys(stamps[skill]||{}).length];
+        if (!profile.started.isEqual(session.started)) throw new Error('훈련이 바뀌었습니다. 정보를 다시 확인해 주세요.');
+        const status=profile.matchTarget ? matchTrainingStatus(profile,games,clock()) : {ready:clock()>=trainingEnds(profile)};
+        if (!status.ready) throw new Error('훈련이 아직 끝나지 않았습니다.');
+        const {slot,skill}=profile;
         const slots=[...details.slots];
         slots[slot]='';
         tx.set(path,{...details,slots});
-        tx.set(playerPath,{...profile,started:null,
-          stamps:{...stamps,[skill]:{...stamps[skill],[stampField]:serverTimestamp()}}});
+        tx.update(playerPath,{started:null,stamps:addGrowthStamp(profile,skill,serverTimestamp()),
+          ...(profile.matchTarget ? {gameProof:status.first} : {})});
       }).catch(async error=>{
-        // A simultaneous claimant can commit before the second request reaches the rules.
-        if (error.code!=='permission-denied') throw error;
+        if(error.code!=='permission-denied') throw error;
         const latest=(await getDocFromServer(playerPath)).data();
-        if (!latest || latest.started || !Object.keys(latest.stamps||{}).length) throw error;
+        const priorCount=Object.keys(session.stamps[session.skill]||{}).length;
+        if(!latest || latest.started || Object.keys(latest.stamps[session.skill]||{}).length<=priorCount) throw error;
       });
     },
     async cancelTraining(cardId,started) {
       const owner=uid();
       const path=workspace(owner), playerPath=player(owner,cardId);
+      const initial=(await getDocFromServer(playerPath)).data();
+      const games=await gamesSince(owner,initial);
       const verify=profile=>{
         if (!profile?.started) return false;
         if (profile.started.toMillis()!==started) throw new Error('훈련이 바뀌었습니다. 훈련 정보를 다시 확인해 주세요.');
-        if (clock()>=trainingEnds(profile)) throw new Error('훈련이 완료됐습니다. 향상 받기를 눌러 주세요.');
+        if (profile.matchTarget ? matchTrainingStatus(profile,games,clock()).ready : clock()>=trainingEnds(profile)) throw new Error('훈련이 완료됐습니다. 향상 받기를 눌러 주세요.');
         return true;
       };
       return runTransaction(db,async tx=>{

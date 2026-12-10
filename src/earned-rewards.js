@@ -2,7 +2,8 @@ import {LIVE_MS,matchState} from './game.js';
 
 export const isMatchReward=id=>/^m-s\d+-[rp]\d+m\d+$/.test(id);
 export const isQuizReward=id=>/^q-\d+-[0-4]$/.test(id);
-export const isEarnedReward=id=>isMatchReward(id) || isQuizReward(id);
+export const isSupportReward=id=>/^b-s\d+-[12]$/.test(id);
+export const isEarnedReward=id=>isMatchReward(id) || isQuizReward(id) || isSupportReward(id);
 export const rewardDeckId=sequence=>'earned-'+sequence;
 
 export function matchRewardIds(season,results,now,clubId,rewardsFrom) {
@@ -13,11 +14,12 @@ export function matchRewardIds(season,results,now,clubId,rewardsFrom) {
 }
 
 export function unopenedRewards(club,season,results,now,clubId,rewardsFrom) {
-  if (!rewardsFrom) return {matches:[],quizzes:[]};
+  if (!rewardsFrom) return {matches:[],quizzes:[],support:[]};
   const used=new Set(club?.receiptIds);
   const matches=[...(club?.pastPacks || []).filter(isMatchReward),...matchRewardIds(season,results,now,clubId,rewardsFrom)];
   return {
     matches:[...new Set(matches)].filter(id=>!used.has(id)),
     quizzes:(club?.quizEarned || []).filter(id=>!used.has(id)),
+    support:(club?.pastPacks||[]).filter(id=>isSupportReward(id) && !used.has(id)),
   };
 }

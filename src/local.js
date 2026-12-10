@@ -2,7 +2,7 @@ import {
   applyPack, carriedLineup, defaultLineup, ENGINE_VERSION, EXCHANGES_PER_POSITION, latestLineup, LIVE_MS, makeSeason, MILESTONES,
   packFor, POSITIONS, randomFrom, seasonFinished, standings, simulateMatch, validateLineup
 } from './game.js';
-import {isMatchReward,matchRewardIds,unopenedRewards} from './earned-rewards.js';
+import {isEarnedReward,matchRewardIds,unopenedRewards} from './earned-rewards.js';
 import {quizDay,quizQuestion,quizRewardId} from './daily-quiz.js';
 import {addSeasonTitles,seasonTitleWinners} from './league.js';
 import {applyEconomyRequest,blankWallet,condition,contractLineupFor,eligibleForPoints,madeMarket,matchPoints,SALE_BATCH,SALE_PRICE,seasonPoints,settleMarket,walletEntry,wearContracts} from './economy.js';
@@ -21,7 +21,7 @@ export function packOptions(club, season, played, expansionPack='',rewardsFrom=0
   if (!used.has('welcome')) options.push({id:'welcome',label:'가입 일반 팩'});
   if (expansionPack && !used.has(expansionPack)) options.push({id:expansionPack,label:'5개 리그 출시 팩'});
   for (const id of club.pastPacks || []) {
-    if (!used.has(id) && !isMatchReward(id)) options.push({id,label:id.startsWith('shop-')?'포인트 구매 팩':'지난 경기 일반 팩'});
+    if (!used.has(id) && !isEarnedReward(id)) options.push({id,label:id.startsWith('shop-')?'포인트 구매 팩':'지난 경기 일반 팩'});
   }
   if (season) {
     for (const count of rewardsFrom ? [] : season.format>=2 ? [4] : MILESTONES) {

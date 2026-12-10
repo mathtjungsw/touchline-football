@@ -323,6 +323,29 @@ service cloud.firestore {
         entry.id==id && entry.delta==amount && c.ledger==[entry].concat(prior) &&
         (old.get('gameSeq',0)==c.gameSeq ? c.players==old.players : c.gameSeq==old.get('gameSeq',0)+1 && worn(old.players,c.players,row.used));
     }
+    // seasons/{id}.prizes freezes personal award categories by club and card and the one support recipient.
+    // awardClaims/{uid}/cards/{season-card} is created atomically with the recipient's next growth stamp.
+    function prizeSeason(s) {
+      let first=config().get('seasonPrizesFrom',0);
+      return first>0 && s.number>=first && s.get('earlyClose',false)==false;
+    }
+    function validSeasonPrizes(s,p) {
+      let last=s.seeds.size()>0 ? s.seeds[s.seeds.size()-1] : '';
+      let games=last!='' && exists(table(s.id,last)) ? get(table(s.id,last)).data.p : 0;
+      let eligible=s.founders.size()>=4 && last!='' && games>=2*(s.founders.size()-1);
+      return prizeSeason(s) && p.keys().hasOnly(['awards','support']) &&
+        p.awards is map && p.awards.keys().hasOnly(s.seeds) &&
+        p.support==(eligible ? last : '');
+    }
+    function validPrizeClaim(sid,uid,id){
+      let s=get(seasonDoc(sid)).data;
+      let types=s.get('prizes',{}).get('awards',{}).get(uid,{}).get(id,[]);
+      return prizeSeason(s) && s.get('closedAt',0)>0 && types is list && types.size()>0 &&
+        types.size()<=3 && types.hasOnly(['goals','assists','saves']);
+    }
+    function prizeClaim(uid,sid,id){
+      return /databases/$(db)/documents/awardClaims/$(uid)/cards/$(sid+'-'+id);
+    }
     function deviceFinal(m){return m.homeGoals==m.awayGoals ? (m.kicks[0]>m.kicks[1] ? m.home : m.away) : (m.homeGoals>m.awayGoals ? m.home : m.away);}
     function closeDeviceSeason(sid,old,c) {
       let m=get(result(sid,'p2m1')).data;
@@ -332,7 +355,8 @@ service cloud.firestore {
         m.settledAt.toMillis()<=c.closedAt && c.closedAt>=end && c.closedAt<=clockMs() &&
         c.closedAt<= (end>m.settledAt.toMillis() ? end : m.settledAt.toMillis()+1) &&
         c.champion==deviceFinal(m) && c.phase=='finished' && c.teams is list && c.teams.size()<=8 &&
-        c.diff(old).affectedKeys().hasOnly(['phase','closedAt','champion','teams']) &&
+        c.diff(old).affectedKeys().hasOnly(['phase','closedAt','champion','teams','prizes']) &&
+        (!('prizes' in c) || validSeasonPrizes(old,c.prizes)) &&
         getAfter(/databases/$(db)/documents/system/league).data.seasonId==next;
     }
     function deviceNext(sid,c) {
@@ -604,42 +628,90 @@ service cloud.firestore {
       allow update: if own(uid) && member() && trainingEnabled() && valid(resource.data,request.resource.data);
 
       match /players/{id} {
+        // A first game and the numbered last game prove a contiguous run after the session start.
+        function matchTrainingFinished(old,c) {
+          let first=c.gameProof;
+          let start=old.started.toMillis();
+          let head=get(gameRow(uid,string(first))).data;
+          let tail=get(gameRow(uid,string(first+old.matchTarget-1))).data;
+          return first is int && first>0 && head.kickoff>start && tail.ready<=clockMs() &&
+            (first==1 || get(gameRow(uid,string(first-1))).data.kickoff<=start);
+        }
+        function validTrainingMode(old,c) {
+          let target=c.get('matchTarget',0);
+          let trained=old.stamps.get(c.skill,{}).size()-old.get('awardCounts',{}).get(c.skill,0);
+          return target==0 ? !('matchTarget' in c) :
+            config().get('matchTraining',false)==true && target is int && trained in [0,1,2] &&
+            target==int(([10,15,20][trained]*(100-c.discount)+99) / 100);
+        }
+        function growthChange(old,c,skill) {
+          let times=old.stamps.get(skill,{});
+          let next=c.stamps.get(skill,{});
+          let key=['first','second','third'][times.size()];
+          return times.size()<3 && get(card(id)).data.attributes[skill]+times.size()<20 &&
+            c.stamps.diff(old.stamps).affectedKeys().hasOnly([skill]) &&
+            next.diff(times).affectedKeys().hasOnly([key]) && next[key]==request.time;
+        }
+        function fromPrize(old,c) {
+          let ref=c.lastAward;
+          let claim=prizeClaim(uid,ref.sid,id);
+          let skill=ref.skill;
+          let prior=old.get('awardCounts',{});
+          let next=c.awardCounts;
+          return ref is map && ref.keys().hasOnly(['sid','skill']) &&
+            c.diff(old).affectedKeys().hasOnly(['stamps','awardCounts','lastAward']) && !(old.started is timestamp && old.skill==skill) &&
+            id in get(club(uid)).data.owned && validPrizeClaim(ref.sid,uid,id) && !exists(claim) &&
+            getAfter(claim).data.at==request.time && getAfter(claim).data.skill==skill &&
+            growthChange(old,c,skill) && next.diff(prior).affectedKeys().hasOnly([skill]) &&
+            next[skill]==prior.get(skill,0)+1;
+        }
         function canStart(old,c) {
           let p = get(card(id)).data;
           let after = getAfter(workshop(uid)).data;
           let times = c.stamps.get(c.skill,{});
           return old.started==null && c.started==request.time && c.stamps==old.stamps &&
-            c.keys().hasOnly(['started','skill','slot','discount','stamps']) &&
+            c.keys().hasOnly(['started','skill','slot','discount','stamps','matchTarget','awardCounts']) &&
+            c.get('awardCounts',{})==old.get('awardCounts',{}) && validTrainingMode(old,c) &&
             c.slot is int && c.slot>=0 && c.slot<=2 && after.slots[c.slot]==id &&
             id in getAfter(club(uid)).data.owned && c.skill in p.attributes && times.size()<3 &&
             p.attributes[c.skill]+times.size()<20 &&
             c.discount==('head' in after.coaches ? 10 : 0)+(p.position in after.coaches ? 15 : 0);
         }
         function canClaim(old,c) {
-          let times = old.stamps.get(old.skill,{});
-          let next = c.stamps.get(old.skill,{});
-          let key = ['first','second','third'][times.size()];
           let after = getAfter(workshop(uid)).data;
-          return changes(['started','stamps']) && old.started is timestamp && c.started==null &&
-            request.time.toMillis()>=old.started.toMillis()+12096000*(100-old.discount) &&
-            after.slots[old.slot]=='' && get(workshop(uid)).data.slots[old.slot]==id &&
-            c.stamps.diff(old.stamps).affectedKeys().hasOnly([old.skill]) &&
-            next.diff(times).affectedKeys().hasOnly([key]) && next[key]==request.time;
+          let byMatch=old.get('matchTarget',0)>0;
+          return changes(byMatch ? ['started','stamps','gameProof'] : ['started','stamps']) && old.started is timestamp && c.started==null &&
+            (byMatch ? matchTrainingFinished(old,c) : clockMs()>=old.started.toMillis()+12096000*(100-old.discount)) &&
+            after.slots[old.slot]=='' && get(workshop(uid)).data.slots[old.slot]==id && growthChange(old,c,old.skill);
         }
         function canCancel(old,c) {
           return changes(['started']) && old.started is timestamp && c.started==null &&
-            clockMs()<old.started.toMillis()+12096000*(100-old.discount) &&
+            (old.get('matchTarget',0)>0 || clockMs()<old.started.toMillis()+12096000*(100-old.discount)) &&
             getAfter(workshop(uid)).data.slots[old.slot]=='' && get(workshop(uid)).data.slots[old.slot]==id;
         }
         allow read: if member();
         allow create: if own(uid) && member() && trainingEnabled() &&
-          canStart({'started':null,'stamps':{}},request.resource.data);
+          (canStart({'started':null,'stamps':{}},request.resource.data) ||
+            (request.resource.data.keys().hasOnly(['started','stamps','awardCounts','lastAward']) &&
+              request.resource.data.started==null && fromPrize({'started':null,'stamps':{}},request.resource.data)));
         allow update: if own(uid) && member() && trainingEnabled() &&
-          (request.resource.data.started==null ?
-            (canCancel(resource.data,request.resource.data) || canClaim(resource.data,request.resource.data)) :
-            canStart(resource.data,request.resource.data));
+          (('lastAward' in request.resource.data && fromPrize(resource.data,request.resource.data)) ||
+            (request.resource.data.started==null ?
+              (canCancel(resource.data,request.resource.data) || canClaim(resource.data,request.resource.data)) :
+              canStart(resource.data,request.resource.data)));
         allow delete: if own(uid) && saleProof(uid).committed==request.time && id in saleProof(uid).keys;
       }
+    }
+    match /awardClaims/{uid}/cards/{key} {
+      function valid(c) {
+        let player=getAfter(training(uid,c.card)).data;
+        return c.keys().hasOnly(['sid','card','skill','at']) && c.at==request.time &&
+          key==c.sid+'-'+c.card && validPrizeClaim(c.sid,uid,c.card) &&
+          player.lastAward=={'sid':c.sid,'skill':c.skill} &&
+          player.stamps!= (exists(training(uid,c.card)) ? get(training(uid,c.card)).data.stamps : {});
+      }
+      allow read: if own(uid) && member();
+      allow create: if own(uid) && member() && valid(request.resource.data);
     }
     match /feedback/{post} {
       function validText(data) {
@@ -747,6 +819,11 @@ service cloud.firestore {
         let ends = game.get('broadcastAt',game.kickoff)+120000;
         return (game.home==uid || game.away==uid) && ends>=from && ends<=clockMs();
       }
+      function eligibleSupport(claim){
+        let parts=claim.split('-');
+        let s=get(seasonDoc(parts[1])).data;
+        return prizeSeason(s) && s.get('closedAt',0)>0 && s.get('prizes',{}).get('support','')==uid;
+      }
       function rewardsEnabled() {
         let from = config().get('rewardsFrom',0);
         return from>0 && from<=clockMs();
@@ -759,7 +836,8 @@ service cloud.firestore {
           changes(['pendingPack','pendingReward']) && claim is string && !(claim in old.receiptIds) &&
           c.pendingPack=='earned-'+string(next) && pack.kind=='earned' && pack.sequence==next &&
           ((claim.matches('m-s[0-9]{1,6}-[rp][0-9]{1,4}m[0-9]{1,2}') && eligibleMatchReward(claim,config().rewardsFrom)) ||
-            (claim.matches('q-[0-9]{1,9}-[0-4]') && claim in old.get('quizEarned',[])));
+            (claim.matches('q-[0-9]{1,9}-[0-4]') && claim in old.get('quizEarned',[])) ||
+            (claim.matches('b-s[0-9]{1,6}-[12]') && eligibleSupport(claim)));
       }
       function redeemEarned(old,c) {
         let pack = deck(old.invite,old.pendingPack);
@@ -1090,6 +1168,8 @@ service cloud.firestore {
       allow get: if member();
       allow create: if member() && deviceOn() && 'previousId' in request.resource.data && deviceNext(sid,request.resource.data);
       allow update: if member() && deviceOn() && current(sid) && 'closedAt' in request.resource.data && closeDeviceSeason(sid,resource.data,request.resource.data);
+      allow update: if member() && deviceOn() && resource.data.get('closedAt',0)>0 && !('prizes' in resource.data) &&
+        changes(['prizes']) && validSeasonPrizes(resource.data,request.resource.data.prizes);
       allow create: if member() && validFirst(request.resource.data);
       allow update: if member() && current(sid) &&
         (resource.data.get('format',1) in [2,3] ? onlineSeasonUpdate(request.resource.data,resource.data) :

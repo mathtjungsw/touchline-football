@@ -131,7 +131,7 @@ test('match rewards appear at full time per participating club and persist as un
   assert.deepEqual(matchRewardIds(season,results,time+3600000+LIVE_MS,'a',time+LIVE_MS+1),['m-s1-p2m1']);
   const club={receiptIds:['m-s1-r1m1','q-1-0'],pastPacks:['m-s1-r1m1','m-s1-p2m1'],quizEarned:['q-1-0','q-1-1']};
   assert.deepEqual(unopenedRewards(club,season,results,time+3600000+LIVE_MS,'a',time),{
-    matches:['m-s1-p2m1'],quizzes:['q-1-1'],
+    matches:['m-s1-p2m1'],quizzes:['q-1-1'],support:[],
   });
 });
 

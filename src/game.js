@@ -101,7 +101,9 @@ export function detailedAutoLineup(lineup,owned,cards,locked=new Set()) {
     const card=cards.get(id), slot=slots[index];
     if ((slot.pos==='GK')!==(card.position==='GK')) return -4e6;
     const fit=positionFit(card,slot);
-    return Number(fit.suitable)*2e6 + Math.round(card.overall*fit.factor*100)*12 + Number(lineup.ids[index]===id);
+    // Across the full lineup the primary-position preference can offset up to one point.
+    const primaryBonus=fit.label==='주 포지션' ? Math.floor(1200/free.length) : 0;
+    return Number(fit.suitable)*2e6 + Math.round(card.overall*fit.factor*100)*12 + primaryBonus + Number(lineup.ids[index]===id);
   }));
   bestAssignments(weights).forEach((column,row)=>{
     const id=candidates[column];

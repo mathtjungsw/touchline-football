@@ -22,7 +22,8 @@ import {acknowledgeGrantNotices,readGrantNotices} from './card-grant-notices.js'
 import {quizDay,quizQuestion,quizRewardId} from './daily-quiz.js';
 import {blankWallet,condition} from './economy.js';
 import {settleDirectSale} from './direct-sales.js';
-import {archivedClub,rollDeviceSeason} from './device-season.js';
+import {archivedClub,archivedSeason,redeemSeasonAward,rollDeviceSeason} from './device-season.js';
+import {seasonPrizes} from './season-prizes.js';
 import {collectGameCredits,settleDeviceGame,writeMatchProjection} from './device-settlement.js';
 import {buyPointPack} from './point-packs.js';
 import {compactMatchResult,runPreparedMatch} from './browser-match.js';
@@ -136,7 +137,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
   const now = () => baseTime + performance.now() - baseTick;
   const entries = (seasonId,uid) => collection(db,'seasons',seasonId,'lineups',uid,'entries');
   const activeUid = () => auth.currentUser?.uid;
-  const workshop=onlineWorkshop(db,activeUid,now,cards,()=>profile?.owned||[]);
+  const workshop=onlineWorkshop(db,activeUid,now,cards,()=>profile?.owned||[],()=>config?.matchTraining===true);
   function resumeDirectSale(request=economyRequest) {
     const uid=activeUid(), seasonId=season?.id;
     if (request?.route!=='direct' || request.status!=='pending' || !uid || !seasonId) return;
@@ -151,23 +152,27 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     })().catch(error=>console.warn('일괄 판매를 이어서 처리하지 못했습니다.',error.code))
       .finally(()=>{ if (directWork===work) directWork=undefined; });
   }
-  let archiveLookup='',archivePacks=[],nameSeason=0;
+  let archiveLookup='',archivePacks=[],archivePrizes=[],nameSeason=0;
   async function refreshArchives(uid,id,number) {
-    if(!config.deviceGames || !config.deviceFirstSeason || !number || archiveLookup===uid+'/'+id)return;
-    const key=uid+'/'+id;archiveLookup=key;
-    const found=[];
+    if(!config.deviceGames || !config.deviceFirstSeason || !number)return;
+    const key=uid+'/'+id+'/'+(config.seasonPrizesFrom||0);
+    if(archiveLookup===key) return;
+    archiveLookup=key;
+    const found=[],prizes=[];
     try {
       for(let n=config.deviceFirstSeason;n<number;n++){
-        const cacheKey='touchline:closed-packs:'+web.projectId+':'+uid+':s'+n;
-        let ids;
-        try{ids=JSON.parse(localStorage.getItem(cacheKey));}catch{}
-        if(!Array.isArray(ids)){
-          ids=await archivedClub(db,uid,'s'+n,now);
-          try{localStorage.setItem(cacheKey,JSON.stringify(ids));}catch{}
+        const cacheKey='touchline:archived-rewards:'+web.projectId+':'+uid+':s'+n+':'+(config.seasonPrizesFrom||0);
+        let saved;
+        try{saved=JSON.parse(localStorage.getItem(cacheKey));}catch{}
+        if(!Array.isArray(saved?.ids)){
+          saved={};
+          saved.ids=await archivedClub(db,uid,'s'+n,now,config.seasonPrizesFrom,prize=>{saved.prize=prize;});
+          try{localStorage.setItem(cacheKey,JSON.stringify(saved));}catch{}
         }
-        found.push(...ids);
+        if(saved.prize) prizes.push(saved.prize);
+        found.push(...saved.ids);
       }
-      if(key===archiveLookup){archivePacks=found;publish();}
+      if(key===archiveLookup){archivePacks=found;archivePrizes=prizes;publish();}
     }catch(e){if(key===archiveLookup)archiveLookup='';failed(e);}
   }
   const canRoll=()=>config?.deviceGames && seasonCompletedAt(season,resultMap.p2m1)!==null &&
@@ -238,7 +243,8 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     listener?.({
       club:profile && {...profile,...(entry?.effectiveSeason && entry.effectiveSeason<=season?.number?namesFor(entry):{}),pastPacks:[...new Set([...(profile.pastPacks||[]),...archivePacks])]},season:display,results:resultMap,gifts,submitted:selected?.lineup,submittedAt:selected?.at,
       inherited:!!inherited && !submitted,loading,error,schedulePending:!!scheduleDue(),
-      trainingEnabled:!!config?.trainingEffectiveAt,contractsAt:contracts(),expansionPack:config?.expansionPack,
+      trainingEnabled:!!config?.trainingEffectiveAt,matchTraining:config?.matchTraining===true,trainingGameSeq:bookSeq,
+      seasonPrizesFrom:config?.seasonPrizesFrom||0,archivePrizes,contractsAt:contracts(),expansionPack:config?.expansionPack,
       rewardsFrom:config?.rewardsFrom || 0,
       titleCounts:config?.titleCounts || {},
       economy:season?.engine===POSITION_ENGINE_VERSION ? {wallet:economyWallet||blankWallet(),market:economyMarket,request:economyRequest,
@@ -348,7 +354,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     enrollment=undefined;
     members={};
     gifts=[];
-    archiveLookup='';archivePacks=[];nameSeason=0;bookStop?.();bookStop=undefined;bookSeq=0;creditRetry=0;noticed.clear();
+    archiveLookup='';archivePacks=[];archivePrizes=[];nameSeason=0;bookStop?.();bookStop=undefined;bookSeq=0;creditRetry=0;noticed.clear();
     economyWallet=economyMarket=economyRequest=undefined;
     directWork=undefined;
     packStatus='';
@@ -366,7 +372,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     const ready = () => { loading = !(ownRead && configRead); publish(); };
     const watchEconomy=()=>{
       if (profile && config?.deviceGames && !bookStop) {
-        bookStop=onSnapshot(doc(db,'matchBooks',user.uid),s=>{bookSeq=s.data()?.seq||0;void credits()?.catch(failed);},failed);
+        bookStop=onSnapshot(doc(db,'matchBooks',user.uid),s=>{bookSeq=s.data()?.seq||0;publish();void credits()?.catch(failed);},failed);
       }
       if (!profile || !config?.economySeason || economyBound) return;
       economyBound=true;
@@ -752,7 +758,9 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       if (!clockReady || performance.now()-syncAt>TIME_VALID_MS) await syncClock();
       if(canRoll()){
         const current=season,final=resultMap.p2m1,teams=currentTeams(current,members),entryAt=nextSeasonOpening(current,final);
-        await rollDeviceSeason({db,season:current,final,teams,now,carry:async()=>{
+        const prizes=config.seasonPrizesFrom && current.number>=config.seasonPrizesFrom &&
+          current.fixtures.every(f=>f.cancelled || resultMap[f.id]) ? seasonPrizes(current,resultMap,now()) : undefined;
+        await rollDeviceSeason({db,season:current,final,teams,now,prizes,carry:async()=>{
           const carried=await Promise.all(teamsFor(members,Infinity).map(async team=>{
             const chosen=await lineupEntryAt(current,team,entryAt);
             return chosen.source==='default' ? null : [team.id,{at:chosen.at,lineup:chosen.lineup}];
@@ -819,11 +827,20 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       return timeout(openGiftPack(db,uid,id,index,()=>activeUid()===uid,config?.deviceGames));
     },
     async archive(id) {
-      const [old,results] = await Promise.all([
-        getDocFromServer(doc(db,'seasons',id)),
-        getDocsFromServer(collection(db,'seasons',id,'results')),
+      const path=doc(db,'seasons',id), uid=activeUid();
+      const [old,scores] = await Promise.all([
+        getDocFromServer(path),getDocsFromServer(collection(path,'results')),
       ]);
-      return {season:old.data(),results:Object.fromEntries(results.docs.map(result=>[result.id,result.data()]))};
+      const results=Object.fromEntries(scores.docs.map(result=>[result.id,result.data()]));
+      const final=await archivedSeason(db,path,old.data(),config.seasonPrizesFrom,results);
+      const ownAwards=final.prizes?.awards?.[uid]||{};
+      const claims=Object.keys(ownAwards).length ? await getDocsFromServer(query(collection(db,'awardClaims',uid,'cards'),where('sid','==',id))) : null;
+      return {season:final,results,awards:ownAwards,claims:Object.fromEntries((claims?.docs||[]).map(row=>[row.get('card'),row.get('skill')]))};
+    },
+    async claimSeasonAward(sid,id,skill){
+      if(!profile?.owned.includes(id)) throw new Error('수상한 선수를 보유 중일 때 받을 수 있습니다.');
+      await loadDetails([id]);
+      return timeout(redeemSeasonAward(db,activeUid(),sid,cards.get(id),skill));
     },
     async feedbackPage(cursor) {
       const constraints = [orderBy('createdAt','desc'),limit(21)];

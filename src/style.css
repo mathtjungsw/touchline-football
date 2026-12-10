@@ -633,6 +633,18 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 #touchline[data-phone] .tl-phone-shade{position:fixed;inset:0 0 var(--dock);background:#06100952;z-index:31;border:0;width:100%}
 #touchline[data-phone] #tl-bench{max-height:none;overflow:visible}
 #touchline[data-phone] #tl-bench .tl-sub{min-height:44px}
+#touchline #tl-bench-list{display:grid;gap:4px}
+#touchline #tl-bench-list .tl-sub small{display:block}
+#touchline .tl-tactic-effect h4,#touchline .tl-advice-section h3{margin:0 0 8px}
+#touchline .tl-tactic-effect,#touchline .tl-advice-section,#touchline #tl-season-awards{display:grid;gap:7px}
+#touchline .tl-tactic-effect{padding-top:8px;border-top:1px solid var(--line)}
+#touchline .tl-advice-section+.tl-advice-section{margin-top:16px;padding-top:12px;border-top:1px solid var(--line)}
+#touchline .tl-advice-row{padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:var(--surface-hi)}
+#touchline .tl-advice-row p{margin:.26rem 0}
+#touchline .tl-advice-list{display:grid;gap:3px;padding-left:22px}
+#touchline #tl-season-prize-banner{margin:.5rem 0;padding:.65rem}
+#touchline #tl-season-prize-banner p{margin:.3rem 0}
+#touchline #tl-award-form{display:grid;gap:12px}
 #touchline[data-phone] #tl-player-extras{margin:4px 0}
 #touchline[data-phone] #tl-player-extras summary{min-height:44px;padding:12px 2px;cursor:pointer;font-weight:700}
 #touchline[data-phone] #tl-player-extras[open]{padding-bottom:8px}

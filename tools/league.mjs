@@ -495,6 +495,18 @@ try {
       await prepareDeviceExchanges((await system.get()).data());
     }
   }
+  else if(command==='manager-update') {
+    const outcome=await db.runTransaction(async tx=>{
+      const conf=(await tx.get(system)).data();
+      if(!conf?.deviceGames) throw new Error('기기 정산이 활성화된 리그를 지정해 주세요.');
+      const active=(await tx.get(db.doc('seasons/'+conf.seasonId))).data();
+      if(!active || active.closedAt) throw new Error('현재 시즌을 다시 확인해 주세요.');
+      const first=conf.seasonPrizesFrom||active.number;
+      tx.update(system,{matchTraining:true,seasonPrizesFrom:first});
+      return {season:active.id,matchTraining:true,seasonPrizesFrom:first};
+    });
+    console.log(JSON.stringify(outcome));
+  }
   else if (command==='browser-sales') await configureBrowserSales();
   else if (command==='browser-packs') {
     const config=(await system.get()).data();
