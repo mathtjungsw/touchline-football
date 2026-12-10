@@ -6,7 +6,8 @@ import {
   makeSeason, MATCH_SECONDS, matchState, nextMatchSlot, packFor, planOnlineRound, randomFrom, roundKickoff,
   scoreAt, seasonFinished, simulateMatch, slots, standings, swapStarters, validateLineup,
 } from '../src/game.js';
-import {createLocalStore} from '../src/local.js';
+import {createLocalStore,packOptions} from '../src/local.js';
+import {roundDrawTime} from '../src/league.js';
 import {addSeasonTitles,advancePlayoff,bracketRounds,matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,planRegularRound,playoffResult,regularSlot,seasonCompletedAt,seasonTitleWinners} from '../src/league.js';
 import {buildScene,sceneAt} from '../src/scene.js';
 import {FORMATIONS,legalCells,lineupSlots,moveLineupSlot,nearbyCells} from '../src/formation.js';
@@ -26,6 +27,23 @@ const dataset=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',imp
 const data=dataset.cards;
 const cards=new Map(data.map(card=>[card.id,card]));
 const starter=createStarter(data);
+
+test('opening draw freezes registered clubs half an hour before kickoff',()=>{
+  const kickoff=Date.parse('2026-12-11T08:00:00+09:00'),cutoff=kickoff-1800000;
+  const s={...newOnlineSeason(1,cutoff-86400000,kickoff),openingDrawAt:cutoff};
+  const entry=ms=>({at:{toMillis:()=>ms}});
+  const m={a:entry(cutoff-2),b:entry(cutoff-1),c:entry(cutoff),d:entry(cutoff+1)};
+  const first=planRegularRound(s,m);
+  assert.equal(roundDrawTime(s,regularSlot(s,m)),cutoff);
+  assert.equal(first.roundFixtures[0].kickoff,kickoff);
+  assert.deepEqual(first.founders,['a','b']);
+  assert.deepEqual(first,planRegularRound(s,{a:m.a,b:m.b}));
+  const second=planRegularRound({...s,...first},m);
+  assert.equal(second.roundFixtures[0].kickoff,kickoff+3600000);
+  assert.ok(second.activeIds.includes('c') && second.activeIds.includes('d'));
+  assert.equal(regularSlot(s,{a:m.a,c:m.c}),kickoff+3600000);
+  assert.deepEqual(packOptions({receiptIds:[],pastPacks:['shop-paid'],tickets:0},null,0,'release',1,false).map(p=>p.id),['shop-paid']);
+});
 
 test('random starter squads cover a 4-4-2 with fifteen different low-rated C players',()=>{
   const deck=catalog.cards,map=new Map(deck.map(p=>[p.id,p])),caps={};

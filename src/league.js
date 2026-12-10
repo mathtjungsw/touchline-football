@@ -58,7 +58,12 @@ export function memberTime(member) {
 export function regularSlot(season,members) {
   if (season.published) return season.nextAt;
   const times = Object.values(members).map(memberTime).sort((a,b)=>a-b);
-  return times.length<2 ? Infinity : Math.max(season.nextAt,nextOnlineSlot(times[1]));
+  const lead=season.openingDrawAt ? season.firstKickoff-season.openingDrawAt : 0;
+  return times.length<2 ? Infinity : Math.max(season.nextAt,nextOnlineSlot(times[1]+lead));
+}
+
+export function roundDrawTime(season,kickoff) {
+  return !season.published && season.openingDrawAt ? kickoff-(season.firstKickoff-season.openingDrawAt) : kickoff;
 }
 
 export function seasonMembers(season,members) {
@@ -164,7 +169,8 @@ function planOpponentRound(season,members) {
   if (season.regularEnd) return null;
   const kickoff = regularSlot(season,members);
   if (!Number.isFinite(kickoff)) return null;
-  const available = Object.keys(members).filter(id=>memberTime(members[id])<kickoff).sort();
+  const cutoff=roundDrawTime(season,kickoff);
+  const available = Object.keys(members).filter(id=>memberTime(members[id])<cutoff).sort();
   const founders = season.founders.length ? season.founders : available;
   const founding = new Set(founders);
   const previousPairs = season.pairCounts;

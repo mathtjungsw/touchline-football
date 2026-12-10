@@ -161,6 +161,10 @@ async function playerRequest(db,job,seasonRef,config,now,expectedPackId) {
         tx.update(job.ref,outcome);
         return;
       }
+      if((await tx.get(db.doc('system/league'))).get('packsPaused')===true){
+        const outcome={status:'rejected',message:'카드팩 구매가 일시 중지되었습니다.'};
+        tx.create(receipt,outcome);tx.update(job.ref,outcome);return;
+      }
     }
     const cardTrade=['renew','upgrade','sell'].includes(request.kind);
     if (cardTrade && season.pending>0 && season.roundFixtures?.some(f=>f.kickoff<=now && (f.home===uid || f.away===uid))) {

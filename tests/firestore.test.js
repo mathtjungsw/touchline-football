@@ -48,6 +48,10 @@ test('point packs charge once and unlock only the assigned sealed pack without t
     const id=crypto.randomUUID();
     await assert.rejects(buyPointPack(a,uid,id),/부족/);
     await seed(db=>updateDoc(doc(db,'wallets',uid),{balance:70}));
+    await seed(db=>updateDoc(doc(db,'system','league'),{packsPaused:true}));
+    await assertFails(buyPointPack(a,uid,crypto.randomUUID()));
+    assert.equal((await getDoc(wallet)).get('balance'),70);
+    await seed(db=>updateDoc(doc(db,'system','league'),{packsPaused:false}));
     await assertFails(getDoc(sealed));
     await assertFails(updateDoc(profile,{pastPacks:['shop-stock-1']}));
     const results=await Promise.all([buyPointPack(a,uid,id),buyPointPack(b,uid,id)]);
@@ -58,6 +62,9 @@ test('point packs charge once and unlock only the assigned sealed pack without t
     await assertFails(getDoc(sealed));
     await seed(db=>updateDoc(doc(db,'system','league'),{browserPacks:false}));
     await assertSucceeds(updateDoc(profile,{pendingPack:'shop-stock-1'}));
+    await seed(db=>updateDoc(doc(db,'system','league'),{packsPaused:true}));
+    await assertFails(getDoc(sealed));
+    await seed(db=>updateDoc(doc(db,'system','league'),{packsPaused:false}));
     const received=(await getDoc(sealed)).get('cards');
     assert.deepEqual(received,pack);
     const result=applyPack(owned,received);
@@ -636,8 +643,9 @@ test('rules accept four concurrent fixtures and the eight-team tournament bracke
     await env.clearFirestore();
     const kickoff=nextOnlineSlot(Date.now()-96*3600000);
     const ids=Array.from({length:8},(_,i)=>'team'+i);
-    const members=Object.fromEntries(ids.map(id=>[id,{name:id,owner:id,at:Timestamp.fromMillis(kickoff-1000)}]));
-    let online=newOnlineSeason(2,kickoff-1000,kickoff);
+    const draw=kickoff-1800000;
+    const members=Object.fromEntries(ids.map(id=>[id,{name:id,owner:id,at:Timestamp.fromMillis(draw-1000)}]));
+    let online={...newOnlineSeason(2,draw-1000,kickoff),openingDrawAt:draw};
     const user=env.authenticatedContext(ids[0]).firestore();
     await env.withSecurityRulesDisabled(async ctx=>{
       const admin=ctx.firestore();

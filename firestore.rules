@@ -25,6 +25,7 @@ service cloud.firestore {
     function club(uid) { return /databases/$(db)/documents/clubs/$(uid); }
     function member() { return signed() && exists(club(request.auth.uid)); }
     function config() { return get(/databases/$(db)/documents/system/league).data; }
+    function packsOpen() { return config().get('packsPaused',false)==false; }
     function roster() { return /databases/$(db)/documents/system/roster; }
     function seasonDoc(sid) { return /databases/$(db)/documents/seasons/$(sid); }
     function seat(code) { return /databases/$(db)/documents/invites/$(code); }
@@ -433,7 +434,7 @@ service cloud.firestore {
             id==row.sid+'-'+row.mid && c.keys().hasOnly(['id','kind','label','delta','at','available']) &&
             c.id==id && c.label=='경기 보상' && c.at is int && c.at<=clockMs()+5000 && c.available==w.balance-w.bids.get('1',{}).get('amount',0)-w.bids.get('2',{}).get('amount',0) && w.ledger[0]==c;
         }
-        allow create: if own(uid) && request.resource.data.kind=='pack' && validPackPurchase(uid,id,request.resource.data);
+        allow create: if own(uid) && request.resource.data.kind=='pack' && packsOpen() && validPackPurchase(uid,id,request.resource.data);
         function validReceipt(r) {
           let pending = get(economyRequest(uid)).data;
           let old = exists(wallet(uid)) ? get(wallet(uid)).data : emptyWallet();
@@ -464,6 +465,7 @@ service cloud.firestore {
           requestFields(c) &&
           c.id is string && c.id.matches('[a-f0-9-]{36}') &&
           c.kind in ['renew','upgrade','sell','pack','bid','cancelBid'] &&
+          (c.kind!='pack' || packsOpen()) &&
           c.key is string && c.key.size()<=60 && c.keys is list && c.keys.size()<=6000 &&
           c.keys.size()==c.keys.toSet().size() && c.amount is int && c.amount>=0 && c.amount<=10000000 &&
           c.market is string && c.market.size()<=44 && c.confirmed is bool &&
@@ -753,7 +755,7 @@ service cloud.firestore {
         request.resource.data.ownerUid==request.auth.uid && !exists(club(request.auth.uid)) &&
         getAfter(club(request.auth.uid)).data.invite==code;
       match /packs/{id} {
-        allow get: if member() && get(club(request.auth.uid)).data.invite==code &&
+        allow get: if member() && packsOpen() && get(club(request.auth.uid)).data.invite==code &&
           get(club(request.auth.uid)).data.pendingPack==id;
       }
     }
@@ -798,9 +800,9 @@ service cloud.firestore {
           get(seat(c.invite)).data.ownerUid=='' && getAfter(seat(c.invite)).data.ownerUid==uid;
       }
       function canOpen(old,c,pack) {
-        return pack.kind=='welcome' ||
+        return (pack.kind=='welcome' && config().get('signupPacks',true)) ||
           (pack.kind=='points' && c.pendingPack in old.pastPacks) ||
-          (pack.kind=='expansion' && c.pendingPack==config().get('expansionPack','')) ||
+          (pack.kind=='expansion' && config().get('signupPacks',true) && c.pendingPack==config().get('expansionPack','')) ||
           (pack.kind=='reward' && (c.pendingPack in old.pastPacks ||
             (config().get('rewardsFrom',0)==0 && current(pack.seasonId) && get(table(pack.seasonId,uid)).data.p>=pack.milestone &&
               (pack.unlockAt>0 ? clockMs()>=pack.unlockAt :
@@ -875,14 +877,14 @@ service cloud.firestore {
         validSaleClub(uid,resource.data,request.resource.data,saleProof(uid)) && publishedChange(uid,resource.data,request.resource.data);
       allow update: if own(uid) && (
         (changes(['nextName','nextOwner']) && names(request.resource.data.nextName,request.resource.data.nextOwner)) ||
-        (request.resource.data.pendingPack!='' && openPack(resource.data,request.resource.data)) ||
-        (resource.data.pendingPack!='' && redeemPack(resource.data,request.resource.data) && publishedChange(uid,resource.data,request.resource.data))
+        (request.resource.data.pendingPack!='' && packsOpen() && openPack(resource.data,request.resource.data)) ||
+        (resource.data.pendingPack!='' && packsOpen() && redeemPack(resource.data,request.resource.data) && publishedChange(uid,resource.data,request.resource.data))
       );
-      allow update: if own(uid) && ('lastGift' in request.resource.data) &&
+      allow update: if own(uid) && ('lastGift' in request.resource.data) && packsOpen() &&
         redeemGift(resource.data,request.resource.data) && publishedChange(uid,resource.data,request.resource.data);
       allow update: if own(uid) && (
-        (request.resource.data.get('pendingReward','')!='' && unlockEarned(resource.data,request.resource.data)) ||
-        (resource.data.get('pendingReward','')!='' && redeemEarned(resource.data,request.resource.data) && publishedChange(uid,resource.data,request.resource.data)) ||
+        (request.resource.data.get('pendingReward','')!='' && packsOpen() && unlockEarned(resource.data,request.resource.data)) ||
+        (resource.data.get('pendingReward','')!='' && packsOpen() && redeemEarned(resource.data,request.resource.data) && publishedChange(uid,resource.data,request.resource.data)) ||
         (request.resource.data.diff(resource.data).affectedKeys().hasAny(['quizEarned']) && earnQuiz(resource.data,request.resource.data))
       );
       allow update: if own(uid) && deviceOn() && changes(['lineupHead']) && lineupHead(request.resource.data);
@@ -924,9 +926,9 @@ service cloud.firestore {
         allow read: if own(uid) || operator();
         allow create: if operator() && initial(request.resource.data);
         allow update: if operator() && prepare(resource.data,request.resource.data);
-        allow update: if own(uid) && resource.data.remaining>0 && changes(['pending']) &&
+        allow update: if own(uid) && resource.data.remaining>0 && changes(['pending']) && packsOpen() &&
           resource.data.pending==false && request.resource.data.pending==true;
-        allow update: if own(uid) && finishOpen(resource.data,request.resource.data);
+        allow update: if own(uid) && packsOpen() && finishOpen(resource.data,request.resource.data);
 
         match /packs/{index} {
           function seal(p) {
@@ -940,7 +942,7 @@ service cloud.firestore {
             let g = get(gift(uid,job)).data;
             return g.pending==true && g.remaining>0 && index==string(g.opened);
           }
-          allow get: if operator() || (own(uid) && canReveal());
+          allow get: if operator() || (own(uid) && packsOpen() && canReveal());
           allow create: if operator() && seal(request.resource.data);
         }
       }
@@ -1087,7 +1089,8 @@ service cloud.firestore {
       function appendRegular(c,old) {
         let at = c.roundFixtures[0].kickoff;
         let members = get(roster()).data.members;
-        return old.phase=='regular' && old.regularEnd==0 && at<=clockMs() &&
+        let cutoff = regularCutoff(old,at);
+        return old.phase=='regular' && old.regularEnd==0 && cutoff<=clockMs() &&
           (old.published==0 ? at>=old.nextAt : at==old.nextAt) &&
           changes(['published','nextAt','fixtures','roundFixtures','byMatch','pending','founders','counts','byeSlots',
             'regularEnd','activeIds','pairCounts','requiredPlayed']) &&
@@ -1095,11 +1098,14 @@ service cloud.firestore {
           c.byeSlots.size()>=old.byeSlots.size() && c.byeSlots.size()<=old.byeSlots.size()+8 &&
           (old.published==0 ? c.founders.size()>=2 && c.founders.toSet().size()==c.founders.size() &&
             (c.founders.toSet()==c.activeIds.toSet() && c.activeIds.size()==members.size() ||
-              correctTeams(members,at,c.founders)) : c.founders==old.founders) &&
+              correctTeams(members,cutoff,c.founders)) : c.founders==old.founders) &&
           (old.format==3 ? opponentAccounting(c,old,at) :
             !('pairCounts' in c) && !('requiredPlayed' in c) &&
             c.regularEnd==(c.published>=4 && completeFounders(c.founders,c.counts) ? at+120000 : 0)) &&
           c.counts.diff(old.counts).affectedKeys()==c.activeIds.toSet();
+      }
+      function regularCutoff(old,at) {
+        return old.published==0 && 'openingDrawAt' in old ? at-old.firstKickoff+old.openingDrawAt : at;
       }
       function seedAt(seeds,index) { return seeds.size()>=index ? seeds[index-1] : ''; }
       function winnerOf(game) {
@@ -1190,7 +1196,7 @@ service cloud.firestore {
             c.published==old.published+1 && !(mid in old.byMatch) && f in c.roundFixtures &&
             onlineFixture(f,c,at,c.playoff) &&
             (c.playoff>0 ? bracketGame(mid,c,old) :
-              countGame(f,c.counts,old.counts,get(roster()).data.members,at,c.format==3) &&
+              countGame(f,c.counts,old.counts,get(roster()).data.members,regularCutoff(old,at),c.format==3) &&
                 (c.format!=3 || pairCountGame(f,c,old)));
         }
         allow get: if member();

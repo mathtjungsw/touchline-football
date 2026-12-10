@@ -15,7 +15,7 @@
 <div id="touchline">
   <div class="tl-shell">
     <header class="tl-head">
-      <div class="tl-brand"><div class="tl-brand-mark" aria-hidden="true"><span></span></div><strong>터치라인</strong></div>
+      <button type="button" class="tl-brand" data-action="refresh" aria-label="터치라인 새로고침" title="새로고침"><span class="tl-brand-mark" aria-hidden="true"><span></span></span><strong>터치라인</strong></button>
       <nav class="tl-nav" aria-label="게임 메뉴" hidden>
         <button type="button" data-view="lineup" aria-current="page">라인업</button>
         <button type="button" data-view="roster">선수단</button>
@@ -185,6 +185,7 @@
       </section>
       <section data-page="packs" hidden>
         <div class="tl-pagehead"><div><h1>카드팩</h1></div><span class="tl-pill tl-neutral" id="tl-inventory"></span></div>
+        <p id="tl-pack-maintenance" class="tl-status" role="status" hidden>카드팩 개봉과 구매를 잠시 쉬어갑니다. 보유한 보상 팩은 보관되며, 재개할 때 운영자가 안내합니다.</p>
         <div class="tl-chips tl-pack-tabs" id="tl-pack-tabs" aria-label="카드팩 구분" hidden>
           <button type="button" class="tl-btn" data-action="pack-inventory" aria-pressed="true">팩 보관함</button>
           <button type="button" class="tl-btn" data-action="pack-quests" aria-pressed="false">일일 퀘스트</button>

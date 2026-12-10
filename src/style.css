@@ -50,6 +50,7 @@
   #touchline .tl-quiet{font-size:12px;color:var(--muted)}
   #touchline .tl-head{min-height:68px;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 24px;border-bottom:1px solid var(--line);background:var(--surface)}
   #touchline .tl-brand,#touchline .tl-club,#touchline .tl-lockup{display:flex;align-items:center;gap:10px;min-width:0}
+  #touchline button.tl-brand{appearance:none;border:0;padding:0;min-height:44px;border-radius:6px;background:transparent;color:inherit}
   #touchline .tl-brand-mark{width:37px;height:37px;flex:none;border-radius:10px;background:var(--action);color:var(--action-text);display:grid;place-items:center}
   #touchline .tl-brand-mark span{width:22px;height:14px;border:1.5px solid currentColor;border-radius:2px;position:relative}
   #touchline .tl-brand-mark span::before{content:"";position:absolute;inset:0 50% 0 auto;border-left:1px solid currentColor}

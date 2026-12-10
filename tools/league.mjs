@@ -7,7 +7,7 @@ import {
   carriedLineup,createStarter,defaultLineup,FORMATION_ENGINE_VERSION,EXCHANGES_PER_POSITION,lineupPolicy,LIVE_MS,MILESTONES,packFor,
   POSITIONS,roundKickoff,seasonFinished,simulateMatch,validateLineup,
 } from '../src/game.js';
-import {addSeasonTitles,matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,playoffResult,seasonCompletedAt,seasonMembers,seasonTitleWinners} from '../src/league.js';
+import {addSeasonTitles,matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,planRegularRound,playoffResult,regularSlot,roundDrawTime,seasonCompletedAt,seasonMembers,seasonTitleWinners} from '../src/league.js';
 import {availableCards,cardSeasons,dataset,originalSeason} from '../src/catalog.js';
 import {matchRewardIds} from '../src/earned-rewards.js';
 import {activateRewards,refillEarnedPacks,refillPointPacks,stageRewards} from './rewards.mjs';
@@ -97,7 +97,7 @@ async function init() {
   const codes = Array.from({length:count},()=>emulator ? 'touchline-test-'+randomBytes(7).toString('hex') : randomBytes(16).toString('hex'));
   for (const code of codes) {
     batch.create(db.doc('invites/'+code),{ownerUid:'',startingIds:drawStarterSquad(deck,random)});
-    batch.create(db.doc('invites/'+code+'/packs/welcome'),{kind:'welcome',cards:packFor(deck,random)});
+    if(initial.get('signupPacks')!==false)batch.create(db.doc('invites/'+code+'/packs/welcome'),{kind:'welcome',cards:packFor(deck,random)});
     prepareSeasonPacks(batch,code,initial.data()?.seasonId || 's1',format,deck,initial.data()?.rewardsFrom);
   }
   await batch.commit();
@@ -259,6 +259,7 @@ async function prepareDeviceExchanges(config) {
 
 async function autoStartSeason() {
   const config=await system.get();
+  if(config.get('openingDrawSeason') && config.get('openingDrawSeason')===config.get('seasonId'))await publishOpeningDraw(config.data());
   try {
     await tickEconomy(db,config.data());
     await rollCompletedSeason(config.data());
@@ -268,6 +269,26 @@ async function autoStartSeason() {
     if (config.data()?.rewardsFrom) await refillEarnedPacks(db,system,config.data(),random)
       .catch(error=>console.warn('보상 팩 보충 실패:',error.message));
   }
+}
+
+async function publishOpeningDraw(config) {
+  const ref=db.doc('seasons/'+config.seasonId);
+  const trigger=config.openingDrawAt;
+  if(!Number.isFinite(trigger) || trigger-Date.now()>600000)return;
+  if(trigger>Date.now())await sleep(trigger-Date.now());
+  await db.runTransaction(async tx=>{
+    const season=(await tx.get(ref)).data();
+    if(season?.openingDrawAt!==trigger || season.closedAt)return;
+    if(!season.published){
+      const members=(await tx.get(db.doc('system/roster'))).data()?.members||{};
+      if(roundDrawTime(season,regularSlot(season,members))>Date.now())return;
+      const change=planRegularRound(season,members);
+      if(!change)return;
+      for(const f of change.roundFixtures)tx.create(ref.collection('fixtures').doc(f.id),f);
+      tx.update(ref,change);
+    }
+    tx.update(system,{openingDrawSeason:FieldValue.delete(),openingDrawAt:FieldValue.delete()});
+  });
 }
 
 async function rollCompletedSeason(config,{waitForBroadcast=true,quiet=false}={}) {

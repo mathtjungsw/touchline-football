@@ -63,6 +63,19 @@ const ownRest = season => (season?.byeSlots || []).filter(rest=>rest.id===store.
 const gameWord = {scheduled:'예정',pending:'처리 대기',live:'경기 중',past:'종료',cancelled:'취소'};
 const roundName = fixture=>fixture.playoff ? '플레이오프 '+playoffName[fixture.playoff] : fixture.round+'라운드';
 const same = (a,b) => JSON.stringify(a)===JSON.stringify(b);
+const refreshRouteKey=()=> 'touchline:refresh:'+location.pathname+':'+store.uid;
+function pageAfterRefresh() {
+  try {
+    const key=refreshRouteKey(),saved=JSON.parse(sessionStorage.getItem(key));
+    sessionStorage.removeItem(key);
+    if(!saved || !q('[data-page="'+saved.page+'"]'))return 'lineup';
+    if(saved.page==='more' ? !matchMedia('(max-width:720px), (max-height:540px) and (pointer:coarse)').matches :
+      q('.tl-nav [data-view="'+saved.page+'"]')?.hidden!==false)return 'lineup';
+    if(['quests','inventory'].includes(saved.packTab))state.packTab=saved.packTab;
+    if(['regular','playoffs','leaders'].includes(saved.leagueTab))state.leagueTab=saved.leagueTab;
+    return saved.page;
+  } catch {return 'lineup';}
+}
 const expandedTactics = () => !store.online || expandedEngine(state.season?.engine);
 const option = label=>'<option>'+escape(label)+'</option>';
 const seasonLabel=season=>String(season).replace(/^(\d{4})-(\d{2})$/,'$1–$2')+' 시즌';
@@ -191,6 +204,7 @@ function renderFixture(panel=q('#tl-next-fixture')) {
         (opensAt>now ? ' 첫 경기는 '+dateTime(opensAt)+'에 열립니다.' : opensAt ? ' 첫 경기를 준비 중입니다.' : '') :
       opensAt ? (opensAt>now ? '다음 시즌 첫 경기 · '+dateTime(opensAt) : '다음 시즌 첫 경기를 준비 중입니다.') :
       state.waiting ? '다음 시즌 편성을 기다리고 있습니다.' :
+      state.season?.openingDrawAt && !state.season.published ? openingSchedule(state.season) :
       state.season?.format>=2 && !state.season.published ? dateTime(state.season.firstKickoff)+' 개막 · 참가 구단과 대진을 기다리고 있습니다.' :
       state.season?.format>=2 && state.season.phase!=='finished' ? '다음 경기 편성을 기다리고 있습니다.' :
       state.season?.rolling && state.season.published<state.season.rounds ? '다음 라운드 편성을 기다리고 있습니다.' : '남아 있는 예정 경기가 없습니다.';
@@ -774,6 +788,9 @@ function renderDailyQuiz(unopened) {
       (quizFeedback.has(id)?'<p class="tl-status" role="status">'+escape(quizFeedback.get(id))+'</p>':'')+'</section>';
   }).join('');
 }
+function openingSchedule(season) {
+  return dateTime(season.openingDrawAt)+' 대진 추첨 · '+qTime.format(season.firstKickoff)+' 개막전';
+}
 function renderPacks() {
   const status=state.economy?.packStatus || (state.economy?.request?.kind==='pack' && state.economy.request.status==='pending'?'구매 확인 중':'');
   const purchase=q('[data-action=money-pack]');
@@ -783,7 +800,7 @@ function renderPacks() {
   q('#tl-point-status').textContent=status;
   const now=store.clock();
   const count=state.season && !state.rewardsFrom ? standings(state.season,state.results,now).find(team=>team.id===store.uid)?.p || 0 : 0;
-  const packs=packOptions(state.club,state.season,count,state.expansionPack,state.rewardsFrom);
+  const packs=packOptions(state.club,state.season,count,state.expansionPack,state.rewardsFrom,state.signupPacks!==false);
   const latest=packs.findLast(pack=>pack.id.startsWith('shop-'));
   const openPurchase=q('[data-action=open-purchase]');
   openPurchase.hidden=!latest || !!state.club.pendingPack;
@@ -795,10 +812,12 @@ function renderPacks() {
     (state.rewardsFrom?' · 경기 보상 '+earned.matches.length+'개 · 퀴즈 보상 '+earned.quizzes.length+'개':'')+
     (earned.support.length?' · 구단 지원 '+earned.support.length+'개':'')+' · 교환권 '+state.club.tickets+'장';
   const quests=!!state.rewardsFrom && state.packTab==='quests';
+  q('#tl-pack-maintenance').hidden=!state.packsPaused;
+  q('.tl-shop-banner').hidden=!!state.packsPaused;
   q('#tl-pack-tabs').hidden=!state.rewardsFrom;
   q('[data-action=pack-inventory]').setAttribute('aria-pressed',String(!quests));
   q('[data-action=pack-quests]').setAttribute('aria-pressed',String(quests));
-  q('#tl-pack-inventory-view').hidden=quests;
+  q('#tl-pack-inventory-view').hidden=quests || !!state.packsPaused;
   q('#tl-pack-quest-view').hidden=!quests;
   if (quests) { renderDailyQuiz(earned.quizzes.length); return; }
   const giftButton=gift?'<button type="button" class="tl-btn tl-primary" data-action="open-gift" data-id="'+escape(gift.id)+
@@ -1031,7 +1050,7 @@ function renderLeague() {
       return group-scheduleGroup(b) || (group===1 ? a.kickoff-b.kickoff : b.kickoff-a.kickoff) ||
         Number(!!a.rest)-Number(!!b.rest);
     });
-  q('#tl-schedule').innerHTML=filter+entries.map(f=>{
+  q('#tl-schedule').innerHTML=filter+(season.openingDrawAt && !season.published ? '<p>'+openingSchedule(season)+'</p>' : '')+entries.map(f=>{
     if (f.rest) return '<div class="tl-fixture-line"><time class="tl-quiet">'+qDate.format(f.kickoff)+'<br>'+qTime.format(f.kickoff)+
       '</time><span>'+escape(all?teamName(season,f.id):f.round+'라운드')+'</span><span class="tl-pill tl-neutral">휴식</span></div>';
     const gameStatus=matchState(f,results[f.id],now);
@@ -1193,7 +1212,7 @@ function showReleaseNotice() {
     openDialog('새 서버 시즌 1 개막전',`<div class="tl-release-notice tl-season-opening">
       <strong>12월 11일 오전 8시</strong>
       <p>한국시간 기준으로 첫 경기가 시작됩니다. 지금 Google 계정으로 로그인해 새 구단을 만들고 선발 라인업을 제출하세요.</p>
-      <p>개막 대진은 두 구단 이상 등록했을 때 편성됩니다.</p>
+      <p>오전 7시 30분에 등록된 구단으로 개막 대진을 확정합니다. 이후 등록한 구단은 다음 라운드부터 참가합니다.</p>
       </div><div class="tl-release-actions"><button type="button" class="tl-btn tl-primary" data-action="close">확인</button></div>`);
     return;
   }
@@ -1339,7 +1358,7 @@ function receive(update) {
   }
   renderIdentity();
   if (!state.club) show('start');
-  else if (state.page==='start') show('lineup');
+  else if (state.page==='start') show(pageAfterRefresh());
   else draw();
   const noticeLink=q('[data-action=release-packs]');
   if (noticeLink) noticeLink.hidden=!state.club;
@@ -1364,6 +1383,11 @@ root.addEventListener('click',event=>{
     return;
   }
   const action=button.dataset.action;
+  if(action==='refresh'){
+    if(state.club)try{sessionStorage.setItem(refreshRouteKey(),JSON.stringify({page:state.page,packTab:state.packTab,leagueTab:state.leagueTab}));}catch{}
+    window.location.reload();return;
+  }
+  if(state.packsPaused && ['money-pack','open-pack','open-gift','open-purchase','pack-shop'].includes(action))return;
   if (action?.startsWith('money-')) {
     economyView.click(action.slice(6),button.dataset.id);
     return;

@@ -12,7 +12,7 @@ import {
   applyPack,carriedLineup,defaultLineup,expandedEngine,fixtureEngine,LEGACY_ENGINE_VERSION,lineupPolicy,matchState,nextMatchSlot,ONLINE_ROUNDS,planOnlineRound,POSITION_ENGINE_VERSION,roundKickoff,simulateMatch,validateLineup,
 } from './game.js';
 import {LEGACY_FORMATIONS} from './formation.js';
-import {nextSeasonOpening,seasonCompletedAt,advancePlayoff,phaseDue,planRegularRound,playoffResult,regularSlot,seasonMembers} from './league.js';
+import {nextSeasonOpening,seasonCompletedAt,advancePlayoff,phaseDue,planRegularRound,playoffResult,regularSlot,roundDrawTime,seasonMembers} from './league.js';
 import { emulatorProject, firebaseConfig } from './firebase-settings.js';
 import {onlineWorkshop} from './workshop-store.js';
 import {contractEnd,contractLineup,quoteRenewal} from './contracts.js';
@@ -102,6 +102,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
   let packStatus='';
   const purchaseKey=uid=>'touchline:point-pack:'+web.projectId+':'+uid;
   function purchase(create=false) {
+    if(config?.packsPaused)return create ? Promise.reject(new Error('카드팩 구매가 일시 중지되었습니다.')) : undefined;
     const uid=activeUid();
     if (!uid || !profile || !season) return;
     if (purchases.has(uid)) return purchases.get(uid);
@@ -207,7 +208,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     if (!season) return canOpen();
     if(canRoll())return true;
     if (season.closedAt) return false;
-    if (season.format>=2) return (season.phase==='regular' && !season.regularEnd && regularSlot(season,members)<=now()) ||
+    if (season.format>=2) return (season.phase==='regular' && !season.regularEnd && roundDrawTime(season,regularSlot(season,members))<=now()) ||
       (phaseDue(season,now()) && season.fixtures.every(game=>game.cancelled || matchState(game,resultMap[game.id],now())==='past'));
     return season.rolling && season.published<season.rounds && season.nextAt<=now();
   };
@@ -228,7 +229,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       if (season!==plannedSeason || members!==plannedRoster) {
         plannedSeason=season;
         plannedRoster=members;
-        plannedRound=season.phase==='regular' && !season.closedAt ? planRegularRound(season,members) : null;
+        plannedRound=season.phase==='regular' && !season.closedAt && !(season.openingDrawAt && !season.published) ? planRegularRound(season,members) : null;
       }
       const teams=currentTeams(season,members);
       const admitted=new Set(teams.map(team=>team.id));
@@ -268,6 +269,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       trainingEnabled:!!config?.trainingEffectiveAt,matchTraining:config?.matchTraining===true,trainingGameSeq:bookSeq,
       seasonPrizesFrom:config?.seasonPrizesFrom||0,archivePrizes,contractsAt:contracts(),expansionPack:config?.expansionPack,
       rewardsFrom:config?.rewardsFrom || 0,
+      packsPaused:config?.packsPaused===true,signupPacks:config?.signupPacks!==false,
       titleCounts:config?.titleCounts || {},
       economy:season?.engine===POSITION_ENGINE_VERSION ? {wallet:economyWallet||blankWallet(),market:economyMarket,request:economyRequest,
         packStatus,purchasing:purchases.has(activeUid())} : null,
@@ -494,7 +496,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
         if (currentSeason.closedAt) return null;
         const time = now();
         let change;
-        if (currentSeason.phase==='regular' && !currentSeason.regularEnd && regularSlot(currentSeason,registered)<=time) {
+        if (currentSeason.phase==='regular' && !currentSeason.regularEnd && roundDrawTime(currentSeason,regularSlot(currentSeason,registered))<=time) {
           change=planRegularRound(currentSeason,registered);
         } else if (phaseDue(currentSeason,time)) {
           change=advancePlayoff(currentSeason,currentTeams(currentSeason,registered),resultMap,time);
@@ -641,6 +643,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     readGrantNotices:()=>timeout(readGrantNotices(db,activeUid())),
     acknowledgeGrantNotices:notice=>timeout(acknowledgeGrantNotices(db,activeUid(),notice)),
     async economyAction(action) {
+      if(action.kind==='pack' && config?.packsPaused)throw Error('카드팩 구매가 일시 중지되었습니다.');
       if (season?.engine!==POSITION_ENGINE_VERSION) throw new Error('구단 포인트 기능은 새 시즌부터 이용할 수 있습니다.');
       await credits(true);
       if (action.kind==='pack' && config?.browserPacks) {
@@ -890,10 +893,12 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       return finished===due.length ? null : {waiting:true,total:due.length,finished};
     },
     async openPack(id) {
+      if(config?.packsPaused || (config?.signupPacks===false && (id==='welcome' || id===config.expansionPack)))throw Error('현재 이 팩을 열 수 없습니다.');
       await credits(true);
       return timeout(revealPack(id));
     },
     async openGift(id,index) {
+      if(config?.packsPaused)throw Error('카드팩 개봉이 일시 중지되었습니다.');
       await credits(true);
       const uid=activeUid();
       return timeout(openGiftPack(db,uid,id,index,()=>activeUid()===uid,config?.deviceGames));
