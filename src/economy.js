@@ -98,7 +98,7 @@ export function settleMarket(market,teams,cards,random,at) {
   });
 }
 
-export function applyEconomyRequest({request,club,wallet,cards,deck,market,now,random,protectedIds,growth,weights,profileWeights}) {
+export function applyEconomyRequest({request,club,wallet,cards,deck,market,now,random,protectedIds,growth,weights,profileWeights,packOdds}) {
   if (!request || typeof request.kind!=='string') throw new Error('거래 요청을 확인해 주세요.');
   const {kind,key,id,amount}=request;
   const charge=(price,label)=>{
@@ -109,7 +109,7 @@ export function applyEconomyRequest({request,club,wallet,cards,deck,market,now,r
     const packId='shop-'+id;
     charge(PACK_PRICE,'일반 카드팩 1개 구매');
     club.pastPacks=[...(club.pastPacks||[]),packId];
-    return {message:'미개봉 팩 1개를 받았습니다.',packId,pack:packFor(deck,random)};
+    return {message:'미개봉 팩 1개를 받았습니다.',packId,pack:packFor(deck,random,'',packOdds)};
   }
   if (kind==='bid' || kind==='cancelBid') {
     const item=market?.id===request.market && market.items.find(row=>row.id===key);

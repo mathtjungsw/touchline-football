@@ -1,5 +1,5 @@
 import {doc,getDocFromServer,runTransaction,serverTimestamp} from 'firebase/firestore';
-import {packFor} from './game.js';
+import {LEGACY_ODDS,ODDS,packFor} from './game.js';
 
 export const MAX_GIFT_PACKS=1960;
 const CHUNK=8;
@@ -17,9 +17,11 @@ export function saveGrantJob(db,job) {
       const saved=prior.data();
       if (saved.operator!==job.operator || saved.kind!=='pack') throw new Error('이 카드팩 지급 요청을 확인해 주세요.');
       return {id:job.id,operator:saved.operator,targets:saved.targets,reason:saved.reason,quantity:saved.quantity??1,
+        ...(saved.catalogRelease ? {catalogRelease:saved.catalogRelease} : {}),
         ...(saved.announce ? {announce:true} : {})};
     }
     tx.set(path,{operator:job.operator,targets:job.targets,reason:job.reason,quantity:job.quantity,kind:'pack',at:serverTimestamp(),
+      ...(job.catalogRelease ? {catalogRelease:job.catalogRelease} : {}),
       ...(job.announce ? {announce:true} : {})});
     return job;
   });
@@ -29,6 +31,7 @@ export async function sendGiftPacks(db,job,uid,deck,onProgress=()=>{}) {
   const receipt=doc(db,'cardGrants',job.id+'_'+uid), club=doc(db,'clubs',uid);
   const gift=doc(club,'gifts',job.id);
   const {quantity}=job;
+  const odds=job.catalogRelease?ODDS:LEGACY_ODDS;
   async function batchProgress(previous,write) {
     try { return await runTransaction(db,write); }
     catch (error) {
@@ -48,10 +51,10 @@ export async function sendGiftPacks(db,job,uid,deck,onProgress=()=>{}) {
   while (prepared<quantity) {
     prepared=await batchProgress(prepared,async tx=>{
       const data=(await tx.get(gift)).data();
-      const end=Math.min(data.prepared+CHUNK,quantity);
+      const end=Math.min(data.prepared+(job.catalogRelease?3:CHUNK),quantity);
       if (data.prepared>=end) return end;
       for (let index=data.prepared;index<end;index++) {
-        tx.set(doc(gift,'packs',String(index)),{index,cards:packFor(deck,random)});
+        tx.set(doc(gift,'packs',String(index)),{index,cards:packFor(deck,random,'',odds)});
       }
       tx.update(gift,{prepared:end,remaining:end===quantity?quantity:0});
       if (end===quantity) tx.set(receipt,{job:job.id,uid,quantity,kind:'pack',reason:job.reason,operator:job.operator,at:serverTimestamp()});

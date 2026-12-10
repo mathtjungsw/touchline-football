@@ -2,12 +2,14 @@ import {versionFor,catchUpWallet} from './device-games.mjs';
 import {randomBytes} from 'node:crypto';
 import {FieldValue,Timestamp} from 'firebase-admin/firestore';
 import {availableCards,dataset} from '../src/catalog.js';
-import {carriedLineup,defaultLineup,fixtureEngine,lineupPolicy,LIVE_MS,POSITION_ENGINE_VERSION,randomFrom} from '../src/game.js';
+import {carriedLineup,defaultLineup,fixtureEngine,LEGACY_ODDS,lineupPolicy,LIVE_MS,ODDS,POSITION_ENGINE_VERSION,randomFrom} from '../src/game.js';
 import {growthAt} from '../src/training.js';
 import {compactMatchResult,runPreparedMatch} from '../src/browser-match.js';
 import {applyEconomyRequest,blankWallet,condition,contractLineupFor,madeMarket,matchPoints,PACK_PRICE,SALE_BATCH,SALE_LIMIT,SALE_PRICE,seasonPoints,settleMarket,walletEntry,wearContracts} from '../src/economy.js';
 
 const cards=new Map(dataset.cards.map(card=>[card.id,card]));
+const oldCards=new Map(dataset.cards.map(card=>[card.id,card.legacyTier ?
+  {...card,tier:card.legacyTier,scouting:{...card.scouting,trait:card.legacyTrait}} : card]));
 const initialRandom=()=>randomBytes(16).toString('hex');
 const projectWallet=(db,uid)=>db.doc('wallets/'+uid);
 const clubRef=(db,uid)=>db.doc('clubs/'+uid);
@@ -192,8 +194,9 @@ async function playerRequest(db,job,seasonRef,config,now,expectedPackId) {
         }
       }
       const action=bulk ? {...request,id:request.id+'-'+sold,keys:batch} : request;
-      result=applyEconomyRequest({request:{...action,at:millis(request.at)},club:profile,wallet:account,cards,
+      result=applyEconomyRequest({request:{...action,at:millis(request.at)},club:profile,wallet:account,cards:config.catalogRelease?cards:oldCards,
         deck:availableCards(config),market:market.data(),now,random:randomFrom(seed),protectedIds,
+        packOdds:config.catalogRelease?ODDS:LEGACY_ODDS,
         growth:training?growth(training,now):{},weights:dataset.overallWeights,profileWeights:dataset.overallProfileWeights});
     } catch (error) {
       const outcome=sold

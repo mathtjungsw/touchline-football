@@ -43,6 +43,11 @@ service cloud.firestore {
     function grant(id) { return /databases/$(db)/documents/cardGrants/$(id); }
     function grantJob(id) { return /databases/$(db)/documents/cardGrantJobs/$(id); }
     function grantCatalog() { return get(/databases/$(db)/documents/system/cardTiers).data.cards.keys(); }
+    function releaseTier(version,id) {
+      let parts = id.split('-');
+      let edition = parts[1]+'-'+parts[2];
+      return get(/databases/$(db)/documents/cardRegistries/$(version)/seasons/$(edition)).data.cards.get(id,'');
+    }
     function gift(uid,id) { return /databases/$(db)/documents/clubs/$(uid)/gifts/$(id); }
     function giftPack(uid,id,index) { return /databases/$(db)/documents/clubs/$(uid)/gifts/$(id)/packs/$(index); }
     function wallet(uid) { return /databases/$(db)/documents/wallets/$(uid); }
@@ -92,19 +97,20 @@ service cloud.firestore {
     function saleSummary(r) {
       return {'id':r.id,'at':r.at,'kind':'sell','label':r.label,'delta':r.delta,'available':r.available,'hasSale':true};
     }
-    function salePrice(tiers,id) { return {'C':1,'B':3,'A':6,'S':12}.get(tiers.get(id,''),0); }
-    function checkedSaleLine(r,tiers,players,i) {
+    function checkedSaleLine(r,version,oldTiers,players,i) {
       let id = r.keys[i];
       let line = r.sold[i];
-      let price = salePrice(tiers,id);
+      let tier = version=='' ? oldTiers.get(id,'') : releaseTier(version,id);
+      let price = {'C':1,'B':3,'A':6,'S':12}.get(tier,0);
       return price>0 && line=={'id':id,'price':price,'level':players.get(id,{}).get('level',0)} ? price : -1000000;
     }
     function validSaleAmount(r,players) {
-      let tiers = get(/databases/$(db)/documents/system/cardTiers).data.cards;
+      let version = config().get('catalogRelease','');
+      let oldTiers = version=='' ? get(/databases/$(db)/documents/system/cardTiers).data.cards : {};
       let n = r.keys.size();
       return r.delta is int && r.delta>0 && r.delta==
-        checkedSaleLine(r,tiers,players,0)+(n>=2 ? checkedSaleLine(r,tiers,players,1) : 0)+
-        (n>=3 ? checkedSaleLine(r,tiers,players,2) : 0)+(n>=4 ? checkedSaleLine(r,tiers,players,3) : 0);
+        checkedSaleLine(r,version,oldTiers,players,0)+(n>=2 ? checkedSaleLine(r,version,oldTiers,players,1) : 0)+
+        (n>=3 ? checkedSaleLine(r,version,oldTiers,players,2) : 0)+(n>=4 ? checkedSaleLine(r,version,oldTiers,players,3) : 0);
     }
     function validSaleWallet(uid,old,c,r) {
       let held = old.bids.get('1',{}).get('amount',0)+old.bids.get('2',{}).get('amount',0);
@@ -554,7 +560,8 @@ service cloud.firestore {
     match /cardGrantJobs/{id} {
       function valid(j) {
         let quantity = j.get('quantity',1);
-        return id.matches('[A-Za-z0-9]{20}') && j.keys().hasOnly(['targets','reason','operator','at','quantity','kind','announce']) &&
+        return id.matches('[A-Za-z0-9]{20}') && j.keys().hasOnly(['targets','reason','operator','at','quantity','kind','announce','catalogRelease']) &&
+          j.get('catalogRelease','')==config().get('catalogRelease','') &&
           (!('announce' in j) || j.announce==true) &&
           j.kind=='pack' && j.quantity is int && quantity>=1 && quantity<=1960 &&
           j.operator==request.auth.uid && j.at==request.time && j.reason is string &&
@@ -934,9 +941,11 @@ service cloud.firestore {
           function seal(p) {
             let before = get(gift(uid,job)).data;
             let after = getAfter(gift(uid,job)).data;
+            let release = get(grantJob(job)).data.get('catalogRelease','');
             return p.keys().hasOnly(['index','cards']) && p.index is int && index==string(p.index) &&
               p.index>=before.prepared && p.index<after.prepared &&
-              p.cards is list && p.cards.size()==3 && p.cards.hasOnly(grantCatalog());
+              p.cards is list && p.cards.size()==3 && (release=='' ? p.cards.hasOnly(grantCatalog()) :
+                releaseTier(release,p.cards[0])!='' && releaseTier(release,p.cards[1])!='' && releaseTier(release,p.cards[2])!='');
           }
           function canReveal() {
             let g = get(gift(uid,job)).data;

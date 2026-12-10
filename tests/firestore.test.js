@@ -97,14 +97,18 @@ test('the browser completes a 66-card sale with checked amounts and resumes safe
   try {
     await env.clearFirestore();
     const uid='seller', seasonId='s1';
-    const items=data.filter(card=>card.tier==='B').slice(0,66).map(card=>card.id);
+    const groups=['2010-11','2013-14','2015-16','2017-18'].map(season=>
+      dataset.cards.filter(card=>card.id.includes(season) && card.tier==='B').slice(0,17));
+    const items=Array.from({length:66},(_,i)=>groups[i%4][Math.floor(i/4)].id);
+    const registered=new Map(dataset.cards.map(card=>[card.id,card]));
     assert.equal(items.length,66);
     const kickoff=Date.now()-60000;
     const f={id:'r1m1',home:uid,away:'rival',round:1,kickoff};
     await env.withSecurityRulesDisabled(async ctx=>{
       const admin=ctx.firestore(), batch=writeBatch(admin);
-      batch.set(doc(admin,'system','league'),{seasonId,browserSales:true,starterIds:owned});
-      batch.set(doc(admin,'system','cardTiers'),{cards:Object.fromEntries(data.map(card=>[card.id,card.tier]))});
+      batch.set(doc(admin,'system','league'),{seasonId,browserSales:true,starterIds:owned,catalogRelease:'cards-2017-18'});
+      for(const group of groups)batch.set(doc(admin,'cardRegistries','cards-2017-18','seasons',group[0].id.split('-').slice(1,3).join('-')),
+        {cards:Object.fromEntries(group.map(card=>[card.id,card.tier]))});
       batch.set(doc(admin,'clubs',uid),{owned:[...owned,...items],lineupHead:{ids:lineup.ids}});
       batch.set(doc(admin,'seasons',seasonId),{...newOnlineSeason(1,kickoff,kickoff),engine:'5',pending:1,roundFixtures:[f]});
       batch.set(doc(admin,'wallets',uid),{...blankWallet(),balance:30,bids:{'1':{amount:20,market:'test'}},
@@ -119,7 +123,7 @@ test('the browser completes a 66-card sale with checked amounts and resumes safe
     await assertSucceeds(setDoc(request,{id,kind:'sell',key:'',keys:items,amount:0,confirmed:false,market:'',
       at:serverTimestamp(),status:'pending',route:'direct',receipt:'',processed:0,awarded:0}));
     await env.withSecurityRulesDisabled(ctx=>updateDoc(doc(ctx.firestore(),'system/league'),{deviceGames:true}));
-    const options={uid,requestId:id,seasonId,cards,clock:Date.now,deviceGames:true};
+    const options={uid,requestId:id,seasonId,cards:registered,clock:Date.now,deviceGames:true};
     assert.equal(await settleDirectSale(db,options),null);
     assert.equal((await getDoc(wallet)).data().balance,30);
     await assertFails(updateDoc(wallet,{balance:2000}));
@@ -453,6 +457,21 @@ test('trainer, operator grant and disabled contract writes work through the Fire
     assert.equal(audit.kind,'pack');
     assert.equal(audit.quantity,10);
     assert.equal(audit.cards,undefined);
+    const newCards=['2013-14','2014-15','2017-18'].flatMap(season=>['S','A','B','C'].map(tier=>
+      dataset.cards.find(card=>card.season===season && card.tier===tier)));
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const db=ctx.firestore(),batch=writeBatch(db);
+      batch.update(doc(db,'system','league'),{catalogRelease:'cards-2017-18'});
+      for(const season of new Set(newCards.map(card=>card.season)))batch.set(
+        doc(db,'cardRegistries','cards-2017-18','seasons',season),
+        {cards:Object.fromEntries(newCards.filter(card=>card.season===season).map(card=>[card.id,card.tier]))});
+      await batch.commit();
+    });
+    const expandedJob={...job,id:'ExpandedGrantJob0001',catalogRelease:'cards-2017-18',targets:['coach'],announce:false};
+    delete expandedJob.announce;
+    await assertSucceeds(saveGrantJob(operator,expandedJob));
+    assert.equal(await sendGiftPacks(operator,expandedJob,'coach',newCards),10);
+    assert.equal((await getDoc(doc(coachClub,'gifts',expandedJob.id))).get('remaining'),10);
     await assertFails(publishGrantNotice(viewer,job));
     await assertFails(publishGrantNotice(operator,{...job,reason:'다른 문구'}));
     const otherOperator=env.authenticatedContext('operator2',{touchlineAdmin:true}).firestore();
@@ -471,9 +490,9 @@ test('trainer, operator grant and disabled contract writes work through the Fire
     const otherDevice=env.authenticatedContext('nonrecipient').firestore();
     assert.deepEqual(await readGrantNotices(otherDevice,'nonrecipient'),[]);
     assert.equal((await readGrantNotices(user,'coach')).length,1);
-    const followup={...job,id:'ReleaseGrantJob00002',targets:['coach'],quantity:1,reason:'두 번째 안내'};
+    const followup={...job,id:'ReleaseGrantJob00002',targets:['coach'],quantity:1,reason:'두 번째 안내',catalogRelease:'cards-2017-18'};
     await saveGrantJob(operator,followup);
-    await sendGiftPacks(operator,followup,'coach',deck);
+    await sendGiftPacks(operator,followup,'coach',newCards);
     await publishGrantNotice(operator,followup);
     const next=(await readGrantNotices(otherDevice,'nonrecipient'))[0];
     assert.equal(next.message,followup.reason);

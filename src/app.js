@@ -1,7 +1,7 @@
-import {cards,dataset,loadCardDetails,needsCardDetails} from './card-data.js';
+import {cards,dataset,loadCardDetails,loadCardSummaries,needsCardDetails,needsCardSummaries,useCardRelease} from './card-data.js';
 import {availableCards,cardSeason} from './catalog.js';
 import {
-  autoLineup, broadcastStart, createStarter, defaultLineup, detailedAutoLineup, editFormation, expandedEngine, LIVE_MS, matchState, ODDS, POSITION_NAMES, seasonFinished, slots, standings, swapStarters, validateLineup
+  autoLineup, broadcastStart, createStarter, defaultLineup, detailedAutoLineup, editFormation, expandedEngine, LEGACY_ODDS, LIVE_MS, matchState, ODDS, POSITION_NAMES, seasonFinished, slots, standings, swapStarters, validateLineup
 } from './game.js';
 import {MENTALITIES,PASS_STYLES,TEAM_INSTRUCTIONS,teamInstructions} from './coaching.js';
 import {cellName,cellSlot,FORMATIONS,legalCells,LEGACY_FORMATIONS,lineupSlots,moveLineupSlot,rolesAt} from './formation.js';
@@ -34,7 +34,7 @@ const root = document.getElementById('touchline');
 const q = selector => root.querySelector(selector);
 const qa = selector => [...root.querySelectorAll(selector)];
 const clubs = new Map(dataset.clubs.map(club=>[club.id,club.nameKo]));
-const store = onlineEnabled ? createOnlineStore(dataset.cards,loadCardDetails) :
+const store = onlineEnabled ? createOnlineStore(cards,loadCardDetails,loadCardSummaries) :
   createLocalStore(dataset.cards,createStarter(availableCards()),{loadDetails:loadCardDetails,earnedRewards:true,economy:true});
 const qDate = new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'short',day:'numeric'});
 const qTime = new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
@@ -86,8 +86,11 @@ function titleBadge(teamId,currentWinners) {
   return count ? '<span class="tl-title-badge" role="img" aria-label="시즌 우승 '+count+'회" title="시즌 우승 '+count+'회">'+
     (count<=4 ? '★'.repeat(count) : '★×'+count)+'</span>' : '';
 }
-q('#tl-odds').innerHTML=ODDS.map(([tier,chance])=>
-  '<div class="tl-split">'+tierBadge(tier)+'<strong>'+chance+'%</strong></div>').join('');
+function renderPackOdds(odds) {
+  q('#tl-odds').innerHTML=odds.map(([tier,chance])=>
+    '<div class="tl-split">'+tierBadge(tier)+'<strong>'+chance+'%</strong></div>').join('');
+}
+renderPackOdds(store.online?LEGACY_ODDS:ODDS);
 q('#tl-roster-league').innerHTML+=Object.entries(dataset.leagues).map(([value,name])=>
   '<option value="'+escape(value)+'">'+escape(name)+'</option>').join('');
 q('#tl-roster-season').innerHTML+=[...new Set(dataset.cards.map(cardSeason))].sort().reverse().map(season=>
@@ -107,7 +110,7 @@ const viewer = createViewer(root,cards,store.clock,teamName,()=>{
 });
 const matchFullscreen=createMatchFullscreen(root);
 const feedback = store.online ? createFeedbackBoard(root,store,{openDialog,closeDialog,escape}) : null;
-const economyView=createEconomyView({root,store,state,cards,ownCard,loadDetails:loadCardDetails,openDialog,closeDialog,perform,system,
+const economyView=createEconomyView({root,store,state,cards,ownCard,loadDetails:loadCardDetails,loadSummaries:loadCardSummaries,openDialog,closeDialog,perform,system,
   escape,dateTime,seasonLabel,cardSeason,tierBadge,clubs,positionNames:POSITION_NAMES,protectedIds:contractProtection});
 let rosterLoadFailed=false, lastEconomyResult='';
 const progress=id=>condition(state.economy?.wallet,id);
@@ -947,6 +950,12 @@ function renderArchivedAwards(season){
   const awardRows=Object.entries(awards).flatMap(([club,players])=>Object.entries(players).map(([id,types])=>({club,id,types})));
   panel.hidden=!awardRows.length;
   if(panel.hidden) return;
+  const ids=awardRows.map(row=>row.id);
+  if(needsCardSummaries(ids)){
+    panel.textContent='개인상 선수 자료를 불러오는 중입니다.';
+    void loadCardSummaries(ids).then(()=>{if(state.page==='league')renderLeague();},()=>{panel.textContent='선수 자료를 불러오지 못했습니다. 다시 열어 주세요.';});
+    return;
+  }
   panel.innerHTML='<h3>시즌 개인상</h3>'+awardRows.map(({club,id,types})=>{
     const claimed=archive?.claims?.[id], card=cards.get(id);
     const button=club!==store.uid ? '' : claimed ? '<span class="tl-quiet">'+escape(dataset.ratingLabelsKo[claimed]||claimed)+' +1 수령 완료</span>' :
@@ -973,6 +982,12 @@ async function openAwardSkill(id){
 
 function renderPlayerLeaders(season,results,now) {
   const leaders=playerLeaders(season,results,now);
+  const ids=Object.values(leaders).flatMap(rows=>rows.map(row=>row.playerId));
+  if(needsCardSummaries(ids)){
+    for(const selector of ['#tl-goal-leaders','#tl-assist-leaders','#tl-save-leaders'])q(selector).innerHTML='<tr><td colspan="4">선수 자료를 불러오는 중입니다.</td></tr>';
+    void loadCardSummaries(ids).then(()=>{if(state.page==='league')renderLeague();},()=>{});
+    return;
+  }
   for (const [selector,rows,empty] of [
     ['#tl-goal-leaders',leaders.goals,'아직 득점 기록이 없습니다.'],
     ['#tl-assist-leaders',leaders.assists,'아직 도움 기록이 없습니다.'],
@@ -1216,14 +1231,14 @@ function showReleaseNotice() {
       </div><div class="tl-release-actions"><button type="button" class="tl-btn tl-primary" data-action="close">확인</button></div>`);
     return;
   }
-  const key='touchline-release:2012-13-cards:'+(store.online?'online':'practice');
+  const key='touchline-release:2017-18-cards:practice';
   try {
     if (localStorage.getItem(key)==='1') return;
     localStorage.setItem(key,'1');
   } catch { /* A blocked browser store still allows one notice per page load. */ }
   openDialog('업데이트 안내',`<div class="tl-release-notice">
     <img src="./pack-shop.webp" alt="" width="840" height="560" decoding="async">
-    <p><span>2012–13 시즌 선수 카드 출시</span> <span>유럽 5개 리그 선수 1,960장 추가</span></p>
+    <p><span>2013–14~2017–18 선수 카드 출시</span> <span>유럽 5개 리그 선수 9,800장 추가</span></p>
     </div><div class="tl-release-actions">
       <button type="button" class="tl-btn" data-action="close">확인</button>
       <button type="button" class="tl-btn tl-primary" data-action="release-packs"${state.club?'':' hidden'}>카드팩 보기</button>
@@ -1288,7 +1303,28 @@ async function settle() {
     draw();
   }
 }
+let latestUpdate, summaryRequest, summaryRetry;
 function receive(update) {
+  latestUpdate=update;
+  const ids=[...(update.club?.owned||[]),...(update.submitted?.ids||[])];
+  if(needsCardSummaries(ids)){
+    if(summaryRequest || summaryRetry)return;
+    system('선수 명단을 불러오는 중입니다.');
+    summaryRequest=loadCardSummaries(ids).then(()=>{
+      summaryRequest=undefined;
+      if(q('#tl-system-message').textContent==='선수 명단을 불러오는 중입니다.')system();
+      receive(latestUpdate);
+    },()=>{
+      summaryRequest=undefined;
+      system('선수 명단을 불러오지 못했습니다. 잠시 뒤 다시 시도합니다.');
+      summaryRetry=setTimeout(()=>{summaryRetry=undefined;receive(latestUpdate);},5000);
+    });
+    return;
+  }
+  if(store.online && state.cardRelease!==update.cardRelease){
+    useCardRelease(update.cardRelease);
+    renderPackOdds(update.cardRelease?ODDS:LEGACY_ODDS);
+  }
   Object.assign(state,update);
   const account=state.club ? store.uid : null;
   if (browserClub!==account) {
@@ -1587,6 +1623,7 @@ root.addEventListener('click',event=>{
       const resume=(state.club.pendingReward || state.club.pendingPack)===id;
       const owner=store.uid;
       const pack=await store.openPack(id);
+      await loadCardSummaries(pack.cards);
       if (owner===store.uid) {
         state.pack={...pack,resume};
         renderPacks();
@@ -1596,6 +1633,7 @@ root.addEventListener('click',event=>{
     case 'open-gift': void perform(async()=>{
       const owner=store.uid;
       const pack=await store.openGift(id,Number(index));
+      await loadCardSummaries(pack.cards);
       if (owner===store.uid) {
         state.pack={...pack,resume:button.dataset.resume==='true'};
         renderPacks();
@@ -1741,5 +1779,7 @@ document.addEventListener('visibilitychange',()=>{
 });
 const phone=mobileLayout(root,state,{show,dismissDialog,portraits:watchPortraits,train:()=>{if(!workshop || trainingSeq!==state.trainingGameSeq) void perform(refreshWorkshop);}});
 initInstall();
-store.start(receive);
+if(!store.online && needsCardSummaries(dataset.cards.map(card=>card.id))){
+  void loadCardSummaries(dataset.cards.map(card=>card.id)).then(()=>store.start(receive),error=>receive({error:error.message}));
+}else store.start(receive);
 showReleaseNotice();

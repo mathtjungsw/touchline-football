@@ -1,5 +1,5 @@
 import {collection,doc,getDocFromServer,getDocsFromServer,limit,orderBy,query,runTransaction,serverTimestamp,Timestamp,updateDoc,where} from 'firebase/firestore';
-import {blankWallet,matchPoints,walletEntry,wearContracts} from './economy.js';
+import {blankWallet,condition,matchPoints,walletEntry,wearContracts} from './economy.js';
 import {gameSide,matchReceipt} from './device-game.js';
 import {lineupPolicy} from './game.js';
 import {runPreparedMatch} from './browser-match.js';
@@ -16,7 +16,7 @@ export function writeMatchProjection(db,tx,uid,owned,wallet) {
 }
 
 async function calculate(active,fixture,input,cards) {
-  const season={id:active.id,seed:active.seed,engine:active.engine};
+  const season={id:active.id,seed:active.seed,engine:active.engine,cardChangeAt:active.cardChangeAt};
   const keys=[...new Set([...input.home.lineup.ids,...input.away.lineup.ids])];
   if(typeof Worker==='undefined') return runPreparedMatch(season,fixture,input,cards);
   const worker=new Worker(new URL('device-worker.js',document.baseURI),{type:'module'});
@@ -88,6 +88,8 @@ async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLi
       for(const row of rows.docs)wearContracts(wallet,row.data().used,[]);
       if(key)writeLocal(key,{version,seq,players:wallet.players});
     }
+    const canUseLineup=lineup.ids.every(id=>snapshot.owned.includes(id) && condition(wallet,id).remaining>0);
+    await loadDetails(canUseLineup?lineup.ids:[...snapshot.owned,...starters]);
     const side=gameSide(lineup,{owned:snapshot.owned,players:wallet.players},[],cards,starters);
     const ids=side.lineup.ids.join(',');
     if(fixed.ids!==ids){fixed.abilities=await growth(id,side.lineup);fixed.ids=ids;}

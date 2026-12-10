@@ -4,7 +4,7 @@ import { applicationDefault, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import {
-  carriedLineup,createStarter,defaultLineup,FORMATION_ENGINE_VERSION,EXCHANGES_PER_POSITION,lineupPolicy,LIVE_MS,MILESTONES,packFor,
+  carriedLineup,createStarter,defaultLineup,FORMATION_ENGINE_VERSION,EXCHANGES_PER_POSITION,LEGACY_ODDS,ODDS,lineupPolicy,LIVE_MS,MILESTONES,packFor,
   POSITIONS,roundKickoff,seasonFinished,simulateMatch,validateLineup,
 } from '../src/game.js';
 import {addSeasonTitles,matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,planRegularRound,playoffResult,regularSlot,roundDrawTime,seasonCompletedAt,seasonMembers,seasonTitleWinners} from '../src/league.js';
@@ -14,6 +14,7 @@ import {activateRewards,refillEarnedPacks,refillPointPacks,stageRewards} from '.
 import {enableDeviceGames} from './device-games.mjs';
 import {drawStarterSquad} from '../src/starter-squad.js';
 import {finishPendingPacks,tickEconomy} from './economy.mjs';
+import {activateCardRelease,stageCardRelease} from './card-release.mjs';
 
 const [, , command, ...argv] = process.argv;
 const args = Object.fromEntries(argv.map(arg => arg.slice(2).split(/=(.*)/s).slice(0,2)));
@@ -30,16 +31,17 @@ const app = initializeApp(emulator ? {projectId} : {projectId,credential:applica
 const db = getFirestore(app);
 const system = db.doc('system/league');
 const random = () => randomFillSync(Buffer.alloc(4)).readUInt32LE()/4294967296;
-function prepareSeasonPacks(batch,code,seasonId,format,deck,rewardsFrom) {
+function prepareSeasonPacks(batch,code,seasonId,format,deck,rewardsFrom,release) {
+  const odds=release?ODDS:LEGACY_ODDS;
   const base='invites/'+code+'/packs/';
   for (const count of rewardsFrom ? [] : format>=2 ? [4] : MILESTONES) {
     batch.create(db.doc(base+'g-'+seasonId+'-'+count),{
-      kind:'reward',seasonId,milestone:count,unlockAt:0,cards:packFor(deck,random),
+      kind:'reward',seasonId,milestone:count,unlockAt:0,cards:packFor(deck,random,'',odds),
     });
   }
   for (const pos of POSITIONS) {
     for (let i=0;i<EXCHANGES_PER_POSITION;i++) batch.create(db.doc(base+'p-'+seasonId+'-'+pos+'-'+i),{
-      kind:'position',seasonId,position:pos,cards:packFor(deck,random,pos),
+      kind:'position',seasonId,position:pos,cards:packFor(deck,random,pos,odds),
     });
   }
 }
@@ -98,7 +100,7 @@ async function init() {
   for (const code of codes) {
     batch.create(db.doc('invites/'+code),{ownerUid:'',startingIds:drawStarterSquad(deck,random)});
     if(initial.get('signupPacks')!==false)batch.create(db.doc('invites/'+code+'/packs/welcome'),{kind:'welcome',cards:packFor(deck,random)});
-    prepareSeasonPacks(batch,code,initial.data()?.seasonId || 's1',format,deck,initial.data()?.rewardsFrom);
+    prepareSeasonPacks(batch,code,initial.data()?.seasonId || 's1',format,deck,initial.data()?.rewardsFrom,initial.get('catalogRelease'));
   }
   await batch.commit();
   if (initial.data()?.rewardsFrom) await refillEarnedPacks(db,system,initial.data(),random,true);
@@ -229,7 +231,7 @@ async function startSeason(expectedSeasonId) {
     }
     tx.set(roster.ref,{members:enrolled});
     const deck=availableCards(current);
-    for (const invite of inviteList.docs) prepareSeasonPacks(tx,invite.id,season.id,season.format,deck,current.rewardsFrom);
+    for (const invite of inviteList.docs) prepareSeasonPacks(tx,invite.id,season.id,season.format,deck,current.rewardsFrom,current.catalogRelease);
     return {season,clubs:people.length,closed:previous?.id || '',settled:missing.length};
   });
   if (!outcome) {
@@ -251,7 +253,7 @@ async function prepareDeviceExchanges(config) {
     const seats=await db.collection('invites').select().get(),deck=availableCards(config);
     await db.runTransaction(async tx=>{
       if((await tx.get(marker)).exists)return;
-      for(const seat of seats.docs)prepareSeasonPacks(tx,seat.id,sid,3,deck,true);
+      for(const seat of seats.docs)prepareSeasonPacks(tx,seat.id,sid,3,deck,true,config.catalogRelease);
       tx.create(marker,{prepared:FieldValue.serverTimestamp()});
     });
   }
@@ -264,10 +266,13 @@ async function autoStartSeason() {
     await tickEconomy(db,config.data());
     await rollCompletedSeason(config.data());
   } finally {
-    if(config.data()?.deviceGames)await prepareDeviceExchanges(config.data());
-    if (config.data()?.browserPacks) await refillPointPacks(db,config.data(),random);
-    if (config.data()?.rewardsFrom) await refillEarnedPacks(db,system,config.data(),random)
-      .catch(error=>console.warn('보상 팩 보충 실패:',error.message));
+    const current=(await system.get()).data();
+    if(!current?.catalogMaintenance){
+      if(current?.deviceGames)await prepareDeviceExchanges(current);
+      if(current?.browserPacks)await refillPointPacks(db,current,random);
+      if(current?.rewardsFrom)await refillEarnedPacks(db,system,current,random)
+        .catch(error=>console.warn('보상 팩 보충 실패:',error.message));
+    }
   }
 }
 
@@ -503,8 +508,10 @@ async function configureBrowserSales() {
     const config=(await tx.get(system)).data();
     if (!config?.seasonId) throw new Error('운영 시즌을 확인해 주세요.');
     if (enabled) {
-      const tierMap=(await tx.get(db.doc('system/cardTiers'))).data()?.cards;
-      if (availableCards(config).some(card=>tierMap?.[card.id]!==card.tier)) {
+      const indexes=config.catalogRelease ? await Promise.all(config.cardSeasons.map(season=>
+        tx.get(db.doc('cardRegistries/'+config.catalogRelease+'/seasons/'+season)))) : [await tx.get(db.doc('system/cardTiers'))];
+      const tierMap=Object.assign({},...indexes.map(index=>index.get('cards')));
+      if (availableCards(config).some(card=>tierMap[card.id]!==(!config.catalogRelease && card.legacyTier || card.tier))) {
         throw new Error('판매 검증에 필요한 서버 카드 등급을 먼저 맞춰 주세요.');
       }
     }
@@ -516,6 +523,8 @@ async function configureBrowserSales() {
 try {
   if (command==='init') await init();
   else if(command==='starter-draw')await prepareStarterSquads();
+  else if(command==='stage-card-release')await stageCardRelease(db);
+  else if(command==='activate-card-release')console.log(await activateCardRelease(db,random));
   else if (command==='start') await startSeason();
   else if (command==='auto-start') await autoStartSeason();
   else if (command==='tick-economy') await tickEconomy(db,(await system.get()).data());

@@ -1,22 +1,27 @@
-import {packFor,LIVE_MS,MILESTONES} from '../src/game.js';
+import {packFor,LEGACY_ODDS,ODDS,LIVE_MS,MILESTONES} from '../src/game.js';
 import {availableCards} from '../src/catalog.js';
 import {QUIZ_CYCLE,QUIZ_TOPICS,quizDay} from '../src/daily-quiz.js';
 import {rewardDeckId} from '../src/earned-rewards.js';
 
 const STOCK=128;
 const LOW_STOCK=64;
+const odds=config=>config.catalogRelease?ODDS:LEGACY_ODDS;
+const drawDeck=config=>{
+  const deck=availableCards(config);
+  return config.catalogRelease?deck:deck.map(card=>card.legacyTier?{...card,tier:card.legacyTier}:card);
+};
 
 export async function refillPointPacks(db,config,random,initial=false) {
   const seats=db.collection('invites');
   const snapshot=await (initial ? seats : seats.where('shopRemaining','<=',4)).select('shopRemaining').get();
-  const deck=availableCards(config);
+  const deck=drawDeck(config);
   for (const {ref} of snapshot.docs) {
     await db.runTransaction(async tx=>{
       const seat=(await tx.get(ref)).data();
       const remaining=seat.shopRemaining??0, sold=seat.shopSold??0;
       if (remaining>4) return;
       for (let i=remaining+1;i<=12;i++) {
-        tx.create(ref.collection('packs').doc('shop-stock-'+(sold+i)),{kind:'points',cards:packFor(deck,random)});
+        tx.create(ref.collection('packs').doc('shop-stock-'+(sold+i)),{kind:'points',cards:packFor(deck,random,'',odds(config))});
       }
       tx.update(ref,{shopRemaining:12,shopSold:sold});
     });
@@ -26,7 +31,7 @@ export async function refillPointPacks(db,config,random,initial=false) {
 export async function refillEarnedPacks(db,system,config,random,force=false) {
   const day=quizDay(Date.now());
   if (!force && (!config.rewardsFrom || config.rewardStockDay===day)) return;
-  const deck=availableCards(config);
+  const deck=drawDeck(config);
   const invites=await db.collection('invites').get();
   for (const invite of invites.docs) {
     await db.runTransaction(async tx=>{
@@ -37,7 +42,7 @@ export async function refillEarnedPacks(db,system,config,random,force=false) {
       if (through-used>=LOW_STOCK) return;
       const target=used+STOCK;
       for (let sequence=through+1;sequence<=target;sequence++) {
-        tx.create(invite.ref.collection('packs').doc(rewardDeckId(sequence)),{kind:'earned',sequence,cards:packFor(deck,random)});
+        tx.create(invite.ref.collection('packs').doc(rewardDeckId(sequence)),{kind:'earned',sequence,cards:packFor(deck,random,'',odds(config))});
       }
       tx.update(invite.ref,{rewardThrough:target});
     });

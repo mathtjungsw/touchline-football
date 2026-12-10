@@ -339,10 +339,10 @@ test('the five seasons use 98 real clubs with twenty unique cards in the agreed 
 test('expanded seasons have separate sets of 20 cards per club and join draws only after activation',()=>{
   const next=cardSeasons.find(season=>season.season==='2011-12');
   const latest=cardSeasons.find(season=>season.season==='2012-13');
-  assert.equal(catalog.cards.length,5880);
+  assert.equal(catalog.cards.length,15680);
   assert.equal(new Set(catalog.cards.map(card=>card.id)).size,catalog.cards.length);
   assert.equal(new Set(catalog.clubs.map(club=>club.id)).size,catalog.clubs.length);
-  for (const season of [next,latest]) {
+  for (const season of cardSeasons.slice(1)) {
     assert.equal(season.clubs.length,98);
     assert.equal(season.cards.length,1960);
     const identities=season.cards.map(card=>card.sourceQid).filter(Boolean);
@@ -356,7 +356,8 @@ test('expanded seasons have separate sets of 20 cards per club and join draws on
       assert.equal(squad.length,20,club.name);
       const starters=squad.filter(card=>card.squadRole==='starter');
       assert.equal(starters.length,11,club.name);
-      assert.deepEqual(['GK','DF','MF','FW'].map(position=>starters.filter(card=>card.position===position).length),[1,4,4,2],club.name);
+      if(season.season<='2012-13')assert.deepEqual(['GK','DF','MF','FW'].map(position=>starters.filter(card=>card.position===position).length),[1,4,4,2],club.name);
+      else assert.ok(['GK','DF','MF','FW'].every(position=>starters.some(card=>card.position===position)),club.name);
       assert.equal(squad.filter(card=>card.position==='GK').length,2,club.name);
     }
   }
@@ -395,7 +396,8 @@ test('Park’s Manchester United cards have S-tier pressing ratings',()=>{
       weights.reduce((sum,[,weight])=>sum+weight,0)));
   }
   assert.equal(cardSeason(qpr),'2012-13');
-  assert.equal(qpr.tier,'A');
+  assert.equal(qpr.tier,'S');
+  assert.equal(qpr.legacyTier,'A');
   assert.equal(qpr.overall,81);
 });
 
@@ -838,6 +840,17 @@ test('tier probabilities draw real positions and every duplicate converts into o
   assert(packFor(data,()=>.03).every(id=>cards.get(id).tier==='A'));
   assert(packFor(data,()=>.15).every(id=>cards.get(id).tier==='B'));
   assert(packFor(data,()=>.50).every(id=>cards.get(id).tier==='C'));
+  for(const [roll,tier] of [[.0099,'S'],[.01,'A'],[.1299,'A'],[.13,'B'],[.4899,'B'],[.49,'C']]){
+    assert.ok(packFor(data,()=>roll).every(id=>cards.get(id).tier===tier));
+  }
+  const merged=new Map(catalog.cards.map(card=>[card.id,card]));
+  for(const p of catalog.cards.filter(card=>card.scouting?.country==='KR')){
+    assert.equal(p.tier,'S',p.id);
+    assert.ok(p.scouting.trait,p.id);
+  }
+  const next=randomFrom('catalog expansion pack distribution'), counts={S:0,A:0,B:0,C:0};
+  for(let i=0;i<50000;i++)for(const id of packFor(catalog.cards,next))counts[merged.get(id).tier]++;
+  for(const [tier,p] of [['S',.01],['A',.12],['B',.36],['C',.51]])assert.ok(Math.abs(counts[tier]/150000-p)<.004);
   assert.deepEqual(applyPack(['a'],['a','b','b']),{owned:['a','b'],duplicates:2});
 });
 

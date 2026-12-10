@@ -1,19 +1,23 @@
 import {condition,CONTRACT_STEP,contractCost,FAILURE_LIMIT,heldPoints,PACK_PRICE,SALE_LIMIT,SALE_PRICE,spendable,UPGRADE_CHANCE,UPGRADE_COST} from './economy.js';
 import {watchPortraits} from './portraits.js';
 
-export function createEconomyView({root,store,state,cards,ownCard,loadDetails,openDialog,closeDialog,perform,system,escape,dateTime,seasonLabel,cardSeason,tierBadge,clubs,positionNames,protectedIds}) {
+export function createEconomyView({root,store,state,cards,ownCard,loadDetails,loadSummaries,openDialog,closeDialog,perform,system,escape,dateTime,seasonLabel,cardSeason,tierBadge,clubs,positionNames,protectedIds}) {
   const q=selector=>root.querySelector(selector);
   const money=()=>state.economy;
   const wallet=()=>money()?.wallet;
   const points=value=>value.toLocaleString('ko-KR')+'P';
   const selected=new Set();
-  let past, pendingAccount, proposal;
+  let past, pendingAccount, proposal, marketPending;
   let older=[], historyLimit=12, fullyLoaded=false;
   const button=(action,label,id='',primary=false,disabled=false)=>'<button type="button" class="tl-btn'+(primary?' tl-primary':'')+
     '" data-action="money-'+action+'" data-id="'+escape(id)+'"'+(disabled?' disabled':'')+'>'+escape(label)+'</button>';
   function draw() {
     if (!money()) return;
     const {market,request}=money(), account=wallet();
+    const missing=market?.items.map(item=>item.card).filter(id=>cards.has(id) && !cards.get(id).nameKo);
+    if(missing?.length && !marketPending){
+      marketPending=loadSummaries(missing).then(()=>{if(state.page==='economy')draw();},()=>{}).finally(()=>{marketPending=undefined;});
+    }
     const busy=request?.status==='pending';
     const stateLabel=request?.message||(busy?'거래 처리 대기 중입니다.':'');
     const ledger=[...new Map([...account.ledger,...older].map(row=>[row.id,row])).values()]
@@ -26,7 +30,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,op
       (market?'<p class="tl-quiet">'+market.number+'회차 · '+dateTime(market.closesAt)+' 마감'+
         (store.clock()>=market.closesAt?' · 정산 중':'')+'</p><div class="tl-fa-list">'+market.items.map(item=>{
           const card=cards.get(item.card);
-          if (!card) return '';
+          if (!card?.nameKo) return '<p class="tl-quiet">선수 자료를 불러오는 중입니다.</p>';
           const bid=account.bids[item.id];
           const owned=state.club.owned.includes(card.id);
           const inactive=busy || store.clock()>=market.closesAt;
@@ -141,6 +145,8 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,op
     const uid=store.uid;
     const record=[...wallet().ledger,...older].find(row=>row.id===id && row.sold) || await store.walletRecord?.(id);
     if (store.uid!==uid || !record?.sold) return;
+    await loadSummaries(record.sold.map(card=>card.id));
+    if(store.uid!==uid)return;
     openDialog('판매한 선수 카드','<p>'+dateTime(record.at)+' · '+points(record.delta)+' 지급</p><div class="tl-money-ledger">'+
       record.sold.map(({id,level,price})=>'<p>'+saleDescription(id,level,price)+'</p>').join('')+'</div>');
   }
@@ -157,6 +163,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,op
     openDialog('지난 FA 시장','<div id="tl-past-market">결과를 불러오는 중입니다.</div>');
     try {
       past=await store.pastMarkets();
+      await loadSummaries(past.flatMap(round=>round.items.map(item=>item.card)));
       if (uid!==store.uid || !q('#tl-past-market')) return;
       q('#tl-past-market').innerHTML=past.map(market=>'<section class="tl-money-ledger"><h3>'+market.number+'회차 · '+
         dateTime(market.closesAt)+'</h3>'+market.items.map(item=>'<p>'+escape(cards.get(item.card)?.nameKo||'선수')+' · '+

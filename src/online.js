@@ -14,6 +14,7 @@ import {
 import {LEGACY_FORMATIONS} from './formation.js';
 import {nextSeasonOpening,seasonCompletedAt,advancePlayoff,phaseDue,planRegularRound,playoffResult,regularSlot,roundDrawTime,seasonMembers} from './league.js';
 import { emulatorProject, firebaseConfig } from './firebase-settings.js';
+import {catalogRelease} from './catalog.js';
 import {onlineWorkshop} from './workshop-store.js';
 import {contractEnd,contractLineup,quoteRenewal} from './contracts.js';
 import {openGiftPack} from './gift-packs.js';
@@ -47,7 +48,7 @@ function timeout(promise) {
   return Promise.race([promise,deadline]).finally(() => clearTimeout(timer));
 }
 
-export function createOnlineStore(dataset,loadDetails=async()=>{}) {
+export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=loadDetails) {
   const web = emulator ? {projectId:emulatorProject,apiKey:'touchline-emulator-key',authDomain:emulatorProject+'.firebaseapp.com'} : firebaseConfig;
   const app = initializeApp(web);
   const auth = initializeAuth(app,{persistence:[browserLocalPersistence,indexedDBLocalPersistence],
@@ -57,7 +58,6 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     connectAuthEmulator(auth,'http://127.0.0.1:9299',{disableWarnings:true});
     connectFirestoreEmulator(db,'127.0.0.1',8280);
   }
-  const cards = new Map(dataset.map(p => [p.id,p]));
   const configRef = doc(db,'system','league');
   const rosterRef = doc(db,'system','roster');
   const clubRef = () => doc(db,'clubs',auth.currentUser.uid);
@@ -170,6 +170,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     void (async()=>{
       if (!clockReady || performance.now()-syncAt>TIME_VALID_MS) await syncClock();
       await credits(true);
+      await loadSummaries(request.keys.slice(request.processed||0));
       await settleDirectSale(db,{uid,requestId:request.id,seasonId,cards,clock:now,deviceGames:config?.deviceGames,
         isCurrent:()=>directWork===work && uid===activeUid() && seasonId===season?.id});
     })().catch(error=>console.warn('일괄 판매를 이어서 처리하지 못했습니다.',error.code))
@@ -269,7 +270,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       trainingEnabled:!!config?.trainingEffectiveAt,matchTraining:config?.matchTraining===true,trainingGameSeq:bookSeq,
       seasonPrizesFrom:config?.seasonPrizesFrom||0,archivePrizes,contractsAt:contracts(),expansionPack:config?.expansionPack,
       rewardsFrom:config?.rewardsFrom || 0,
-      packsPaused:config?.packsPaused===true,signupPacks:config?.signupPacks!==false,
+      packsPaused:config?.packsPaused===true,signupPacks:config?.signupPacks!==false,cardRelease:config?.catalogRelease===catalogRelease,
       titleCounts:config?.titleCounts || {},
       economy:season?.engine===POSITION_ENGINE_VERSION ? {wallet:economyWallet||blankWallet(),market:economyMarket,request:economyRequest,
         packStatus,purchasing:purchases.has(activeUid())} : null,

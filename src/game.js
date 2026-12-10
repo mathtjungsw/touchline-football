@@ -15,7 +15,8 @@ export const ENGINE_VERSION = POSITION_ENGINE_VERSION;
 export const expandedEngine = version => version===FORMATION_ENGINE_VERSION || version===POSITION_ENGINE_VERSION;
 export const POSITIONS = ['GK', 'DF', 'MF', 'FW'];
 export const POSITION_NAMES = {GK:'골키퍼', DF:'수비수', MF:'미드필더', FW:'공격수'};
-export const ODDS = [['S',3],['A',12],['B',35],['C',50]];
+export const ODDS = [['S',1],['A',12],['B',36],['C',51]];
+export const LEGACY_ODDS = [['S',3],['A',12],['B',35],['C',50]];
 export const MILESTONES = [4,8,12];
 export const EXCHANGES_PER_POSITION = 8;
 export const STARTER_COUNTS = {GK:2, DF:5, MF:5, FW:3};
@@ -120,14 +121,26 @@ export function editFormation(lineup, formation, owned, cards) {
   return {...settings,formation,ids:next.ids.map(id => id || spare.shift())};
 }
 
-export function packFor(cards, random = Math.random, position = '') {
+const drawPools=new WeakMap();
+export function packFor(cards, random = Math.random, position = '', odds = ODDS) {
+  if(!drawPools.has(cards)){
+    const groups=new Map();
+    for(const card of cards){
+      for(const key of [card.tier,card.position+card.tier]){
+        if(!groups.has(key))groups.set(key,[]);
+        groups.get(key).push(card.id);
+      }
+    }
+    drawPools.set(cards,groups);
+  }
+  const groups=drawPools.get(cards);
   return Array.from({length:3}, () => {
     const roll = random() * 100;
     let cutoff = 0;
-    const [tier] = ODDS.find(([,chance]) => (cutoff += chance) > roll);
-    const pool = cards.filter(p => p.tier === tier && (!position || p.position === position));
-    if (!pool.length) throw new Error('이 포지션의 카드가 없습니다.');
-    return pool[Math.floor(random()*pool.length)].id;
+    const [tier] = odds.find(([,chance]) => (cutoff += chance) > roll);
+    const pool = groups.get(position+tier);
+    if (!pool?.length) throw new Error('이 포지션의 카드가 없습니다.');
+    return pool[Math.floor(random()*pool.length)];
   });
 }
 
@@ -363,6 +376,13 @@ function unit(lineup,cards) {
 }
 
 export function simulateMatch(season,fixture,homeLineup,awayLineup,cards,growth,enhancements) {
+  if(season.cardChangeAt && fixture.kickoff<season.cardChangeAt){
+    const source=cards;
+    cards={get(id){
+      const card=source.get(id);
+      return card?.legacyTier ? {...card,tier:card.legacyTier,scouting:{...card.scouting,trait:card.legacyTrait}} : card;
+    }};
+  }
   const engine=fixtureEngine(season,fixture.kickoff);
   if (![LEGACY_ENGINE_VERSION,TACTICAL_ENGINE_VERSION,COACHING_ENGINE_VERSION,FORMATION_ENGINE_VERSION,ENGINE_VERSION].includes(engine)) throw new Error('이 경기의 엔진 버전을 열 수 없습니다.');
   const seed=[season.seed,season.id,fixture.id,homeLineup.ids,awayLineup.ids];

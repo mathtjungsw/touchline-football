@@ -1,20 +1,34 @@
 import original from '../data/players-2010-11.json' with {type:'json'};
 import season2011 from '../data/players-2011-12.json' with {type:'json'};
 import season2012 from '../data/players-2012-13.json' with {type:'json'};
+import season2013 from '../data/players-2013-14.json' with {type:'json'};
+import season2014 from '../data/players-2014-15.json' with {type:'json'};
+import season2015 from '../data/players-2015-16.json' with {type:'json'};
+import season2016 from '../data/players-2016-17.json' with {type:'json'};
+import season2017 from '../data/players-2017-18.json' with {type:'json'};
 import scouting from '../data/scouting.json' with {type:'json'};
 
 export const originalSeason=original.season;
-export const cardSeasons=[original,season2011,season2012];
+export const cardSeasons=[original,season2011,season2012,season2013,season2014,season2015,season2016,season2017];
+export const expandedCardSeasons=cardSeasons.map(season=>season.season);
+export const catalogRelease='cards-2017-18';
 for (const season of cardSeasons) {
   for (const card of season.cards) {
-    const profile=scouting[card.id];
-    if (!profile) continue;
-    card.scouting={...profile};
-    if (profile.country==='KR' && card.tier==='S') card.scouting.trait=card.sourceQid==='Q50603' ? 'two-hearts' : 'quick-support';
+    if (!card.nameKo) continue;
+    card.scouting={...scouting[card.id],...card.scouting};
+    if (card.country==='KR' || card.scouting.country==='KR') {
+      card.scouting.country='KR';
+      if(!Object.hasOwn(card,'legacyTrait')){
+        card.legacyTrait=card.tier==='S' ? (card.sourceQid==='Q50603'?'two-hearts':'quick-support') : null;
+        if(card.tier!=='S')card.legacyTier=card.tier;
+      }
+      card.tier='S';
+      card.scouting.trait=card.sourceQid==='Q50603' ? 'two-hearts' : 'quick-support';
+    }
     else if (card.tier!=='S') delete card.scouting.trait;
   }
 }
-export const cardSeason=card=>card.season || originalSeason;
+export const cardSeason=card=>card.season || card.id.slice(card.id.indexOf('-')+1,card.id.indexOf('-')+8) || originalSeason;
 export const dataset={...original,
   clubs:cardSeasons.flatMap(season=>season.clubs),
   cards:cardSeasons.flatMap(season=>season.cards),

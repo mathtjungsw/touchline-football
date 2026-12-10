@@ -1,42 +1,89 @@
-import {cardSeason,cardSeasons,dataset} from './catalog.js';
+import {cardSeason,cardSeasons,catalogRelease,dataset} from './catalog.js';
 
 export {dataset};
 export const cards=new Map(dataset.cards.map(card=>[card.id,card]));
 const requests=new Map();
 const seasons=new Map(cardSeasons.map(season=>[season.season,season]));
+let releaseActive=true;
+let assetBase;
+
+export function setCardAssetBase(base) {
+  assetBase=new URL(base,document.baseURI);
+}
+
+function applyCardRelease(card) {
+  if(!card.legacyTier)return;
+  card.tier=releaseActive?'S':card.legacyTier;
+  card.scouting.trait=releaseActive?(card.sourceQid==='Q50603'?'two-hearts':'quick-support'):card.legacyTrait;
+}
+
+export function useCardRelease(active) {
+  if(releaseActive===active)return;
+  releaseActive=active;
+  for(const card of cards.values())applyCardRelease(card);
+}
+
+export function needsCardSummaries(ids) {
+  return ids.some(id=>cards.has(id) && !cards.get(id).nameKo);
+}
+
+function readAsset(path,apply=value=>value) {
+  if(!requests.has(path)){
+    const request=fetch(new URL(path,assetBase||document.baseURI)).then(response=>{
+      if(!response.ok)throw Error('선수 자료를 불러오지 못했습니다.');
+      return response.json();
+    }).then(apply).catch(error=>{
+      requests.delete(path);
+      throw error;
+    });
+    requests.set(path,request);
+  }
+  return requests.get(path);
+}
+
+function cardFiles(ids,missing) {
+  const files=new Map();
+  for(const id of ids){
+    const card=cards.get(id);
+    if(card && missing(card)){
+      const season=seasons.get(cardSeason(card));
+      files.set('cards/'+season.detailVersion+'/'+card.league,{season,league:card.league});
+    }
+  }
+  return files;
+}
+
+export async function loadCardSummaries(ids) {
+  await Promise.all([...cardFiles(ids,card=>!card.nameKo)].map(([path,{season,league}])=>
+    readAsset(path+'-summary.json',entries=>{
+      const known=new Map(entries.map(card=>[card.id,card]));
+      const group=season.cards.filter(card=>card.league===league);
+      if(group.some(card=>!known.has(card.id)))throw Error('선수 명단을 확인하지 못했습니다.');
+      for(const card of group){
+        Object.assign(card,known.get(card.id));
+        applyCardRelease(card);
+      }
+    })));
+}
+
+export async function loadPackPool(config) {
+  const enabled=config?.cardSeasons || [cardSeasons[0].season];
+  const lists=await Promise.all(cardSeasons.filter(season=>enabled.includes(season.season)).map(season=>
+    season.detailVersion ? readAsset('cards/'+season.detailVersion+'/draw.json') : Promise.resolve(season.cards)));
+  const pool=lists.flat();
+  return config?.catalogRelease===catalogRelease ? pool :
+    pool.map(card=>card.legacyTier ? {...card,tier:card.legacyTier} : card);
+}
 
 export function needsCardDetails(ids) {
   return ids.some(id=>cards.has(id) && !cards.get(id).attributes);
 }
 
 export async function loadCardDetails(ids) {
-  const missing=new Map();
-  for (const id of ids) {
-    const card=cards.get(id);
-    if (card && !card.attributes) {
-      const season=seasons.get(cardSeason(card));
-      missing.set(season.detailVersion+'/'+card.league,{season,league:card.league});
-    }
-  }
-  await Promise.all([...missing].map(([path,{season,league}])=>{
-    if (!requests.has(path)) {
-      const request=fetch(new URL('cards/'+path+'.json',document.baseURI))
-        .then(response=>{
-          if (!response.ok) throw new Error('선수 능력치를 불러오지 못했습니다.');
-          return response.json();
-        })
-        .then(attributes=>{
-          const entries=season.cards.filter(card=>card.league===league);
-          if (entries.some(card=>!attributes[card.id])) {
-            throw new Error('선수 능력치 자료를 확인하지 못했습니다.');
-          }
-          for (const card of entries) card.attributes=attributes[card.id];
-        }).catch(error=>{
-          requests.delete(path);
-          throw error;
-        });
-      requests.set(path,request);
-    }
-    return requests.get(path);
-  }));
+  await Promise.all([loadCardSummaries(ids),...Array.from(cardFiles(ids,card=>!card.attributes),([path,{season,league}])=>
+    readAsset(path+'.json',attributes=>{
+      const entries=season.cards.filter(card=>card.league===league);
+      if(entries.some(card=>!attributes[card.id]))throw Error('선수 능력치를 확인하지 못했습니다.');
+      for(const card of entries)card.attributes=attributes[card.id];
+    }))]);
 }

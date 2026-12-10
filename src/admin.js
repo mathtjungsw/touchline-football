@@ -4,16 +4,17 @@ import {collection,connectFirestoreEmulator,doc,getDocFromServer,getDocsFromServ
 import {emulatorProject,firebaseConfig} from './firebase-settings.js';
 import {grantedCards,MAX_GIFT_PACKS,saveGrantJob,sendGiftPacks} from './card-grants.js';
 import {publishGrantNotice} from './card-grant-notices.js';
-import {availableCards,dataset} from './catalog.js';
+import {cards as byId,loadCardSummaries,loadPackPool,setCardAssetBase} from './card-data.js';
+import {catalogRelease} from './catalog.js';
 
 const emulated=location.hostname==='127.0.0.1' && new URLSearchParams(location.search).get('online')==='emulator';
 const app=initializeApp(emulated?{projectId:emulatorProject,apiKey:'touchline-emulator-key'}:firebaseConfig);
+setCardAssetBase('../');
 const auth=getAuth(app), db=getFirestore(app);
 if (emulated) {
   connectAuthEmulator(auth,'http://127.0.0.1:9299',{disableWarnings:true});
   connectFirestoreEmulator(db,'127.0.0.1',8280);
 }
-const byId=new Map(dataset.cards.map(card=>[card.id,card]));
 const $=id=>document.getElementById(id);
 $('quantity').max=MAX_GIFT_PACKS;
 const grants=collection(db,'cardGrants');
@@ -143,8 +144,9 @@ async function pay(job) {
   try {
     const config=(await getDocFromServer(doc(db,'system','league'))).data();
     if (auth.currentUser?.uid!==job.operator) return;
-    const deck=availableCards(config);
-    const saved=await saveGrantJob(db,job);
+    const saved=await saveGrantJob(db,{...job,...(config?.catalogRelease===catalogRelease ? {catalogRelease} : {})});
+    const cardSeasons=saved.catalogRelease ? config.cardSeasons : config.cardSeasons?.filter(season=>season<='2012-13');
+    const deck=await loadPackPool({cardSeasons,catalogRelease:saved.catalogRelease});
     for (const uid of saved.targets) {
       if (auth.currentUser?.uid!==job.operator) return;
       const item=document.createElement('li');
@@ -189,6 +191,7 @@ async function audit(older) {
   const page=20;
   try {
     const snap=await getDocsFromServer(query(grants,orderBy('at','desc'),...(older&&auditCursor?[startAfter(auditCursor)]:[]),limit(page)));
+    await loadCardSummaries(snap.docs.flatMap(row=>grantedCards(row.data())));
     if (!older) $('entries').replaceChildren();
     for (const row of snap.docs) {
       const data=row.data();
