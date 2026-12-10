@@ -234,23 +234,90 @@ async function autoStartSeason() {
   }
 }
 
-async function rollCompletedSeason(config) {
+async function rollCompletedSeason(config,{waitForBroadcast=true,quiet=false}={}) {
   const id=config?.seasonId;
   const previousRef=id ? db.doc('seasons/'+id) : null;
   const previous=previousRef && (await previousRef.get()).data();
   if (!previous?.byMatch?.p2m1 || previous.pending!==0 || !['playoff','finished'].includes(previous.phase)) {
-    console.log('개막을 준비할 시즌이 없습니다.');
+    if (!quiet) console.log('개막을 준비할 시즌이 없습니다.');
     return;
   }
   const finalResult=(await previousRef.collection('results').doc('p2m1').get()).data();
   const completedAt=seasonCompletedAt(previous,finalResult);
   if (completedAt===null) return;
   if (completedAt>Date.now()) {
-    if (completedAt>Date.now()+LIVE_MS) return;
+    if (!waitForBroadcast || completedAt>Date.now()+LIVE_MS) return;
     await sleep(Math.max(0,completedAt-Date.now()));
     await tickEconomy(db,config);
   }
   await startSeason(id);
+}
+
+async function watchEconomy() {
+  let config, activeId, seasonStops=[], queued=false, busy=false, retry, credit, market, stopped=false;
+  function schedule(timer,at) {
+    clearTimeout(timer);
+    return Number.isFinite(at) ? setTimeout(wake,Math.max(0,at-Date.now())) : undefined;
+  }
+  function wake() {
+    queued=true;
+    if (!busy && !stopped) void drain();
+  }
+  async function drain() {
+    busy=true;
+    try {
+      while (queued && !stopped) {
+        queued=false;
+        const current=config;
+        const next=await tickEconomy(db,current);
+        if (stopped || current!==config) continue;
+        retry=schedule(retry,next);
+        await rollCompletedSeason(current,{waitForBroadcast:false,quiet:true});
+      }
+    } catch (error) {
+      console.warn('정산을 다시 시도합니다.',error.message);
+      if (!stopped) retry=schedule(retry,Date.now()+10000);
+    } finally {
+      busy=false;
+    }
+  }
+  const listenError=error=>console.warn('정산 변경을 구독하지 못했습니다.',error.message);
+  const changed=snap=>{ if (snap.docChanges().some(change=>change.type==='added')) wake(); };
+  const stopConfig=system.onSnapshot(snapshot=>{
+    config=snapshot.data();
+    if (activeId!==config?.seasonId) {
+      seasonStops.forEach(stop=>stop());
+      seasonStops=[];
+      credit=schedule(credit,Infinity);
+      activeId=config?.seasonId;
+      if (activeId) {
+        const current=db.doc('seasons/'+activeId);
+        seasonStops.push(current.collection('economyQueue').onSnapshot(changed,listenError));
+        seasonStops.push(current.collection('matchCandidates').onSnapshot(changed,listenError));
+        seasonStops.push(current.collection('credits').orderBy('ready').limit(1).onSnapshot(snap=>{
+          credit=schedule(credit,snap.docs[0]?.data().ready);
+        },listenError));
+      }
+    }
+    wake();
+  },listenError);
+  const stopRequests=db.collection('economyRequests').where('status','==','pending').onSnapshot(snap=>{
+    if (snap.docChanges().some(change=>change.type==='added' && change.doc.data().route!=='direct')) wake();
+  },listenError);
+  const stopMarket=db.doc('system/faMarket').onSnapshot(snap=>{
+    market=schedule(market,snap.data()?.closesAt);
+  },listenError);
+  console.log('접수된 경기와 거래를 확인하고 있습니다.');
+  await new Promise(resolve=>{
+    process.once('SIGINT',resolve);
+    process.once('SIGTERM',resolve);
+  });
+  stopped=true;
+  stopConfig();
+  stopRequests();
+  stopMarket();
+  seasonStops.forEach(stop=>stop());
+  [retry,credit,market].forEach(timer=>clearTimeout(timer));
 }
 async function updateOpponentSchedule() {
   const outcome=await db.runTransaction(async tx=>{
@@ -393,6 +460,8 @@ try {
   else if (command==='start') await startSeason();
   else if (command==='auto-start') await autoStartSeason();
   else if (command==='tick-economy') await tickEconomy(db,(await system.get()).data());
+  else if (command==='watch-economy') await watchEconomy();
+  else if (command==='browser-match-test' && emulator) await system.update({browserMatchCalculation:!argv.includes('--disable')});
   else if (command==='browser-sales') await configureBrowserSales();
   else if (command==='activate-economy') {
     await db.runTransaction(async tx=>{

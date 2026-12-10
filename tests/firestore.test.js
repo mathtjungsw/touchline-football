@@ -17,6 +17,8 @@ import {getFirestore as adminFirestore,Timestamp as AdminTimestamp} from 'fireba
 import {tickEconomy} from '../tools/economy.mjs';
 import {blankWallet} from '../src/economy.js';
 import {settleDirectSale} from '../src/direct-sales.js';
+import {compactMatchResult,runPreparedMatch} from '../src/browser-match.js';
+import {dataset} from '../src/catalog.js';
 
 const data=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8')).cards;
 const cards=new Map(data.map(card=>[card.id,card]));
@@ -81,6 +83,64 @@ test('the browser completes a 66-card sale with checked amounts and resumes safe
     await settleDirectSale(db,options);
     assert.equal((await getDoc(wallet)).data().balance,228);
   } finally { await env.cleanup(); }
+});
+
+test('the worker verifies browser match results and corrects a different score',async()=>{
+  const projectId='demo-touchline-browser-match';
+  const env=await initializeTestEnvironment({projectId,firestore:{host:'127.0.0.1',port:8280,
+    rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')}});
+  const previousHost=process.env.FIRESTORE_EMULATOR_HOST;
+  process.env.FIRESTORE_EMULATOR_HOST='127.0.0.1:8280';
+  const app=initializeApp({projectId},projectId), admin=adminFirestore(app);
+  try {
+    await env.clearFirestore();
+    const now=Date.now();
+    const first={id:'r1m1',home:'alice',away:'bob',round:1,kickoff:now-6000};
+    const s=admin.doc('seasons/s1');
+    const active={...newOnlineSeason(1,first.kickoff,first.kickoff),engine:'5',fixtures:[first],roundFixtures:[first],
+      byMatch:{[first.id]:first},pending:1};
+    const cfg={seasonId:active.id,economySeason:1,economyOpenedAt:now,browserMatchCalculation:true,starterIds:owned};
+    const batch=admin.batch();
+    batch.set(admin.doc('system/league'),cfg);
+    batch.set(s,active);
+    for (const uid of ['alice','bob']) batch.set(admin.doc('clubs/'+uid),{name:uid,owned});
+    await batch.commit();
+    const alice=env.authenticatedContext('alice').firestore(), bob=env.authenticatedContext('bob').firestore();
+    const candidate=doc(alice,'seasons','s1','matchCandidates',first.id);
+    await assertFails(setDoc(candidate,{uid:'alice',payload:'{}',at:serverTimestamp()}));
+    await setDoc(doc(alice,'seasons','s1','economyQueue',first.id),{uid:'alice',at:serverTimestamp()});
+    assert.ok(await tickEconomy(admin,cfg)<Infinity);
+    assert.equal((await s.collection('results').doc(first.id).get()).exists,false);
+    const inputRef=doc(alice,'seasons','s1','matchInputs',first.id);
+    const input=(await getDoc(inputRef)).data();
+    await assertFails(updateDoc(inputRef,{deadline:Date.now()+60000}));
+    const fullCards=new Map(dataset.cards.map(card=>[card.id,card]));
+    const expected=runPreparedMatch(active,first,input,fullCards);
+    await assertSucceeds(setDoc(candidate,{uid:'alice',payload:compactMatchResult(expected),at:serverTimestamp()}));
+    await assertFails(updateDoc(doc(bob,'seasons','s1','matchCandidates',first.id),{payload:'{}'}));
+    await tickEconomy(admin,cfg);
+    const official=(await s.collection('results').doc(first.id).get()).data();
+    assert.equal(official.calculation,'verified-browser');
+    assert.equal(compactMatchResult(official),compactMatchResult(expected));
+    assert.equal((await getDoc(inputRef)).exists(),false);
+    const second={...first,id:'r2m1',round:2,kickoff:Date.now()-2000};
+    const next={fixtures:[first,second],roundFixtures:[second],byMatch:{[first.id]:first,[second.id]:second},pending:1};
+    await s.update(next);
+    await setDoc(doc(bob,'seasons','s1','economyQueue',second.id),{uid:'bob',at:serverTimestamp()});
+    await tickEconomy(admin,cfg);
+    const nextInput=(await getDoc(doc(bob,'seasons','s1','matchInputs',second.id))).data();
+    await setDoc(doc(bob,'seasons','s1','matchCandidates',second.id),{uid:'bob',payload:'{"homeGoals":33}',at:serverTimestamp()});
+    await tickEconomy(admin,cfg);
+    const checked=(await s.collection('results').doc(second.id).get()).data();
+    assert.equal(checked.calculation,'worker');
+    assert.equal(compactMatchResult(checked),compactMatchResult(runPreparedMatch({...active,...next},second,nextInput,fullCards)));
+  } finally {
+    await admin.terminate();
+    await deleteApp(app);
+    if (previousHost) process.env.FIRESTORE_EMULATOR_HOST=previousHost;
+    else delete process.env.FIRESTORE_EMULATOR_HOST;
+    await env.cleanup();
+  }
 });
 
 test('the economy worker settles requested matches and sealed packs while wallets and bids stay private',async()=>{

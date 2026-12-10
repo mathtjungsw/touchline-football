@@ -9,6 +9,7 @@
 // training cleanup, request progress and an immutable per-batch ledger receipt.
 // The current FA market and completed auctions are member-readable; open bid amounts stay in each wallet.
 // Economy match queues contain immutable requests for a scheduled engine 5 fixture.
+// The trusted verifier pins matchInputs; a member can offer one bounded matchCandidate for it.
 // cardGrantNotices/{jobId} holds the public message (string) and publication time (timestamp)
 // of a completed, opted-in gift job. cardGrantNoticeReads/{uid} holds the user's last read notice ID and time.
 rules_version = '2';
@@ -900,6 +901,20 @@ service cloud.firestore {
         }
         allow get: if member();
         allow create: if validMatchRequest(request.resource.data);
+      }
+      match /matchInputs/{mid} {
+        allow read: if member() && current(sid) && config().get('browserMatchCalculation',false)==true;
+      }
+      match /matchCandidates/{mid} {
+        function validCandidate(c) {
+          let input=get(/databases/$(db)/documents/seasons/$(sid)/matchInputs/$(mid)).data;
+          return config().get('browserMatchCalculation',false)==true &&
+            input.deadline>=clockMs() && !exists(result(sid,mid)) &&
+            c.keys().hasOnly(['uid','at','payload']) && c.uid==request.auth.uid && c.at==request.time &&
+            c.payload is string && c.payload.size()>0 && c.payload.size()<=24000;
+        }
+        allow get: if member() && current(sid);
+        allow create: if member() && current(sid) && validCandidate(request.resource.data);
       }
       match /leases/{mid} {
         function validLease(c) {

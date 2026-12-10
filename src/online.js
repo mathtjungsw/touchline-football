@@ -22,6 +22,7 @@ import {acknowledgeGrantNotices,readGrantNotices} from './card-grant-notices.js'
 import {quizDay,quizQuestion,quizRewardId} from './daily-quiz.js';
 import {blankWallet,condition} from './economy.js';
 import {settleDirectSale} from './direct-sales.js';
+import {compactMatchResult,runPreparedMatch} from './browser-match.js';
 
 const ACK_LIMIT = 12_000;
 const LEASE_MS = 24_000;
@@ -62,6 +63,8 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
   let economyWallet, economyMarket, economyRequest, economyBound=false;
   let directWork;
   const queued=new Set();
+  const candidates=new Set();
+  let matchInputs={}, matchInputStop;
   let resultMap = {}, error = '', loading = true, syncAt = -Infinity, baseTime = Date.now(), baseTick = performance.now();
   let clockReady = false, clockWork;
   const now = () => baseTime + performance.now() - baseTick;
@@ -147,6 +150,10 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
   function unsubscribeSeason() {
     seasonSubscriptions.forEach(stop=>stop());
     seasonSubscriptions = [];
+    matchInputStop?.();
+    matchInputStop=undefined;
+    matchInputs={};
+    candidates.clear();
     boundSeasonId = '';
     season = undefined;
     resultMap = {};
@@ -180,6 +187,16 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
   function syncSeasonSubscription() {
     const id = profile && config ? activeId() : '';
     if (id!==boundSeasonId) bindSeason(id);
+    if (!id || !config?.browserMatchCalculation) {
+      matchInputStop?.();
+      matchInputStop=undefined;
+      matchInputs={};
+      return;
+    }
+    if (!matchInputStop) matchInputStop=onSnapshot(collection(db,'seasons',id,'matchInputs'),snap=>{
+      matchInputs=Object.fromEntries(snap.docs.map(row=>[row.id,row.data()]));
+      publish();
+    },err=>console.warn('경기 계산 입력을 불러오지 못했습니다.',err.code));
   }
   function syncRosterSubscription() {
     if (!profile || rosterStop) return;
@@ -390,6 +407,24 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     });
     queued.add(key);
   }
+  async function submitMatchCandidate(active,fixture) {
+    const input=matchInputs[fixture.id];
+    if (!input || input.deadline<now() || candidates.has(fixture.id)) return;
+    await loadDetails([...input.home.lineup.ids,...input.away.lineup.ids]);
+    if (active.id!==season?.id || input.deadline<now()) return;
+    const path=ref(active.id,'matchCandidates',fixture.id), uid=activeUid();
+    if (!uid) return;
+    const payload=compactMatchResult(runPreparedMatch(active,fixture,input,cards));
+    try {
+      await runTransaction(db,async tx=>{
+        const old=await tx.get(path);
+        if (!old.exists()) tx.set(path,{uid,payload,at:serverTimestamp()});
+      });
+    } catch (error) {
+      if (error.code!=='permission-denied' || (!(await getDocFromServer(path)).exists() && input.deadline>=now())) throw error;
+    }
+    candidates.add(fixture.id);
+  }
   async function revealPack(id) {
     const profileRef = clubRef();
     const earned=isEarnedReward(id);
@@ -595,6 +630,9 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       onProgress(0,due.length);
       if (active.engine===POSITION_ENGINE_VERSION) {
         await Promise.all(due.map(fixture=>timeout(requestOfficialMatch(active,fixture))));
+        if (config.browserMatchCalculation) {
+          await Promise.all(due.map(fixture=>timeout(submitMatchCandidate(active,fixture))));
+        }
         return {waiting:true,total:due.length,finished:0};
       }
       let finished = 0;
