@@ -15,6 +15,7 @@ import {enableDeviceGames} from './device-games.mjs';
 import {drawStarterSquad} from '../src/starter-squad.js';
 import {finishPendingPacks,tickEconomy} from './economy.mjs';
 import {activateCardRelease,stageCardRelease} from './card-release.mjs';
+import {resetOpeningSquads} from './opening-reset.mjs';
 
 const [, , command, ...argv] = process.argv;
 const args = Object.fromEntries(argv.map(arg => arg.slice(2).split(/=(.*)/s).slice(0,2)));
@@ -525,6 +526,7 @@ try {
   else if(command==='starter-draw')await prepareStarterSquads();
   else if(command==='stage-card-release')await stageCardRelease(db);
   else if(command==='activate-card-release')console.log(await activateCardRelease(db,random));
+  else if(command==='reset-opening-squads')console.log(await resetOpeningSquads(db,args.reset,random));
   else if (command==='start') await startSeason();
   else if (command==='auto-start') await autoStartSeason();
   else if (command==='tick-economy') await tickEconomy(db,(await system.get()).data());

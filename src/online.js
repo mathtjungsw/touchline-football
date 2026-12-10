@@ -160,7 +160,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
   const entries = (seasonId,uid) => collection(db,'seasons',seasonId,'lineups',uid,'entries');
   const activeUid = () => auth.currentUser?.uid;
   const workshop=onlineWorkshop(db,activeUid,now,cards,()=>profile?.owned||[],()=>config?.matchTraining===true,
-    ()=>bookReady?bookSeq:undefined,scope);
+    ()=>bookReady?bookSeq:undefined,scope,()=>config?.trainingCoachesDisabled===true);
   function resumeDirectSale(request=economyRequest) {
     const uid=activeUid(), seasonId=season?.id;
     if (request?.route!=='direct' || request.status!=='pending' || !uid || !seasonId) return;
@@ -263,11 +263,13 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     }
     const display = viewSeason();
     const inherited=carriedLineup(season,activeUid());
-    const selected=submitted || inherited;
+    const visibleSubmission=profile?.squadResetId && submitted?.entry!==profile.lineupHead?.entry ? null : submitted;
+    const selected=visibleSubmission || inherited;
     listener?.({
       club:profile && {...profile,...(entry?.effectiveSeason && entry.effectiveSeason<=season?.number?namesFor(entry):{}),pastPacks:[...new Set([...(profile.pastPacks||[]),...archivePacks])]},season:display,results:resultMap,gifts,submitted:selected?.lineup,submittedAt:selected?.at,
-      inherited:!!inherited && !submitted,loading,error,schedulePending:!!scheduleDue(),
+      inherited:!!inherited && !visibleSubmission,loading,error,schedulePending:!!scheduleDue(),
       trainingEnabled:!!config?.trainingEffectiveAt,matchTraining:config?.matchTraining===true,trainingGameSeq:bookSeq,
+      trainingCoachesDisabled:config?.trainingCoachesDisabled===true,
       seasonPrizesFrom:config?.seasonPrizesFrom||0,archivePrizes,contractsAt:contracts(),expansionPack:config?.expansionPack,
       rewardsFrom:config?.rewardsFrom || 0,
       packsPaused:config?.packsPaused===true,signupPacks:config?.signupPacks!==false,cardRelease:config?.catalogRelease===catalogRelease,
@@ -347,7 +349,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     },failed),()=>legacyStop?.());
     seasonSubscriptions.push(onSnapshot(query(entries(id,activeUid()),orderBy('at','desc'),limit(1)),snap=>{
       const latest=snap.docs[0]?.data();
-      submitted=latest && {lineup:latest.lineup,at:latest.at?.toMillis()};
+      submitted=latest && {lineup:latest.lineup,at:latest.at?.toMillis(),entry:snap.docs[0].id};
       publish();
     },failed));
   }
@@ -691,7 +693,6 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     },
     loadWorkshop:()=>timeout(workshop.loadWorkshop()),
     trainingProgress:details=>timeout(workshop.progress(details)),
-    hireCoach:role=>timeout(workshop.hireCoach(role)),
     startTraining:(id,skill)=>timeout(workshop.startTraining(id,skill)),
     claimTraining:id=>timeout(workshop.claimTraining(id)),
     cancelTraining:(id,started)=>timeout(workshop.cancelTraining(id,started)),

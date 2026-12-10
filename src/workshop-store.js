@@ -2,7 +2,7 @@ import {collection,doc,documentId,Timestamp,limit,orderBy,getDocFromServer,getDo
 import {addGrowthStamp,COACH_NAMES,discountFor,emptyWorkshop,growthAt,matchTrainingStatus,trainingEnds,trainingTarget} from './training.js';
 import {readLocal,writeLocal} from './match-sync.js';
 
-export function onlineWorkshop(db,uid,clock,cards,owned,byGames=()=>false,bookSeq=()=>undefined,scope) {
+export function onlineWorkshop(db,uid,clock,cards,owned,byGames=()=>false,bookSeq=()=>undefined,scope,coachesDisabled=()=>false) {
   const gamesSince=async (owner,session)=>{
     if(!session?.matchTarget || !session.started) return [];
     const start=session.started.toMillis(),target=session.matchTarget,head=bookSeq();
@@ -38,6 +38,7 @@ export function onlineWorkshop(db,uid,clock,cards,owned,byGames=()=>false,bookSe
       return progress({...details,players:profiles});
     },
     async hireCoach(role) {
+      if(coachesDisabled())throw Error('코치 영입이 종료되었습니다.');
       if (!Object.hasOwn(COACH_NAMES,role)) throw new Error('코치 직책을 확인하세요.');
       const path=workspace(uid());
       await runTransaction(db,async tx=>{
@@ -64,7 +65,7 @@ export function onlineWorkshop(db,uid,clock,cards,owned,byGames=()=>false,bookSe
         const slots=[...details.slots];
         slots[slot]=cardId;
         tx.set(path,{...details,slots});
-        const discount=discountFor(details.coaches,card.position);
+        const discount=coachesDisabled()?0:discountFor(details.coaches,card.position);
         const awards=profile?.awardCounts ? {awardCounts:profile.awardCounts} : {};
         const matches=byGames() ? {matchTarget:trainingTarget(profile,skill,discount)} : {};
         tx.set(playerPath,{started:serverTimestamp(),slot,skill,discount,stamps,...awards,...matches});

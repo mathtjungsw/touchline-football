@@ -19,11 +19,74 @@ import {blankWallet} from '../src/economy.js';
 import {settleDirectSale} from '../src/direct-sales.js';
 import {buyPointPack} from '../src/point-packs.js';
 import {compactMatchResult,runPreparedMatch} from '../src/browser-match.js';
-import {dataset} from '../src/catalog.js';
+import {availableCards,catalogRelease,dataset,expandedCardSeasons} from '../src/catalog.js';
+import {resetOpeningSquads} from '../tools/opening-reset.mjs';
 
 const data=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8')).cards;
 const cards=new Map(data.map(card=>[card.id,card]));
 const owned=createStarter(data);
+
+test('opening reset replaces card progress atomically and allows a fresh quiz pack',async()=>{
+  const projectId='demo-touchline-opening-reset', uid='club';
+  process.env.FIRESTORE_EMULATOR_HOST='127.0.0.1:8280';
+  const env=await initializeTestEnvironment({projectId,firestore:{host:'127.0.0.1',port:8280,
+    rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')}});
+  const app=initializeApp({projectId},projectId), admin=adminFirestore(app);
+  try {
+    await env.clearFirestore();
+    const day=quizDay(Date.now()), quiz=quizRewardId(day,0), spare=quizRewardId(day,1);
+    const now=Date.now(), opening=newOnlineSeason(1,now,nextOnlineSlot(now+86400000));
+    opening.openingDrawAt=opening.firstKickoff-1800000;
+    const config={seasonId:'s1',packsPaused:true,browserPacks:true,rewardsFrom:now-1,catalogRelease,
+      cardSeasons:expandedCardSeasons,signupPacks:false};
+    const createdAt=AdminTimestamp.fromMillis(now-100);
+    const source={name:'테스트 구단',owner:'감독',invite:'seat',createdAt,owned,tickets:3,receiptIds:[quiz],
+      pastPacks:['shop-stock-1'],quizEarned:[quiz,spare],pendingPack:'',rewardOpened:1};
+    const seed=admin.batch();
+    for(const [path,value] of [
+      ['system/league',config],['system/roster',{members:{[uid]:{name:source.name,owner:source.owner,at:createdAt}}}],
+      ['seasons/s1',opening],['clubs/'+uid,source],
+      ['invites/seat',{ownerUid:uid,shopSold:1,shopRemaining:11}],
+      ['invites/seat/packs/shop-stock-1',{kind:'points',cards:owned.slice(0,3)}],
+      ['system/dailyQuiz',{cycle:1,answers:{'0':[0]}}],
+      ['workshops/'+uid,{coaches:['head'],slots:['','','']}],
+      ['wallets/'+uid,{...blankWallet(),balance:20}],['wallets/'+uid+'/ledger/test',{kind:'sell'}],
+      ['seasons/s1/lineups/'+uid+'/entries/old',{at:createdAt,lineup:defaultLineup(owned,cards)}],
+    ])seed.set(admin.doc(path),value);
+    await seed.commit();
+    const report=await resetOpeningSquads(admin,'test-reset',Math.random);
+    assert.deepEqual(report,{clubs:1,ownedCards:15,openedPacks:1,unopenedPacks:2});
+    const updated=(await admin.doc('clubs/'+uid).get()).data();
+    const eligible=new Map(availableCards(config).map(card=>[card.id,card]));
+    assert.equal(updated.owner,source.owner);
+    assert.equal(updated.createdAt.toMillis(),createdAt.toMillis());
+    assert.equal(updated.owned.length,15);
+    assert(updated.owned.every(id=>eligible.get(id)?.tier==='C'));
+    assert.equal(updated.tickets,0);
+    assert.deepEqual(updated.receiptIds,[]);
+    assert.deepEqual(updated.pastPacks,[]);
+    assert.equal(updated.quizEarned,undefined);
+    assert.equal((await admin.doc('seasons/s1/lineups/'+uid+'/entries/'+updated.lineupHead.entry).get()).get('lineup.formation'),'4-4-2');
+    assert.equal((await admin.doc('seasons/s1/lineups/'+uid+'/entries/old').get()).exists,false);
+    assert.equal((await admin.doc('workshops/'+uid).get()).exists,false);
+    assert.equal((await admin.doc('wallets/'+uid+'/ledger/test').get()).exists,false);
+    assert.equal((await admin.doc('invites/seat/packs/shop-stock-1').get()).exists,false);
+    assert.equal((await admin.doc('invites/seat').get()).get('shopRemaining'),12);
+    assert.equal((await admin.doc('system/league').get()).get('packsPaused'),false);
+    assert.equal((await admin.doc('seasons/s1').get()).get('firstKickoff'),opening.firstKickoff);
+    const user=env.authenticatedContext(uid).firestore(), club=doc(user,'clubs',uid);
+    await assertFails(updateDoc(club,{pendingPack:'earned-1',pendingReward:quiz}));
+    await assertSucceeds(updateDoc(club,{quizEarned:[quiz],lastQuiz:{day,topic:0,choice:0}}));
+    await assertSucceeds(updateDoc(club,{pendingPack:'earned-1',pendingReward:quiz}));
+    await assertSucceeds(getDoc(doc(user,'invites','seat','packs','earned-1')));
+    assert.deepEqual(await resetOpeningSquads(admin,'test-reset',Math.random),report);
+    assert.equal((await admin.doc('clubs/'+uid).get()).get('pendingReward'),quiz);
+  }finally{
+    await env.cleanup();
+    await admin.terminate();
+    await deleteApp(app);
+  }
+});
 
 test('point packs charge once and unlock only the assigned sealed pack without the worker',async()=>{
   const env=await initializeTestEnvironment({projectId:'demo-touchline-point-shop',firestore:{host:'127.0.0.1',port:8280,
@@ -416,6 +479,16 @@ test('trainer, operator grant and disabled contract writes work through the Fire
     assert.equal(finished.started,null);
     assert.deepEqual(Object.keys(finished.stamps[skill]),['first']);
     assert.deepEqual(await training.matchGrowth('coach',{ids:[target.id]},Date.now()+5000),{[target.id]:{[skill]:1}});
+
+    await env.withSecurityRulesDisabled(ctx=>updateDoc(doc(ctx.firestore(),'system','league'),{trainingCoachesDisabled:true,matchTraining:true}));
+    await assertFails(updateDoc(doc(user,'workshops','coach'),{coaches:['head',target.position,'GK']}));
+    await assertFails(training.startTraining(target.id,skill));
+    const standard=onlineWorkshop(user,()=> 'coach',Date.now,cards,()=>owned,()=>true,()=>0,undefined,()=>true);
+    await assertSucceeds(standard.startTraining(target.id,skill));
+    const standardEntry=(await standard.loadWorkshop()).players[target.id];
+    assert.equal(standardEntry.discount,0);
+    assert.equal(standardEntry.matchTarget,15);
+    await standard.cancelTraining(target.id,standardEntry.started.toMillis());
 
     await assertFails(getDoc(doc(user,'cardGrants','release')));
     await assertSucceeds(getDoc(doc(operator,'system','roster')));

@@ -632,7 +632,8 @@ service cloud.firestore {
         return c.keys().hasOnly(['coaches','slots']) && c.coaches is list && c.slots is list &&
           c.coaches.hasOnly(['head','GK','DF','MF','FW']) && c.coaches.size()==c.coaches.toSet().size() &&
           c.slots.size()==3 &&
-          (c.slots==old.slots ? c.coaches.hasAll(old.coaches) && c.coaches.size()==old.coaches.size()+1 :
+          (c.slots==old.slots ? !config().get('trainingCoachesDisabled',false) &&
+            c.coaches.hasAll(old.coaches) && c.coaches.size()==old.coaches.size()+1 :
             (pick(c,0)!=pick(old,0) && pick(c,1)==pick(old,1) && pick(c,2)==pick(old,2) && stateChanged(old,c,0)) ||
             (pick(c,1)!=pick(old,1) && pick(c,0)==pick(old,0) && pick(c,2)==pick(old,2) && stateChanged(old,c,1)) ||
             (pick(c,2)!=pick(old,2) && pick(c,0)==pick(old,0) && pick(c,1)==pick(old,1) && stateChanged(old,c,2)));
@@ -689,7 +690,8 @@ service cloud.firestore {
             c.slot is int && c.slot>=0 && c.slot<=2 && after.slots[c.slot]==id &&
             id in getAfter(club(uid)).data.owned && c.skill in p.attributes && times.size()<3 &&
             p.attributes[c.skill]+times.size()<20 &&
-            c.discount==('head' in after.coaches ? 10 : 0)+(p.position in after.coaches ? 15 : 0);
+            c.discount==(config().get('trainingCoachesDisabled',false) ? 0 :
+              ('head' in after.coaches ? 10 : 0)+(p.position in after.coaches ? 15 : 0));
         }
         function canClaim(old,c) {
           let after = getAfter(workshop(uid)).data;

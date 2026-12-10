@@ -404,7 +404,7 @@
 #touchline .tl-training-session progress{width:100%;accent-color:var(--accent)}
 #touchline .tl-training-form{display:flex;flex-wrap:wrap;align-items:end;gap:.6rem;margin-top:1rem}
 #touchline .tl-training-form label{max-width:100%}
-#touchline .tl-coach{padding:.45rem 0;border-bottom:1px solid var(--line)}
+#touchline .tl-training-panel{padding:14px}
 @media(max-width:520px){#touchline .tl-nav{justify-content:flex-start;overflow:auto}#touchline .tl-training-session{grid-template-columns:1fr auto}#touchline .tl-training-session progress{grid-column:1}}
 #touchline .tl-next-season{margin-bottom:.75rem;padding:.75rem;overflow-wrap:anywhere}
 #touchline .tl-next-season p,#touchline .tl-next-season ul{margin:.25rem 0}

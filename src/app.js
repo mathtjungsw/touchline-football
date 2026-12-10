@@ -14,7 +14,7 @@ import {initInstall} from './install.js';
 import {mobileLayout} from './mobile.js';
 import {createFeedbackBoard} from './feedback-board.js';
 import {watchPortraits} from './portraits.js';
-import {COACH_NAMES,discountFor,growthAt,improveCard,matchTrainingStatus,trainingEnds,trainingTarget} from './training.js';
+import {discountFor,growthAt,improveCard,matchTrainingStatus,trainingEnds,trainingTarget} from './training.js';
 import {completedHistory} from './workshop-store.js';
 import {CONTRACT_COST,CONTRACT_POINTS,contractEnd,quoteRenewal} from './contracts.js';
 import {lineupStrength} from './lineup-strength.js';
@@ -47,7 +47,7 @@ const state = {
 };
 let timelineKey = '', statusTimer=0, lastSettleAttempt=-Infinity, settleRetryAt=0, settleFailures=0, handoverTimer, dialogOpener, draggedSlot=null;
 let locked = new Set(), lockUid = '', swapFrom = null;
-let workshopUid='', workshop, trainingPlayer='', trainingSkill='';
+let workshopUid='', trainingResetId, workshop, trainingPlayer='', trainingSkill='';
 let contractRequest, benchSort='recommended', trainingSeq=0, managerRequest, managerCache, managerSuggestion;
 let matchDetails;
 let replayRequest,loadedReplay,workshopRequest=0;
@@ -177,7 +177,7 @@ function renderIdentity() {
   if (!state.club) return;
   qa('[data-club]').forEach(el=>el.textContent=state.club.name);
   q('#tl-club-titles').innerHTML=titleBadge(store.uid,seasonTitleWinners(state.season,state.results,store.clock()));
-  qa('[data-owner]').forEach(el=>el.textContent='구단주 '+state.club.owner);
+  qa('[data-owner]').forEach(el=>el.textContent='감독 '+state.club.owner);
   qa('[data-initial]').forEach(el=>el.textContent=Array.from(state.club.name)[0]);
 }
 function renderStart() {
@@ -452,7 +452,7 @@ async function managerReport(){
   const heading=fixture ? teamName(season,opponent)+' · '+dateTime(fixture.kickoff)+' · '+(fixture.home===uid?'홈':'원정') : '';
   const request=Symbol();
   managerRequest=request;
-  openDialog('감독 조언','<div id="tl-manager-content"></div>');
+  openDialog('수석코치 조언','<div id="tl-manager-content"></div>');
   renderManagerReport({heading,opponent,fixture,season});
   if(!opponent) return;
   const target=q('#tl-manager-content');
@@ -722,7 +722,7 @@ function renderWorkshop() {
     content.innerHTML='<p class="tl-quiet">훈련 정보를 불러오는 중입니다.</p>';
     return;
   }
-  const {coaches,slots:active,players}=workshop;
+  const {slots:active,players}=workshop;
   const available=state.club.owned.map(ownCard).filter(card=>card && !active.includes(card.id))
     .sort((a,b)=>a.nameKo.localeCompare(b.nameKo,'ko'));
   const selected=available.find(card=>card.id===trainingPlayer)||available[0];
@@ -744,16 +744,13 @@ function renderWorkshop() {
     (selected?'<p id="tl-training-target" class="tl-quiet"></p>':'');
   q('#tl-training-player').value=trainingPlayer;
   q('#tl-training-skill').value=trainingSkill;
-  q('#tl-training-coaches').innerHTML=Object.entries(COACH_NAMES).map(([role,name])=>'<div class="tl-coach tl-split"><span>'+
-    name+'</span><button type="button" class="tl-btn" data-action="hire-coach" data-id="'+role+'"'+(coaches.includes(role)?' disabled>영입 완료':' >영입')+
-    '</button></div>').join('');
   renderTrainingTarget();
   updateTrainingProgress();
 }
 function renderTrainingTarget(){
   const card=cards.get(trainingPlayer), line=q('#tl-training-target');
   if(!card || !line || !trainingSkill) return;
-  const discount=discountFor(workshop.coaches,card.position);
+  const discount=state.trainingCoachesDisabled?0:discountFor(workshop.coaches,card.position);
   const duration=state.matchTraining ? trainingTarget(workshop.players[trainingPlayer],trainingSkill,discount)+'경기' :
     14*(100-discount)/100+'일';
   line.textContent=dataset.ratingLabelsKo[trainingSkill]+' +1까지 '+(state.matchTraining?'공식 경기 ':'')+duration;
@@ -1252,9 +1249,9 @@ function showReleaseNotice() {
 }
 function settings() {
   const club=state.club;
-  openDialog('구단 설정','<p class="tl-quiet">현재 '+escape(club.name)+' · 구단주 '+escape(club.owner)+
+  openDialog('구단 설정','<p class="tl-quiet">현재 '+escape(club.name)+' · 감독 '+escape(club.owner)+
     '</p><form id="tl-settings-form"><label>구단명<input name="name" maxlength="24" required value="'+escape(club.nextName||club.name)+
-    '"></label><label>구단주명<input name="owner" maxlength="16" required value="'+escape(club.nextOwner||club.owner)+
+    '"></label><label>감독명<input name="owner" maxlength="16" required value="'+escape(club.nextOwner||club.owner)+
     '"></label><p class="tl-quiet">새 이름은 다음 시즌 시작부터 표시됩니다.</p><p class="tl-status" id="tl-name-status" role="status"></p>'+
     '<button type="submit" class="tl-btn tl-primary">변경 예약</button></form>'+
     (store.online?'<button type="button" class="tl-btn tl-plain" data-action="logout">로그아웃</button>':''));
@@ -1262,7 +1259,7 @@ function settings() {
 function values(form) {
   const data = Object.fromEntries(new FormData(form));
   const name=data.name.trim(),owner=data.owner.trim();
-  if (!name || !owner) throw new Error('구단명과 구단주명을 입력해 주세요.');
+  if (!name || !owner) throw new Error('구단명과 감독명을 입력해 주세요.');
   return {name,owner};
 }
 
@@ -1332,7 +1329,8 @@ function receive(update) {
     renderPackOdds(update.cardRelease?ODDS:LEGACY_ODDS);
   }
   Object.assign(state,update);
-  const account=state.club ? store.uid : null;
+  const resetId=state.club?.squadResetId;
+  const account=state.club ? store.uid+'/'+(resetId||'') : null;
   if (browserClub!==account) {
     browserClub=account;
     compareIds=[];
@@ -1347,8 +1345,9 @@ function receive(update) {
     ['search','position','tier','league','season'].forEach(key=>{ q('#tl-roster-'+key).value=''; });
   }
   const trainingUid=state.club && state.trainingEnabled ? store.uid : '';
-  if (workshopUid!==trainingUid) {
+  if (workshopUid!==trainingUid || trainingResetId!==resetId) {
     workshopUid=trainingUid;
+    trainingResetId=resetId;
     workshop=undefined;
     if (workshopUid) void refreshWorkshop().catch(()=>{
       q('#tl-training-content').textContent='훈련 정보를 불러오지 못했습니다. 잠시 뒤 훈련 탭을 다시 열어 주세요.';
@@ -1379,7 +1378,7 @@ function receive(update) {
       }
     }catch{}
   }
-  const key=store.uid+' / '+(state.season?.id||'');
+  const key=store.uid+' / '+(state.season?.id||'')+' / '+(resetId||'');
   const owned=state.club?.owned||[];
   if (needsCardDetails(owned) && ['lineup','training'].includes(state.page)) {
     void loadCardDetails(owned).then(draw,()=>{});
@@ -1388,7 +1387,8 @@ function receive(update) {
     state.privateKey=key;
     if (lockUid!==store.uid) loadLocks();
     swapFrom=null;
-    state.draft=state.submitted || state.season?.teams.find(t=>t.id===store.uid)?.lineup || defaultLineup(state.club.owned,cards);
+    const initial=state.season?.teams.find(t=>t.id===store.uid)?.lineup;
+    state.draft=state.submitted || (validateLineup(initial,owned,cards) ? initial : defaultLineup(owned,cards));
     state.dirty=false;
     state.selected=5;
     state.editingPositions=false;
@@ -1577,11 +1577,6 @@ root.addEventListener('click',event=>{
       button.setAttribute('aria-pressed',String(back));
       button.innerHTML=back?cardBack(card):cardFront(card);
       watchPortraits(button);
-    }); break;
-    case 'hire-coach': void perform(async()=>{
-      await store.hireCoach(id);
-      await refreshWorkshop();
-      q('#tl-training-status').textContent=COACH_NAMES[id]+'를 영입했습니다.';
     }); break;
     case 'claim-training': void perform(async()=>{
       await store.claimTraining(id);
