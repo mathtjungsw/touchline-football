@@ -168,6 +168,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,op
     if (!money()) return;
     switch (action) {
       case 'sale': showSale(); break;
+      case 'resume-sale': store.resumeDirectSale?.(); break;
       case 'select-sale': {
         const allowed=new Set(allowedSales());
         for (const card of saleSearch()) if (allowed.has(card.id) && selected.size<SALE_LIMIT) selected.add(card.id);

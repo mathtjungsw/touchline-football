@@ -372,11 +372,28 @@ async function authorizeCardOperator() {
   console.log('Verified Google operator card grant enabled.');
 }
 
+async function configureBrowserSales() {
+  const enabled=!argv.includes('--disable');
+  await db.runTransaction(async tx=>{
+    const config=(await tx.get(system)).data();
+    if (!config?.seasonId) throw new Error('운영 시즌을 확인해 주세요.');
+    if (enabled) {
+      const tierMap=(await tx.get(db.doc('system/cardTiers'))).data()?.cards;
+      if (availableCards(config).some(card=>tierMap?.[card.id]!==card.tier)) {
+        throw new Error('판매 검증에 필요한 서버 카드 등급을 먼저 맞춰 주세요.');
+      }
+    }
+    tx.update(system,{browserSales:enabled});
+  });
+  console.log(enabled?'브라우저 일괄 판매를 적용했습니다.':'새 일괄 판매를 기존 정산 경로로 돌렸습니다.');
+}
+
 try {
   if (command==='init') await init();
   else if (command==='start') await startSeason();
   else if (command==='auto-start') await autoStartSeason();
   else if (command==='tick-economy') await tickEconomy(db,(await system.get()).data());
+  else if (command==='browser-sales') await configureBrowserSales();
   else if (command==='activate-economy') {
     await db.runTransaction(async tx=>{
       const cfg=(await tx.get(system)).data();

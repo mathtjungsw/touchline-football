@@ -119,7 +119,7 @@ async function playerRequest(db,job,seasonRef,config,now) {
       tx.get(marketRef),tx.get(seasonRef),
     ]);
     const request=entry.data(), season=seasonDoc.data();
-    if (request?.status!=='pending' || !club.exists || season?.engine!==POSITION_ENGINE_VERSION) return;
+    if (request?.status!=='pending' || request.route==='direct' || !club.exists || season?.engine!==POSITION_ENGINE_VERSION) return;
     const receipt=db.doc('economyReceipts/'+uid+'_'+request.id);
     const prior=await tx.get(receipt);
     if (prior.exists) { tx.update(job.ref,prior.data()); return; }

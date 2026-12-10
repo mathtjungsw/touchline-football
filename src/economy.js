@@ -139,7 +139,6 @@ export function applyEconomyRequest({request,club,wallet,cards,deck,market,now,r
     const value=ids.reduce((sum,card)=>sum+SALE_PRICE[cards.get(card).tier],0);
     const sold=new Set(ids);
     club.owned=club.owned.filter(card=>!sold.has(card));
-    ids.forEach(card=>delete wallet.players[card]);
     const entry=walletEntry(wallet,id,now,kind,'선수 카드 '+ids.length+'장 판매',value);
     entry.sold=ids.map(id=>({id,price:SALE_PRICE[cards.get(id).tier],level:condition(wallet,id).level}));
     ids.forEach(card=>delete wallet.players[card]);

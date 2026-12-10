@@ -5,7 +5,8 @@
 // Results use a fixed legacy move list or a bounded, numeric tactical action log.
 // Earned packs have an admin-written sequence. A club opens them in order and records the unique match or quiz key.
 // Quiz answers live in an admin-only system document. Clubs only append the key of a correct answer for the current KST day.
-// Economy wallets and request status are club-private. Only the trusted worker writes balances and results.
+// Economy wallets and request status are club-private. A direct sale binds club, wallet,
+// training cleanup, request progress and an immutable per-batch ledger receipt.
 // The current FA market and completed auctions are member-readable; open bid amounts stay in each wallet.
 // Economy match queues contain immutable requests for a scheduled engine 5 fixture.
 // cardGrantNotices/{jobId} holds the public message (string) and publication time (timestamp)
@@ -38,6 +39,66 @@ service cloud.firestore {
     function grantCatalog() { return get(/databases/$(db)/documents/system/cardTiers).data.cards.keys(); }
     function gift(uid,id) { return /databases/$(db)/documents/clubs/$(uid)/gifts/$(id); }
     function giftPack(uid,id,index) { return /databases/$(db)/documents/clubs/$(uid)/gifts/$(id)/packs/$(index); }
+    function wallet(uid) { return /databases/$(db)/documents/wallets/$(uid); }
+    function economyRequest(uid) { return /databases/$(db)/documents/economyRequests/$(uid); }
+    function saleReceipt(uid,id) { return /databases/$(db)/documents/wallets/$(uid)/ledger/$(id); }
+    function emptyWallet() { return {'balance':0,'bids':{},'players':{},'ledger':[]}; }
+    function saleProof(uid) {
+      let after = getAfter(economyRequest(uid)).data;
+      let receipt = saleReceipt(uid,after.receipt);
+      return exists(receipt) ? null : getAfter(receipt).data;
+    }
+    function saleSummary(r) {
+      return {'id':r.id,'at':r.at,'kind':'sell','label':r.label,'delta':r.delta,'available':r.available,'hasSale':true};
+    }
+    function salePrice(tiers,id) { return {'C':1,'B':3,'A':6,'S':12}.get(tiers.get(id,''),0); }
+    function checkedSaleLine(r,tiers,players,i) {
+      let id = r.keys[i];
+      let line = r.sold[i];
+      let price = salePrice(tiers,id);
+      return price>0 && line=={'id':id,'price':price,'level':players.get(id,{}).get('level',0)} ? price : -1000000;
+    }
+    function validSaleAmount(r,players) {
+      let tiers = get(/databases/$(db)/documents/system/cardTiers).data.cards;
+      let n = r.keys.size();
+      return r.delta is int && r.delta>0 && r.delta==
+        checkedSaleLine(r,tiers,players,0)+(n>=2 ? checkedSaleLine(r,tiers,players,1) : 0)+
+        (n>=3 ? checkedSaleLine(r,tiers,players,2) : 0)+(n>=4 ? checkedSaleLine(r,tiers,players,3) : 0);
+    }
+    function validSaleWallet(uid,old,c,r) {
+      let held = old.bids.get('1',{}).get('amount',0)+old.bids.get('2',{}).get('amount',0);
+      let keys = r.keys;
+      let previous = old.ledger.size()<=19 ? old.ledger : old.ledger[0:19];
+      return r.committed==request.time && c.keys().hasOnly(['balance','bids','players','ledger']) &&
+        c.balance==old.balance+r.delta && c.bids==old.bids && r.available==c.balance-held &&
+        c.players.diff(old.players).affectedKeys().hasOnly(keys) &&
+        c.players.keys().toSet()==old.players.keys().toSet().difference(keys.toSet()) &&
+        c.ledger==[saleSummary(r)].concat(previous) && !existsAfter(training(uid,keys[0])) &&
+        (keys.size()<2 || !existsAfter(training(uid,keys[1]))) &&
+        (keys.size()<3 || !existsAfter(training(uid,keys[2]))) &&
+        (keys.size()<4 || !existsAfter(training(uid,keys[3])));
+    }
+    function saleFixtureReady(uid,sid,games,i) {
+      return games.size()<=i || !(uid in [games[i].home,games[i].away]) || games[i].get('cancelled',false) ||
+        games[i].kickoff>clockMs() || exists(result(sid,games[i].id));
+    }
+    function saleLineupReady(uid,sid,s) {
+      let rounds = s.roundFixtures;
+      return s.pending==0 || (saleFixtureReady(uid,sid,rounds,0) && saleFixtureReady(uid,sid,rounds,1) &&
+        saleFixtureReady(uid,sid,rounds,2) && saleFixtureReady(uid,sid,rounds,3));
+    }
+    function validSaleClub(uid,old,c,r) {
+      let sid = config().seasonId;
+      let s = get(seasonDoc(sid)).data;
+      let staff = exists(workshop(uid)) ? get(workshop(uid)).data.slots : [];
+      let carried = s.get('carriedLineups',{}).get(uid,{}).get('lineup',{}).get('ids',[]);
+      let locked = old.get('lineupHead',{}).get('ids',carried);
+      return r.committed==request.time && s.engine=='5' && s.get('closedAt',0)==0 && saleLineupReady(uid,sid,s) &&
+        changes(['owned','lastCardSale']) && c.lastCardSale==r.id && r.keys.toSet().hasOnly(old.owned) &&
+        !r.keys.hasAny(locked) && !r.keys.hasAny(staff) && c.owned is list &&
+        c.owned.size()==old.owned.size()-r.keys.size() &&
+        c.owned.toSet()==old.owned.toSet().difference(r.keys.toSet());
+    }
     function workshop(uid) { return /databases/$(db)/documents/workshops/$(uid); }
     function training(uid,id) { return /databases/$(db)/documents/workshops/$(uid)/players/$(id); }
     function trainingEnabled() { return config().get('trainingEffectiveAt',0)>0; }
@@ -133,15 +194,38 @@ service cloud.firestore {
     }
     match /wallets/{uid} {
       allow get: if own(uid) && member();
+      allow create: if own(uid) && validSaleWallet(uid,emptyWallet(),request.resource.data,saleProof(uid));
+      allow update: if own(uid) && changes(['balance','players','ledger']) &&
+        validSaleWallet(uid,resource.data,request.resource.data,saleProof(uid));
       match /ledger/{id} {
+        function validReceipt(r) {
+          let pending = get(economyRequest(uid)).data;
+          let old = exists(wallet(uid)) ? get(wallet(uid)).data : emptyWallet();
+          return pending.kind=='sell' && pending.route=='direct' && pending.status=='pending' &&
+            id==pending.id+'-'+string(pending.processed) && r.id==id && r.committed==request.time &&
+            r.keys().hasOnly(['id','at','kind','label','delta','available','hasSale','sold','keys','committed']) &&
+            r.kind=='sell' && r.hasSale==true && r.at is int && r.at>=clockMs()-30000 && r.at<=clockMs()+5000 &&
+            r.keys is list && r.keys.size()>=1 && r.keys.size()<=4 && r.sold is list && r.sold.size()==r.keys.size() &&
+            r.label=='선수 카드 '+string(r.keys.size())+'장 판매' &&
+            pending.keys[pending.processed:pending.processed+r.keys.size()]==r.keys && validSaleAmount(r,old.players) &&
+            getAfter(club(uid)).data.lastCardSale==id &&
+            getAfter(wallet(uid)).data.balance==old.balance+r.delta;
+        }
         allow get: if own(uid) && member();
         allow list: if own(uid) && member() && request.query.limit>0 && request.query.limit<=20;
+        allow create: if own(uid) && validReceipt(request.resource.data);
       }
     }
     match /economyRequests/{uid} {
+      function requestFields(c) {
+        let base=['id','kind','key','keys','amount','market','confirmed','at','status'];
+        return c.keys().hasOnly(base) || (c.kind=='sell' && config().get('browserSales',false)==true &&
+          c.keys().hasOnly(base.concat(['route','receipt','processed','awarded'])) &&
+          c.route=='direct' && c.receipt=='' && c.processed==0 && c.awarded==0 && c.keys.size()>0);
+      }
       function validRequest(c) {
         return own(uid) && member() && get(seasonDoc(config().seasonId)).data.engine=='5' &&
-          c.keys().hasOnly(['id','kind','key','keys','amount','market','confirmed','at','status']) &&
+          requestFields(c) &&
           c.id is string && c.id.matches('[a-f0-9-]{36}') &&
           c.kind in ['renew','upgrade','sell','pack','bid','cancelBid'] &&
           c.key is string && c.key.size()<=60 && c.keys is list && c.keys.size()<=6000 &&
@@ -149,10 +233,25 @@ service cloud.firestore {
           c.market is string && c.market.size()<=44 && c.confirmed is bool &&
           c.at==request.time && c.status=='pending';
       }
+      function directProgress(old,c) {
+        let r = getAfter(saleReceipt(uid,c.receipt)).data;
+        let sold = old.processed+r.keys.size();
+        let paid = old.awarded+r.delta;
+        return r.committed==request.time && r.id==old.id+'-'+string(old.processed) &&
+          changes(['status','receipt','processed','awarded','message']) && c.processed==sold && c.awarded==paid &&
+          (sold==c.keys.size() ?
+            c.status=='complete' && c.message==string(sold)+'장을 판매해 '+string(paid)+'P를 받았습니다.' :
+            c.status=='pending' && c.message==string(sold)+' / '+string(c.keys.size())+'장 판매 완료');
+      }
       allow get: if own(uid) && member();
       allow create: if validRequest(request.resource.data);
       allow update: if validRequest(request.resource.data) && resource.data.status!='pending' &&
         request.resource.data.id!=resource.data.id;
+      allow update: if own(uid) && resource.data.get('route','')=='direct' && resource.data.status=='pending' && (
+        (changes(['status','message']) &&
+          request.resource.data.status==(resource.data.processed>0 ? 'partial' : 'rejected') &&
+          request.resource.data.message=='판매 목록이 바뀌었습니다. 판매할 수 있는 카드만 다시 선택해 주세요.') ||
+        directProgress(resource.data,request.resource.data));
     }
     match /system/roster {
       function memberEntry(uid) {
@@ -292,7 +391,7 @@ service cloud.firestore {
           return old.started==null && c.started==request.time && c.stamps==old.stamps &&
             c.keys().hasOnly(['started','skill','slot','discount','stamps']) &&
             c.slot is int && c.slot>=0 && c.slot<=2 && after.slots[c.slot]==id &&
-            id in get(club(uid)).data.owned && c.skill in p.attributes && times.size()<3 &&
+            id in getAfter(club(uid)).data.owned && c.skill in p.attributes && times.size()<3 &&
             p.attributes[c.skill]+times.size()<20 &&
             c.discount==('head' in after.coaches ? 10 : 0)+(p.position in after.coaches ? 15 : 0);
         }
@@ -319,6 +418,7 @@ service cloud.firestore {
           (request.resource.data.started==null ?
             (canCancel(resource.data,request.resource.data) || canClaim(resource.data,request.resource.data)) :
             canStart(resource.data,request.resource.data));
+        allow delete: if own(uid) && saleProof(uid).committed==request.time && id in saleProof(uid).keys;
       }
     }
     match /feedback/{post} {
@@ -455,6 +555,8 @@ service cloud.firestore {
       }
       allow get: if own(uid) || operator() || (member() && contractsEnabled());
       allow create: if own(uid) && initial(request.resource.data);
+      allow update: if own(uid) && changes(['owned','lastCardSale']) &&
+        validSaleClub(uid,resource.data,request.resource.data,saleProof(uid));
       allow update: if own(uid) && (
         (changes(['nextName','nextOwner']) && names(request.resource.data.nextName,request.resource.data.nextOwner)) ||
         (request.resource.data.pendingPack!='' && openPack(resource.data,request.resource.data)) ||

@@ -16,6 +16,7 @@ import {initializeApp,deleteApp} from 'firebase-admin/app';
 import {getFirestore as adminFirestore,Timestamp as AdminTimestamp} from 'firebase-admin/firestore';
 import {tickEconomy} from '../tools/economy.mjs';
 import {blankWallet} from '../src/economy.js';
+import {settleDirectSale} from '../src/direct-sales.js';
 
 const data=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8')).cards;
 const cards=new Map(data.map(card=>[card.id,card]));
@@ -27,6 +28,60 @@ const season={...makeSeason(1,teams,origin,origin),engine:'1'};
 const fixture=season.fixtures[0];
 const result=simulateMatch(season,fixture,lineup,lineup,cards);
 const pack=[owned[0],owned[0],data.find(card=>!owned.includes(card.id)).id];
+
+test('the browser completes a 66-card sale with checked amounts and resumes safely without a worker',async()=>{
+  const env=await initializeTestEnvironment({projectId:'demo-touchline-direct-sales',firestore:{host:'127.0.0.1',port:8280,
+    rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')}});
+  try {
+    await env.clearFirestore();
+    const uid='seller', seasonId='s1';
+    const items=data.filter(card=>card.tier==='B').slice(0,66).map(card=>card.id);
+    assert.equal(items.length,66);
+    const kickoff=Date.now()-60000;
+    const f={id:'r1m1',home:uid,away:'rival',round:1,kickoff};
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const admin=ctx.firestore(), batch=writeBatch(admin);
+      batch.set(doc(admin,'system','league'),{seasonId,browserSales:true,starterIds:owned});
+      batch.set(doc(admin,'system','cardTiers'),{cards:Object.fromEntries(data.map(card=>[card.id,card.tier]))});
+      batch.set(doc(admin,'clubs',uid),{owned:[...owned,...items],lineupHead:{ids:lineup.ids}});
+      batch.set(doc(admin,'seasons',seasonId),{...newOnlineSeason(1,kickoff,kickoff),engine:'5',pending:1,roundFixtures:[f]});
+      batch.set(doc(admin,'wallets',uid),{...blankWallet(),balance:30,bids:{'1':{amount:20,market:'test'}},
+        players:{[items[0]]:{remaining:5,level:2,failures:0}}});
+      batch.set(doc(admin,'workshops',uid,'players',items[0]),{started:null,stamps:{pace:{first:Timestamp.fromMillis(kickoff)}}});
+      await batch.commit();
+    });
+    const db=env.authenticatedContext(uid).firestore(), tab=env.authenticatedContext(uid).firestore();
+    const other=env.authenticatedContext('other').firestore();
+    const wallet=doc(db,'wallets',uid), request=doc(db,'economyRequests',uid);
+    const id=crypto.randomUUID();
+    await assertSucceeds(setDoc(request,{id,kind:'sell',key:'',keys:items,amount:0,confirmed:false,market:'',
+      at:serverTimestamp(),status:'pending',route:'direct',receipt:'',processed:0,awarded:0}));
+    const options={uid,requestId:id,seasonId,cards,clock:Date.now};
+    assert.equal(await settleDirectSale(db,options),null);
+    assert.equal((await getDoc(wallet)).data().balance,30);
+    await assertFails(updateDoc(wallet,{balance:2000}));
+    await assertFails(updateDoc(request,{processed:66,awarded:198,status:'complete'}));
+    await assertFails(deleteDoc(doc(db,'workshops',uid,'players',items[0])));
+    await assertFails(getDoc(doc(other,'economyRequests',uid)));
+    await env.withSecurityRulesDisabled(ctx=>updateDoc(doc(ctx.firestore(),'seasons',seasonId),{pending:0}));
+    let first=true;
+    await settleDirectSale(db,{...options,isCurrent:()=>{const proceed=first; first=false; return proceed;}});
+    const firstReceipt=(await getDoc(doc(wallet,'ledger',id+'-0'))).data();
+    assert.deepEqual(firstReceipt.sold[0],{id:items[0],price:3,level:2});
+    await Promise.all([settleDirectSale(db,options),settleDirectSale(tab,options)]);
+    const paid=(await getDoc(wallet)).data();
+    assert.equal(paid.balance,228);
+    assert.equal(paid.ledger[0].available,208);
+    assert.deepEqual(paid.players,{});
+    const finished=(await getDoc(request)).data();
+    assert.equal(finished.status,'complete');
+    assert.equal(finished.awarded,198);
+    assert.deepEqual((await getDoc(doc(db,'clubs',uid))).data().owned,owned);
+    assert.equal((await getDoc(doc(db,'workshops',uid,'players',items[0]))).exists(),false);
+    await settleDirectSale(db,options);
+    assert.equal((await getDoc(wallet)).data().balance,228);
+  } finally { await env.cleanup(); }
+});
 
 test('the economy worker settles requested matches and sealed packs while wallets and bids stay private',async()=>{
   const projectId='demo-touchline-economy';

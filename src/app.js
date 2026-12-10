@@ -494,6 +494,12 @@ function renderRoster() {
   q('[data-action=compare]').disabled=state.club.owned.length<2;
   q('[data-action=contract]').disabled=!state.contractsAt && !state.economy;
   q('[data-action=money-sale]').hidden=!state.economy;
+  const trade=state.economy?.request;
+  const salePending=trade?.route==='direct' && trade.status==='pending';
+  q('[data-action=money-sale]').disabled=trade?.status==='pending';
+  q('[data-action=money-resume-sale]').hidden=!salePending;
+  q('#tl-sale-progress').hidden=!salePending;
+  q('#tl-sale-progress').textContent=salePending ? '판매 처리 중 · '+trade.processed+' / '+trade.keys.length+'장 완료' : '';
   q('#tl-contract-status').textContent=state.economy?'선수 정보에서 남은 계약, 연장, 강화를 확인하세요.':state.contractsAt?'시험 중인 선수 계약 · 각 카드 뒷면에서 만료일을 확인할 수 있습니다.':
     '테스트 운영 중에는 모든 선수가 무기계약입니다.';
   q('#tl-photo-credits').innerHTML=cardView?photoCredits(list):'';

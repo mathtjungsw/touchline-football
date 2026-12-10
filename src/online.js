@@ -21,6 +21,7 @@ import {isEarnedReward,rewardDeckId} from './earned-rewards.js';
 import {acknowledgeGrantNotices,readGrantNotices} from './card-grant-notices.js';
 import {quizDay,quizQuestion,quizRewardId} from './daily-quiz.js';
 import {blankWallet,condition} from './economy.js';
+import {settleDirectSale} from './direct-sales.js';
 
 const ACK_LIMIT = 12_000;
 const LEASE_MS = 24_000;
@@ -59,6 +60,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
   let members = {}, rosterStop, enrollment, rosterReady = false;
   let gifts=[];
   let economyWallet, economyMarket, economyRequest, economyBound=false;
+  let directWork;
   const queued=new Set();
   let resultMap = {}, error = '', loading = true, syncAt = -Infinity, baseTime = Date.now(), baseTick = performance.now();
   let clockReady = false, clockWork;
@@ -66,6 +68,19 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
   const entries = (seasonId,uid) => collection(db,'seasons',seasonId,'lineups',uid,'entries');
   const activeUid = () => auth.currentUser?.uid;
   const workshop=onlineWorkshop(db,activeUid,now,cards,()=>profile?.owned||[]);
+  function resumeDirectSale(request=economyRequest) {
+    const uid=activeUid(), seasonId=season?.id;
+    if (request?.route!=='direct' || request.status!=='pending' || !uid || !seasonId) return;
+    if (directWork?.id===request.id) return;
+    const work={id:request.id};
+    directWork=work;
+    void (async()=>{
+      if (!clockReady || performance.now()-syncAt>TIME_VALID_MS) await syncClock();
+      await settleDirectSale(db,{uid,requestId:request.id,seasonId,cards,clock:now,
+        isCurrent:()=>directWork===work && uid===activeUid() && seasonId===season?.id});
+    })().catch(error=>console.warn('일괄 판매를 이어서 처리하지 못했습니다.',error.code))
+      .finally(()=>{ if (directWork===work) directWork=undefined; });
+  }
   const contracts=()=>emulator && config?.contractsEnabled===true ? config.contractsEffectiveAt : 0;
   const ref = (id,area,key) => doc(db,'seasons',id,area,key);
   const activeId = () => config?.seasonId || 's1';
@@ -144,6 +159,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     seasonSubscriptions.push(onSnapshot(doc(db,'seasons',id),snap=>{
       season = snap.data();
       publish();
+      resumeDirectSale();
     },failed));
     seasonSubscriptions.push(onSnapshot(collection(db,'seasons',id,'results'),snap=>{
       const next = {...resultMap};
@@ -153,6 +169,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       }
       resultMap = next;
       publish();
+      resumeDirectSale();
     },failed));
     seasonSubscriptions.push(onSnapshot(query(entries(id,activeUid()),orderBy('at','desc'),limit(1)),snap=>{
       const latest=snap.docs[0]?.data();
@@ -206,6 +223,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     members={};
     gifts=[];
     economyWallet=economyMarket=economyRequest=undefined;
+    directWork=undefined;
     economyBound=false;
     queued.clear();
     profile = config = undefined;
@@ -222,7 +240,11 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       if (!profile || !config?.economySeason || economyBound) return;
       economyBound=true;
       subscriptions.push(onSnapshot(doc(db,'wallets',user.uid),snap=>{economyWallet=snap.data(); publish();},failed));
-      subscriptions.push(onSnapshot(doc(db,'economyRequests',user.uid),snap=>{economyRequest=snap.data(); publish();},failed));
+      subscriptions.push(onSnapshot(doc(db,'economyRequests',user.uid),snap=>{
+        economyRequest=snap.data();
+        publish();
+        resumeDirectSale();
+      },failed));
       subscriptions.push(onSnapshot(doc(db,'system','faMarket'),snap=>{economyMarket=snap.data(); publish();},failed));
     };
     subscriptions.push(onSnapshot(clubRef(),snap=>{
@@ -406,18 +428,22 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     });
   }
   return {
+    resumeDirectSale,
     readGrantNotices:()=>timeout(readGrantNotices(db,activeUid())),
     acknowledgeGrantNotices:notice=>timeout(acknowledgeGrantNotices(db,activeUid(),notice)),
     async economyAction(action) {
       if (season?.engine!==POSITION_ENGINE_VERSION) throw new Error('구단 포인트 기능은 새 시즌부터 이용할 수 있습니다.');
       const path=doc(db,'economyRequests',activeUid());
+      const direct=action.kind==='sell' && config?.browserSales===true;
       const request={id:crypto.randomUUID(),kind:action.kind,key:action.key||'',keys:action.keys||[],
-        amount:action.amount||0,confirmed:!!action.confirmed,market:action.market||'',at:serverTimestamp(),status:'pending'};
+        amount:action.amount||0,confirmed:!!action.confirmed,market:action.market||'',at:serverTimestamp(),status:'pending',
+        ...(direct ? {route:'direct',processed:0,awarded:0,receipt:''} : {})};
       await timeout(runTransaction(db,async tx=>{
         if ((await tx.get(path)).data()?.status==='pending') throw new Error('처리 중인 거래가 있습니다.');
         tx.set(path,request);
       }));
-      return '거래를 접수했습니다.';
+      if (direct) resumeDirectSale(request);
+      return direct ? '판매를 처리하고 있습니다.' : '거래를 접수했습니다.';
     },
     async pastMarkets() {
       const snap=await timeout(getDocsFromServer(query(collection(db,'faHistory'),orderBy('closesAt','desc'),limit(6))));
