@@ -262,6 +262,25 @@ test('expanded seasons have separate sets of 20 cards per club and join draws on
   assert(packFor(enabled,()=>.999,'GK').every(id=>latest.cards.some(card=>card.id===id && card.position==='GK')));
 });
 
+test('Park’s Manchester United cards have S-tier pressing ratings',()=>{
+  const [prior,later,qpr]=catalog.cards.filter(card=>card.sourceQid==='Q50603');
+  for (const [card,overall] of [[prior,90],[later,89]]) {
+    assert.equal(card.tier,'S');
+    assert.equal(card.profile,'pressingMid');
+    assert.equal(card.overall,overall);
+    assert.equal(card.attributes.workRate,20);
+    assert.equal(card.attributes.stamina,20);
+    assert.equal(card.attributes.positioning,18);
+    assert.equal(card.attributes.tackling,15);
+    const weights=Object.entries(catalog.overallProfileWeights[card.profile]);
+    assert.equal(card.overall,Math.round(5*weights.reduce((sum,[key,weight])=>sum+card.attributes[key]*weight,0) /
+      weights.reduce((sum,[,weight])=>sum+weight,0)));
+  }
+  assert.equal(cardSeason(qpr),'2012-13');
+  assert.equal(qpr.tier,'A');
+  assert.equal(qpr.overall,81);
+});
+
 test('manual starter swaps preserve the seats and auto selection keeps locked players',()=>{
   const lineup={...base,roles:Array(11).fill('기본').with(1,'수비 대기')};
   const modified=swapStarters(lineup,1,6,cards);

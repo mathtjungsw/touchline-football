@@ -183,6 +183,7 @@ def build(source, base, labels, translate):
         club["league"]="ENG-PL"
     for card in base["cards"]:
         card["league"]="ENG-PL"
+        labels.apply_card_adjustment(card)
         qid=card["id"].split("-")[-1].upper()
         qid=qid if re.fullmatch("Q[0-9]+",qid) else names.get(normal(card["name"]),(None,))[0]
         if qid:

@@ -86,6 +86,28 @@ CURATED = {
     "Didier Drogba": ("targetForward", {"finishing": 17, "strength": 19, "aerialPlay": 19, "positioning": 17}),
 }
 
+# Keep the two Manchester United editions distinct from the QPR card.
+PARK_UNITED_ATTRIBUTES = {"workRate": 20, "stamina": 20, "positioning": 18, "tackling": 15}
+CARD_ADJUSTMENTS = {
+    "epl-2010-11-q50603": PARK_UNITED_ATTRIBUTES | {
+        "decisions": 18, "passing": 15, "ballControl": 15, "acceleration": 14, "finishing": 14,
+    },
+    "euro-2011-12-q50603": PARK_UNITED_ATTRIBUTES | {"decisions": 17, "acceleration": 13},
+}
+
+
+def overall_for(attributes, profile, position):
+    weight = PROFILE_WEIGHTS.get(profile, WEIGHTS[position])
+    return round(5 * sum(attributes[key] * value for key, value in weight.items()) / sum(weight.values()))
+
+
+def apply_card_adjustment(card):
+    if attributes := CARD_ADJUSTMENTS.get(card["id"]):
+        card["attributes"].update(attributes)
+        card["overall"] = overall_for(card["attributes"], card["profile"], card["position"])
+        card["tier"] = "S"
+
+
 def choose_profile(row, position, goals, assists, noise):
     if row["name"] in CURATED:
         return CURATED[row["name"]][0]
@@ -120,5 +142,5 @@ def rating_for(row, club_rank):
         attributes[attribute] = max(1, min(20, round(estimate)))
     if row["name"] in CURATED:
         attributes.update(CURATED[row["name"]][1])
-    overall = round(5 * sum(attributes[k] * v for k, v in weight.items()) / sum(weight.values()))
+    overall = overall_for(attributes, profile, position)
     return profile, attributes, overall

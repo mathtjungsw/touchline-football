@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 
 import duckdb
 
-from card_ratings import canonical, rating_for
+from card_ratings import apply_card_adjustment, canonical, rating_for
 from names_ko import transliterate
 
 LINEUP = {"GK": 1, "DF": 4, "MF": 4, "FW": 2}
@@ -342,6 +342,8 @@ def build(source, matches, base, season, older_cards=()):
         for i, card in enumerate(tier_order):
             n = len(tier_order)
             card["tier"] = "S" if i < n * .05 else "A" if i < n * .20 else "B" if i < n * .55 else "C"
+    for card in output:
+        apply_card_adjustment(card)
     assert len(output) == len({card["id"] for card in output}) == 1960
     for key, team in teams.items():
         team.pop("matchName")
