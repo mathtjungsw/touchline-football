@@ -124,7 +124,9 @@
     grid-template-columns:minmax(0,1fr);justify-items:center;align-content:start;gap:2px;width:var(--tl-token-width);color:#f2faee;touch-action:manipulation;text-align:center}
   #touchline .tl-token:hover,#touchline .tl-token[aria-pressed="true"]{z-index:3}
   #touchline .tl-marker{width:var(--tl-marker-size);height:var(--tl-marker-size);display:grid;place-items:center;border:2px solid #d2efc6a6;
-    border-radius:50%;background:#163a2a;box-shadow:0 3px 8px #0f291e66;color:#f0fbe9;font-size:16px;font-weight:750;line-height:1}
+    border-radius:50%;background:#163a2a;box-shadow:0 3px 8px #0f291e66;color:#f0fbe9;
+    font-size:clamp(9px,calc(var(--tl-marker-size) * .56),18px);font-weight:750;line-height:1;letter-spacing:0}
+  #touchline .tl-marker.tl-marker-wide{font-size:clamp(8px,calc(var(--tl-marker-size) * .42),14px)}
   #touchline .tl-token[aria-pressed="true"] .tl-marker{background:#d9ffa9;color:#14291d;border-color:#e4ffc8;outline:2px solid #d7ff9c51;outline-offset:1px}
   #touchline .tl-token-details{max-width:100%;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:1px;
     background:#163528f5;padding:2px 2px 3px;border-radius:4px;box-shadow:0 1px 2px #13281a56}
@@ -308,7 +310,6 @@
     #touchline .tl-select{gap:3px}
     #touchline .tl-select select{max-width:68px}
     #touchline .tl-formation{--tl-marker-max:25px;width:calc(100% - 10px);min-height:max(316px,var(--tl-formation-height,0px));margin-inline:5px}
-    #touchline .tl-marker{font-size:14px}
     #touchline .tl-token-label{font-size:10px}
     #touchline .tl-roster{grid-template-columns:repeat(2,minmax(0,1fr))}
     #touchline .tl-overlay{padding-top:64px}
@@ -462,7 +463,6 @@
 #touchline .tl-overlay:has(#tl-club-detail) .tl-dialog{width:min(100%,600px)}
 #touchline .tl-public-formation{--tl-marker-max:27px;min-height:max(330px,var(--tl-formation-height,0px));width:100%;margin:.45rem 0}
 #touchline .tl-public-formation .tl-token{min-height:0;cursor:default}
-#touchline .tl-public-formation .tl-marker{font-size:14px}
 @media(max-width:520px){
   #touchline .tl-player-list th,#touchline .tl-player-list td{font-size:.75rem;padding:.45rem .18rem}
   #touchline .tl-player-list .tl-tier{padding:2px 4px;font-size:.65rem}

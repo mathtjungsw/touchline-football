@@ -271,6 +271,11 @@ function tokenDetails(name,position,meta=[]) {
     (meta.length?'<span class="tl-token-meta">'+meta.map(value=>'<span>'+escape(value)+'</span>').join('')+'</span>':'')+'</span>';
 }
 
+function ratingMarker(overall) {
+  const size=overall>=100 ? ' tl-marker-wide' : '';
+  return '<span class="tl-marker tl-mono'+size+'" aria-hidden="true">'+(overall??'—')+'</span>';
+}
+
 function renderDestinations(formSlots) {
   const {draft,selected,editingPositions}=state;
   const choices=editingPositions ? legalCells(draft,selected).filter(cell=>cell!==formSlots[selected].cell).map(cellSlot) : [];
@@ -340,7 +345,7 @@ function renderLineup() {
   }
   const spots=renderDestinations(formSlots);
   q('#tl-players').innerHTML=formSlots.map((slot,i)=>{
-    const player=cards.get(draft.ids[i]);
+    const player=ownCard(draft.ids[i]);
     const playerName=player?short(player):'빈 자리';
     const role=detailPosition(slot);
     const mismatch=player && player.position!==slot.pos ? ' · 주 포지션 '+POSITION_NAMES[player.position] : '';
@@ -350,8 +355,9 @@ function renderLineup() {
     return '<button type="button" class="tl-token'+(mismatch?' tl-out-of-position':'')+'" data-tier="'+(player?.tier||'')+'" style="'+spotStyle(slot,spots)+'" data-action="pick" data-index="'+i+
       '"'+(state.editingPositions && i>0?' draggable="true"':'')+' aria-pressed="'+(i===state.selected)+'" aria-label="'+
       escape(role+' '+POSITION_DETAIL[role]+' 자리 · '+(player?.nameKo||playerName)+mismatch+
-        (player?' · '+player.tier+' 티어':'')+(level?' · '+level+'강':'')+(pinned?' · 고정됨':''))+'"><span class="tl-marker tl-mono">'+
-      (i+1)+'</span>'+tokenDetails(playerName,role,meta)+'</button>';
+        (player?' · 종합능력치 '+player.overall+' · '+player.tier+' 티어':'')+
+        (level?' · '+level+'강':'')+(pinned?' · 고정됨':''))+'">'+
+      ratingMarker(player?.overall)+tokenDetails(playerName,role,meta)+'</button>';
   }).join('');
   q('#tl-lineup-count').textContent=draft.ids.filter(Boolean).length+' / 11';
   const selectedSlot=formSlots[state.selected];
@@ -516,14 +522,14 @@ async function clubDetail(id,refresh=false) {
       '<div><dt>'+POSITION_NAMES[pos]+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+
       '<div class="tl-pitch tl-formation tl-public-formation" style="--tl-formation-height:'+formationHeight(spots)+'" aria-label="공개 선발 라인업">'+
       '<div class="tl-fieldlines" aria-hidden="true"><div class="tl-midline"></div><div class="tl-circle"></div><div class="tl-box top"></div><div class="tl-box bottom"></div></div>'+
-      strength.players.map(({slot,card},index)=>{
+      strength.players.map(({slot,card})=>{
         const mismatch=card && card.position!==slot.pos;
         const position=detailPosition(slot);
-        const title=(card?.nameKo||'빈 자리')+' · '+position+' '+POSITION_DETAIL[position]+(card?' · '+card.overall+' · '+card.tier+' 티어':'')+
+        const title=(card?.nameKo||'빈 자리')+' · '+position+' '+POSITION_DETAIL[position]+(card?' · 종합능력치 '+card.overall+' · '+card.tier+' 티어':'')+
           (mismatch?' · 주 포지션 '+POSITION_NAMES[card.position]:'');
-        const meta=card ? [card.tier+(mismatch?' *':''),card.overall] : [];
+        const meta=card ? [card.tier+(mismatch?' *':'')] : [];
         return '<div class="tl-token'+(mismatch?' tl-out-of-position':'')+'" data-tier="'+(card?.tier||'')+'" style="'+spotStyle(slot,spots)+
-          '" role="img" aria-label="'+escape(title)+'"><span class="tl-marker">'+(index+1)+'</span>'+
+          '" role="img" aria-label="'+escape(title)+'">'+ratingMarker(card?.overall)+
           tokenDetails(card?short(card):'빈 자리',position,meta)+'</div>';
       }).join('')+'</div><p class="tl-quiet">* 카드의 주 포지션과 배치가 다른 선수</p>';
   } catch {
