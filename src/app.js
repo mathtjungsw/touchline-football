@@ -44,7 +44,7 @@ const state = {
   match:null,selected:0,editingPositions:false,dirty:false,pack:null,busy:false,settling:false,scheduleAll:false,leagueTab:'regular',bracketLevel:0,
   packTab:'inventory',
 };
-let timelineKey = '', statusTimer=0, lastSettleAttempt=-Infinity, dialogOpener, draggedSlot=null;
+let timelineKey = '', statusTimer=0, lastSettleAttempt=-Infinity, settleRetryAt=0, settleFailures=0, handoverTimer, dialogOpener, draggedSlot=null;
 let locked = new Set(), lockUid = '', swapFrom = null;
 let workshopUid='', workshop, trainingPlayer='', trainingSkill='';
 let contractRequest, benchSort='recommended', trainingSeq=0, managerRequest, managerCache, managerSuggestion;
@@ -1201,24 +1201,36 @@ function openFixture(fixtureId,archived=false) {
 async function settle() {
   const season=state.season;
   if (state.settling || !state.club) return;
-  if (!store.scheduleDue?.() && !season?.fixtures.some(f=>!f.cancelled && f.kickoff<=store.clock() && !state.results[f.id])) return;
+  if (!store.scheduleDue?.() && !season?.fixtures.some(f=>!f.cancelled && f.kickoff<=store.clock() && !state.results[f.id])){
+    if(settleFailures){settleFailures=0;settleRetryAt=0;system();}
+    return;
+  }
+  if(performance.now()<settleRetryAt) return;
+  clearTimeout(handoverTimer);
   state.settling=true;
   lastSettleAttempt=performance.now();
   try {
     const pending = await store.settle((done,total,phase)=>{
       if (phase==='device' || phase==='other') system((phase==='other'?'다른 기기에서 정산 중':'밀린 경기 정산 중')+' · '+total+'경기 중 '+done+'경기 저장',done,total);
+      else if (phase==='retry') system('정산 담당 기기를 다시 확인하는 중 · '+total+'경기 중 '+done+'경기 저장',done,total);
       else if (phase==='requesting') system('밀린 경기 정산을 요청하고 있습니다.');
       else system('밀린 경기 처리 중입니다 · '+total+'경기 중 '+done+'경기 완료',done,total);
     });
-    if (!pending) system();
+    if (!pending) {settleFailures=0;settleRetryAt=0;system();}
+    else if(pending.until>store.clock()) handoverTimer=setTimeout(()=>void settle(),Math.max(50,pending.until-store.clock()+80));
     else if (pending.requested && pending.seasonId===state.season?.id) {
       const count=pending.requested.filter(id=>!state.results[id]).length;
       system(count?'공식 결과 대기 · '+count+'경기 · 다른 메뉴를 이용할 수 있습니다.':'');
     }
   } catch(error) {
     console.warn('경기 정산 재시도',error.code||error.message);
+    const quota=error.code==='resource-exhausted' || /quota exceeded/i.test(error.message||'');
+    const retry=quota ? Math.min(900000,60000*2**settleFailures) : Math.min(90000,5000*2**settleFailures);
+    settleFailures=Math.min(8,settleFailures+1);
+    settleRetryAt=performance.now()+retry+Math.random()*1000;
     const progress=q('#tl-system-progress');
-    system(navigator.onLine===false?'연결을 기다리는 중 · '+progress.value+'경기 저장':'경기 결과를 기다리는 중입니다. 잠시 뒤 이어서 처리합니다.');
+    system(quota?'Firebase 요청 한도에 도달했어요. 간격을 두고 정산을 다시 시도합니다.':
+      navigator.onLine===false?'연결을 기다리는 중 · '+progress.value+'경기 저장':'경기 저장에 실패했어요. 다른 기기에서 이어받거나 잠시 뒤 다시 시도합니다.');
   } finally {
     state.settling=false;
     draw();

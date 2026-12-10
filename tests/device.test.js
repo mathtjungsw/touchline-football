@@ -31,8 +31,13 @@ test('one device saves six matches, a new lease holder resumes and each club can
     });
     const params={active,now:Date.now,cards,starters,loadDetails:async()=>{},growth:async()=>({}),findLineup:async()=>lineup,observed:now};
     const run=(index,second=false)=>settleDeviceGame({...params,db:second?other:db,uid:second?'b':'a',tab:second?'two':'one',fixture:fixtures[index]});
-    assert.ok(await run(0));assert.ok(await run(1));assert.equal(await run(2,true),false);
-    await env.withSecurityRulesDisabled(async ctx=>{await setDoc(doc(ctx.firestore(),'seasons/s1/deviceControl/lease'),{uid:'a',tab:'one',generation:2,until:0});});
+    assert.ok(await run(0));assert.ok(await run(1));
+    const lease=doc(db,'seasons/s1/deviceControl/lease');
+    await updateDoc(lease,{uid:'a',tab:'one',mid:'r3m1',step:0,generation:3,until:Date.now()+5000});
+    assert.equal(await run(2,true),false);
+    await assertFails(updateDoc(doc(other,'seasons/s1/deviceControl/lease'),{until:0}));
+    await assertFails(updateDoc(lease,{generation:4,until:Date.now()+5000}));
+    await updateDoc(lease,{until:0});
     for(let i=2;i<6;i++)assert.ok(await run(i,true));
     assert.ok(await run(4));
     assert.equal((await getDoc(doc(db,'seasons/s1'))).data().pending,0);

@@ -1244,12 +1244,29 @@ service cloud.firestore {
           (resource.data.until<=clockMs() || (resource.data.uid==request.auth.uid && resource.data.tab==request.resource.data.tab));
       }
       match /deviceControl/lease {
-        function validLock(c,n){return member() && deviceOn() && !config().get('deviceGamesPaused',false) && current(sid) && c.keys().hasOnly(['uid','tab','until','generation']) &&
-          c.uid==request.auth.uid && c.tab is string && c.tab.size()<=48 && c.generation==n && c.until>clockMs() && c.until<=clockMs()+30000;}
+        // A short lease may only renew when preparation advances, or end when its owner releases it.
+        function validLock(c){
+          let f=matchFixture(sid,c.mid);
+          return member() && deviceOn() && !config().get('deviceGamesPaused',false) && current(sid) &&
+            c.keys().hasOnly(['uid','tab','mid','step','until','generation']) && c.uid==request.auth.uid &&
+            c.tab is string && c.tab.size()<=48 && c.mid is string && f.kickoff<=clockMs() &&
+            c.step is int && c.step>=0 && c.step<=2 && c.generation is int &&
+            c.until>clockMs() && c.until<=clockMs()+6000;
+        }
+        function assign(c,old){
+          let previous=old.get('mid','');
+          return c.generation==old.generation+1 && c.step==0 &&
+            (old.until<=clockMs() || (previous!='' && previous!=c.mid && exists(result(sid,previous))));
+        }
+        function extend(c,old){
+          return changes(['until','step']) && old.uid==request.auth.uid && old.until>clockMs() &&
+            c.step==old.step+1 && c.until>old.until;
+        }
         allow get: if member();
-        allow create: if validLock(request.resource.data,1);
-        allow update: if validLock(request.resource.data,resource.data.generation+1) &&
-          (resource.data.until<=clockMs() || (resource.data.uid==request.auth.uid && resource.data.tab==request.resource.data.tab));
+        allow create: if validLock(request.resource.data) && request.resource.data.step==0 && request.resource.data.generation==1;
+        allow update: if validLock(request.resource.data) && (assign(request.resource.data,resource.data) || extend(request.resource.data,resource.data));
+        allow update: if member() && resource.data.uid==request.auth.uid && changes(['until']) &&
+          resource.data.until>0 && request.resource.data.until==0;
       }
       match /results/{mid} {
         function directSide(c,uid,index){
@@ -1260,7 +1277,7 @@ service cloud.firestore {
         function validDevice(c,f){
           let l=get(deviceLock(sid)).data;
           return member() && deviceOn() && !config().get('deviceGamesPaused',false) && current(sid) && c.device==1 && c.engine=='5' && c.generation==l.generation &&
-            l.uid==request.auth.uid && c.tab==l.tab && l.until>=clockMs() && c.settledAt==request.time &&
+            l.uid==request.auth.uid && c.tab==l.tab && l.get('mid',mid)==mid && l.until>=clockMs() && c.settledAt==request.time &&
             c.keys().hasOnly(['home','away','kickoff','homeLineup','awayLineup','engine','homeGoals','awayGoals','shots','homePossession',
               'events','moves','settledAt','tab','kicks','lineupPolicy','growth','enhancements','versions','device','generation','loans','sequence','broadcastAt']) &&
             c.home==f.home && c.away==f.away && c.kickoff==f.kickoff && f.kickoff<=clockMs() &&

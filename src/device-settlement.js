@@ -1,9 +1,10 @@
-import {collection,doc,getDocFromServer,getDocsFromServer,limit,orderBy,query,runTransaction,serverTimestamp,Timestamp,where} from 'firebase/firestore';
+import {collection,doc,getDocFromServer,getDocsFromServer,limit,orderBy,query,runTransaction,serverTimestamp,Timestamp,updateDoc,where} from 'firebase/firestore';
 import {blankWallet,matchPoints,walletEntry,wearContracts} from './economy.js';
 import {gameSide,matchReceipt} from './device-game.js';
 import {lineupPolicy} from './game.js';
 import {runPreparedMatch} from './browser-match.js';
 
+const LEASE_MS=5000;
 const book=(db,uid)=>doc(db,'matchBooks',uid);
 const ledger=(db,uid,seq)=>doc(book(db,uid),'games',String(seq));
 export function writeMatchProjection(db,tx,uid,owned,wallet) {
@@ -29,15 +30,38 @@ async function calculate(active,fixture,input,cards) {
 export async function settleDeviceGame({db,active,fixture,uid,tab,now,cards,starters,findLineup,loadDetails,growth,observed,onHeld=()=>{}}) {
   const root=doc(db,'seasons',active.id),ref=doc(root,'results',fixture.id), lock=doc(root,'deviceControl','lease');
   const lease=await runTransaction(db,async tx=>{
-    const [saved,held]=await Promise.all([tx.get(ref),tx.get(lock)]);
-    if(saved.exists()) return 'saved';
-    const old=held.data(),at=Math.floor(now());
-    if(old && old.until>at && (old.tab!==tab || old.uid!==uid)){onHeld(old.until);return null;}
-    const value={uid,tab,until:at+20000,generation:(old?.generation||0)+1};
+    const old=(await tx.get(lock)).data();
+    const at=Math.floor(now());
+    if(old?.until>at && (old.tab!==tab || old.uid!==uid)){
+      const finished=old.mid && old.mid!==fixture.id && (await tx.get(doc(root,'results',old.mid))).exists();
+      if(!finished){onHeld(old.until);return null;}
+    }
+    if((await tx.get(ref)).exists()) return 'saved';
+    if(old?.until>at && old.tab===tab && old.uid===uid && old.mid===fixture.id) return old;
+    const value={uid,tab,mid:fixture.id,step:0,until:at+LEASE_MS,generation:(old?.generation||0)+1};
     tx.set(lock,value);return value;
   });
   if(lease==='saved')return true;
   if(!lease)return false;
+  const release=()=>void updateDoc(lock,{...lease,until:0}).catch(()=>{});
+  const extend=async ()=>{
+    const at=Math.floor(now());
+    if(lease.until<=at || lease.until-at>1600 || lease.step>=2) return;
+    const next={...lease,step:lease.step+1,until:at+LEASE_MS};
+    await updateDoc(lock,next);
+    Object.assign(lease,next);
+  };
+  try{
+    const saved=await finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLineup,loadDetails,growth,observed,root,ref,lock,lease,extend});
+    if(!saved) release();
+    return saved;
+  }catch(error){
+    if(error.code!=='resource-exhausted') release();
+    throw error;
+  }
+}
+
+async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLineup,loadDetails,growth,observed,root,ref,lock,lease,extend}){
   const teams=[fixture.home,fixture.away];
   const prepared=await Promise.all(teams.map(async id=>{
     const [lineup,latest,head]=await Promise.all([findLineup(id),getDocsFromServer(query(collection(book(db,id),'versions'),
@@ -51,8 +75,10 @@ export async function settleDeviceGame({db,active,fixture,uid,tab,now,cards,star
     return {side,seq,version:row?.id||'starter'};
   }));
   const input={home:prepared[0].side,away:prepared[1].side};
+  await extend();
   await loadDetails([...input.home.lineup.ids,...input.away.lineup.ids]);
   const calculated=await calculate(active,fixture,input,cards);
+  await extend();
   return runTransaction(db,async tx=>{
     const tabs=fixture.playoff?[]:teams.map(id=>doc(root,'table',id));
     const [saved,current,held,home,away,...table]=await Promise.all([tx.get(ref),tx.get(root),tx.get(lock),

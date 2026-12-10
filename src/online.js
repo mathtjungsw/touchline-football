@@ -254,7 +254,8 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     });
   }
   function failed(err) {
-    error = err.code==='permission-denied' ? '이 구단이나 리그를 볼 권한이 없습니다.' : '서버에서 리그 정보를 불러오지 못했습니다.';
+    error = err.code==='resource-exhausted' || /quota exceeded/i.test(err.message||'') ? 'Firebase 요청 한도에 도달했어요. 잠시 뒤 다시 접속해 주세요.' :
+      err.code==='permission-denied' ? '이 구단이나 리그를 볼 권한이 없습니다.' : '서버에서 리그 정보를 불러오지 못했습니다.';
     loading = false;
     publish();
   }
@@ -784,15 +785,15 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
         for(const f of ordered)group.ids.add(f.id);
         const total=group.ids.size;
         let done=[...group.ids].filter(id=>resultMap[id]).length;
-        if(heldUntil>now()){onProgress(done,total,'other');return {waiting:true};}
+        if(heldUntil>now()){onProgress(done,total,'other');return {waiting:true,until:heldUntil};}
         for(const f of ordered){
           if(activeId()!==active.id || !activeUid()) break;
           onProgress(done,total,'device');
-          const saved=await settleDeviceGame({db,active,fixture:f,uid:activeUid(),tab,now,cards,starters:config.starterIds,
+          const saved=await timeout(settleDeviceGame({db,active,fixture:f,uid:activeUid(),tab,now,cards,starters:config.starterIds,
             observed:noticed.get(active.id+'/'+f.id),loadDetails,onHeld:until=>{heldUntil=until;},
             findLineup:id=>findLineup(active,active.teams?.find(t=>t.id===id)||{id,lineup:defaultLineup(config.starterIds,cards)},f.kickoff),
-            growth:(id,lineup)=>config.trainingEffectiveAt && f.kickoff>=config.trainingEffectiveAt ? workshop.matchGrowth(id,lineup,f.kickoff,true):{}});
-          if(!saved){onProgress(done,total,'other');return {waiting:true};}
+            growth:(id,lineup)=>config.trainingEffectiveAt && f.kickoff>=config.trainingEffectiveAt ? workshop.matchGrowth(id,lineup,f.kickoff,true):{}}));
+          if(!saved){onProgress(done,total,heldUntil>now()?'other':'retry');return {waiting:true,until:heldUntil};}
           done++;onProgress(done,total,'device');
         }
         return;
