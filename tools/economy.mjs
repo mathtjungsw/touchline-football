@@ -4,7 +4,7 @@ import {availableCards,dataset} from '../src/catalog.js';
 import {carriedLineup,defaultLineup,fixtureEngine,lineupPolicy,LIVE_MS,POSITION_ENGINE_VERSION,randomFrom} from '../src/game.js';
 import {growthAt} from '../src/training.js';
 import {compactMatchResult,runPreparedMatch} from '../src/browser-match.js';
-import {applyEconomyRequest,blankWallet,condition,contractLineupFor,madeMarket,matchPoints,SALE_BATCH,SALE_LIMIT,SALE_PRICE,seasonPoints,settleMarket,walletEntry,wearContracts} from '../src/economy.js';
+import {applyEconomyRequest,blankWallet,condition,contractLineupFor,madeMarket,matchPoints,PACK_PRICE,SALE_BATCH,SALE_LIMIT,SALE_PRICE,seasonPoints,settleMarket,walletEntry,wearContracts} from '../src/economy.js';
 
 const cards=new Map(dataset.cards.map(card=>[card.id,card]));
 const initialRandom=()=>randomBytes(16).toString('hex');
@@ -128,7 +128,7 @@ async function finalCredits(db,seasonRef,now) {
   });
 }
 
-async function playerRequest(db,job,seasonRef,config,now) {
+async function playerRequest(db,job,seasonRef,config,now,expectedPackId) {
   const marketRef=db.doc('system/faMarket');
   const uid=job.id;
   const seed=initialRandom();
@@ -138,11 +138,26 @@ async function playerRequest(db,job,seasonRef,config,now) {
       tx.get(marketRef),tx.get(seasonRef),
     ]);
     const request=entry.data(), season=seasonDoc.data();
+    if (expectedPackId && (request?.id!==expectedPackId || request.kind!=='pack')) return;
     if (request?.status!=='pending' || request.route==='direct' || !club.exists ||
         season?.engine!==POSITION_ENGINE_VERSION || season.closedAt) return;
     const receipt=db.doc('economyReceipts/'+uid+'_'+request.id);
     const prior=await tx.get(receipt);
     if (prior.exists) { tx.update(job.ref,prior.data()); return; }
+    if (request.kind==='pack') {
+      const pack='shop-'+request.id;
+      const [charged,sealed]=await Promise.all([tx.get(wallet.ref.collection('ledger').doc(request.id)),
+        tx.get(db.doc('invites/'+club.data().invite+'/packs/'+pack))]);
+      if (charged.exists || sealed.exists || club.data().pastPacks?.includes(pack)) {
+        if (!(charged.get('delta')===-PACK_PRICE && sealed.exists && club.data().pastPacks?.includes(pack))) {
+          throw new Error('기존 팩의 영수증과 지급 기록을 대조해야 합니다.');
+        }
+        const outcome={status:'complete',message:'미개봉 팩 1개를 받았습니다.'};
+        tx.create(receipt,outcome);
+        tx.update(job.ref,outcome);
+        return;
+      }
+    }
     const cardTrade=['renew','upgrade','sell'].includes(request.kind);
     if (cardTrade && season.pending>0 && season.roundFixtures?.some(f=>f.kickoff<=now && (f.home===uid || f.away===uid))) {
       for (const fixture of season.roundFixtures.filter(f=>f.kickoff<=now && (f.home===uid || f.away===uid))) {
@@ -229,6 +244,13 @@ async function marketTick(db,config,active,now) {
     if (next) tx.set(marketRef,next);
     else tx.delete(marketRef);
   });
+}
+
+export async function finishPendingPacks(db,config) {
+  const jobs=await db.collection('economyRequests').where('status','==','pending').get();
+  for (const job of jobs.docs.filter(row=>row.get('kind')==='pack')) {
+    await playerRequest(db,job,db.doc('seasons/'+config.seasonId),config,Date.now(),job.get('id'));
+  }
 }
 
 export async function tickEconomy(db,config,now=Date.now()) {

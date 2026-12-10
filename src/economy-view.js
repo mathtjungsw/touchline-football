@@ -145,8 +145,9 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,op
       record.sold.map(({id,level,price})=>'<p>'+saleDescription(id,level,price)+'</p>').join('')+'</div>');
   }
   const send=action=>perform(async()=>{
+    if (action.kind==='pack') closeDialog();
     const message=await store.economyAction(action);
-    closeDialog();
+    if (action.kind!=='pack') closeDialog();
     system(message,undefined,undefined,false);
   });
   async function pastDialog() {
@@ -182,9 +183,9 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,op
           {kind:'sell',keys:[...selected]},'판매 확정');
         break;
       case 'pack':
-        if (spendable(wallet())<PACK_PRICE) { system('사용 가능한 구단 포인트가 부족합니다.',undefined,undefined,false); break; }
+        if (spendable(wallet())<PACK_PRICE) { system('구매하려면 '+points(PACK_PRICE-spendable(wallet()))+'가 더 필요합니다.',undefined,undefined,false); break; }
         confirm('포인트로 일반 팩 구매','<p>'+points(PACK_PRICE)+'를 사용해 미개봉 카드팩 1개를 받습니다.</p>'+
-          '<p class="tl-quiet">구매 후 '+points(spendable(wallet())-PACK_PRICE)+' · 선수 카드 3장</p>',{kind:'pack'},points(PACK_PRICE)+'로 구매');
+          '<p class="tl-quiet">사용 가능 '+points(spendable(wallet()))+' → 구매 후 '+points(spendable(wallet())-PACK_PRICE)+' · 선수 카드 3장</p>',{kind:'pack'},points(PACK_PRICE)+'로 구매');
         break;
       case 'card': void perform(()=>cardDialog(id)); break;
       case 'renew': confirm('계약 10경기 연장','<p>'+condition(wallet(),id).remaining+'경기 → '+

@@ -17,12 +17,65 @@ import {getFirestore as adminFirestore,Timestamp as AdminTimestamp} from 'fireba
 import {tickEconomy} from '../tools/economy.mjs';
 import {blankWallet} from '../src/economy.js';
 import {settleDirectSale} from '../src/direct-sales.js';
+import {buyPointPack} from '../src/point-packs.js';
 import {compactMatchResult,runPreparedMatch} from '../src/browser-match.js';
 import {dataset} from '../src/catalog.js';
 
 const data=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8')).cards;
 const cards=new Map(data.map(card=>[card.id,card]));
 const owned=createStarter(data);
+
+test('point packs charge once and unlock only the assigned sealed pack without the worker',async()=>{
+  const env=await initializeTestEnvironment({projectId:'demo-touchline-point-shop',firestore:{host:'127.0.0.1',port:8280,
+    rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')}});
+  const seed=fn=>env.withSecurityRulesDisabled(ctx=>fn(ctx.firestore()));
+  const uid='shopper';
+  const a=env.authenticatedContext(uid).firestore(), b=env.authenticatedContext(uid).firestore();
+  const profile=doc(a,'clubs',uid), wallet=doc(a,'wallets',uid);
+  const stock=doc(a,'invites','seat'), sealed=doc(stock,'packs','shop-stock-1');
+  try {
+    await env.clearFirestore();
+    await seed(async db=>{
+      const batch=writeBatch(db);
+      for (const [path,body] of [
+        ['system/league',{seasonId:'s1',browserPacks:true}],['seasons/s1',{engine:'5'}],
+        ['clubs/'+uid,{owned,tickets:0,pendingPack:'',receiptIds:[],pastPacks:[],invite:'seat'}],
+        ['invites/seat',{ownerUid:uid,shopSold:0,shopRemaining:1}],['invites/seat/packs/shop-stock-1',{kind:'points',cards:pack}],
+        ['wallets/'+uid,{...blankWallet(),balance:69,bids:{'1':{amount:30}}}],
+      ]) batch.set(doc(db,path),body);
+      await batch.commit();
+    });
+    const id=crypto.randomUUID();
+    await assert.rejects(buyPointPack(a,uid,id),/부족/);
+    await seed(db=>updateDoc(doc(db,'wallets',uid),{balance:70}));
+    await assertFails(getDoc(sealed));
+    await assertFails(updateDoc(profile,{pastPacks:['shop-stock-1']}));
+    const results=await Promise.all([buyPointPack(a,uid,id),buyPointPack(b,uid,id)]);
+    assert.deepEqual(results,['shop-stock-1','shop-stock-1']);
+    assert.equal((await getDoc(wallet)).get('balance'),30);
+    assert.equal((await getDoc(wallet)).get('ledger').length,1);
+    assert.equal((await getDoc(stock)).get('shopSold'),1);
+    await assertFails(getDoc(sealed));
+    await seed(db=>updateDoc(doc(db,'system','league'),{browserPacks:false}));
+    await assertSucceeds(updateDoc(profile,{pendingPack:'shop-stock-1'}));
+    const received=(await getDoc(sealed)).get('cards');
+    assert.deepEqual(received,pack);
+    const result=applyPack(owned,received);
+    await assertSucceeds(updateDoc(profile,{pendingPack:'',receiptIds:['shop-stock-1'],owned:result.owned,tickets:result.duplicates}));
+    await seed(db=>updateDoc(doc(db,'system','league'),{browserPacks:true}));
+    await seed(db=>updateDoc(doc(db,'wallets',uid),{balance:110}));
+    await assert.rejects(buyPointPack(a,uid,crypto.randomUUID()),/준비 중/);
+    assert.equal((await getDoc(wallet)).get('balance'),110);
+    await seed(async db=>{
+      await updateDoc(doc(db,'invites','seat'),{shopRemaining:2});
+      for(const n of [2,3]) await setDoc(doc(db,'invites/seat/packs/shop-stock-'+n),{kind:'points',cards:pack});
+      await updateDoc(doc(db,'wallets',uid),{balance:70});
+    });
+    const race=await Promise.allSettled([buyPointPack(a,uid,crypto.randomUUID()),buyPointPack(b,uid,crypto.randomUUID())]);
+    assert.equal(race.filter(x=>x.status==='fulfilled').length,1);
+    assert.equal((await getDoc(wallet)).get('balance'),30);
+  } finally { await env.cleanup(); }
+});
 const lineup=defaultLineup(owned,cards);
 const origin=Date.now()-100_000;
 const teams=['alice','bob'].map(id=>({id,name:id,owner:id,lineup}));

@@ -6,6 +6,23 @@ import {rewardDeckId} from '../src/earned-rewards.js';
 const STOCK=128;
 const LOW_STOCK=64;
 
+export async function refillPointPacks(db,config,random,initial=false) {
+  const seats=db.collection('invites');
+  const snapshot=await (initial ? seats : seats.where('shopRemaining','<=',4)).select('shopRemaining').get();
+  const deck=availableCards(config);
+  for (const {ref} of snapshot.docs) {
+    await db.runTransaction(async tx=>{
+      const seat=(await tx.get(ref)).data();
+      const remaining=seat.shopRemaining??0, sold=seat.shopSold??0;
+      if (remaining>4) return;
+      for (let i=remaining+1;i<=12;i++) {
+        tx.create(ref.collection('packs').doc('shop-stock-'+(sold+i)),{kind:'points',cards:packFor(deck,random)});
+      }
+      tx.update(ref,{shopRemaining:12,shopSold:sold});
+    });
+  }
+}
+
 export async function refillEarnedPacks(db,system,config,random,force=false) {
   const day=quizDay(Date.now());
   if (!force && (!config.rewardsFrom || config.rewardStockDay===day)) return;

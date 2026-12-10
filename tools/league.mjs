@@ -10,8 +10,8 @@ import {
 import {addSeasonTitles,matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,playoffResult,seasonCompletedAt,seasonMembers,seasonTitleWinners} from '../src/league.js';
 import {availableCards,cardSeasons,dataset,originalSeason} from '../src/catalog.js';
 import {matchRewardIds} from '../src/earned-rewards.js';
-import {activateRewards,refillEarnedPacks,stageRewards} from './rewards.mjs';
-import {tickEconomy} from './economy.mjs';
+import {activateRewards,refillEarnedPacks,refillPointPacks,stageRewards} from './rewards.mjs';
+import {finishPendingPacks,tickEconomy} from './economy.mjs';
 
 const [, , command, ...argv] = process.argv;
 const args = Object.fromEntries(argv.map(arg => arg.slice(2).split(/=(.*)/s).slice(0,2)));
@@ -96,6 +96,7 @@ async function init() {
   }
   await batch.commit();
   if (initial.data()?.rewardsFrom) await refillEarnedPacks(db,system,initial.data(),random,true);
+  if (initial.data()?.browserPacks) await refillPointPacks(db,initial.data(),random,true);
   console.log('등록할 수 있는 참가 자리 '+count+'개를 준비했습니다.');
 }
 
@@ -229,6 +230,7 @@ async function autoStartSeason() {
     await tickEconomy(db,config.data());
     await rollCompletedSeason(config.data());
   } finally {
+    if (config.data()?.browserPacks) await refillPointPacks(db,config.data(),random);
     if (config.data()?.rewardsFrom) await refillEarnedPacks(db,system,config.data(),random)
       .catch(error=>console.warn('보상 팩 보충 실패:',error.message));
   }
@@ -463,6 +465,14 @@ try {
   else if (command==='watch-economy') await watchEconomy();
   else if (command==='browser-match-test' && emulator) await system.update({browserMatchCalculation:!argv.includes('--disable')});
   else if (command==='browser-sales') await configureBrowserSales();
+  else if (command==='browser-packs') {
+    const config=(await system.get()).data();
+    if (!argv.includes('--disable')) {
+      await refillPointPacks(db,config,random,true);
+      await finishPendingPacks(db,config);
+    }
+    await system.update({browserPacks:!argv.includes('--disable')});
+  }
   else if (command==='activate-economy') {
     await db.runTransaction(async tx=>{
       const cfg=(await tx.get(system)).data();

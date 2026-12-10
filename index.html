@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>터치라인</title>
 <link rel="stylesheet" href="./src/style.css">
@@ -29,6 +29,7 @@
       </button>
     </header>
     <div class="tl-system" id="tl-system" role="status" aria-live="polite" hidden><span id="tl-system-message"></span><progress id="tl-system-progress" max="12" value="0" aria-label="밀린 경기 처리 진행률" hidden></progress></div>
+    <div class="tl-phone-only tl-phone-sections" id="tl-phone-sections" hidden aria-label="하위 메뉴"></div>
     <main class="tl-main">
       <section data-page="start">
         <div class="tl-start">
@@ -46,6 +47,7 @@
         </div>
       </section>
       <section data-page="lineup" hidden>
+        <button class="tl-phone-only tl-next-strip" type="button" data-phone-page="league" id="tl-phone-fixture"></button>
         <div class="tl-pagehead">
           <div><p class="tl-context" id="tl-lineup-context"></p><h1>경기 준비</h1></div>
           <div class="tl-head-actions"><button class="tl-btn" type="button" data-action="auto-lineup">자동 라인업</button><button class="tl-btn tl-primary" type="button" data-action="submit">라인업 제출</button></div>
@@ -57,9 +59,11 @@
               <div class="tl-chips">
                 <label class="tl-select tl-formation-choice">포메이션 <select id="tl-formation-select"></select></label>
                 <button class="tl-btn" type="button" data-action="position-mode" aria-pressed="false" hidden>포지션 수정</button>
+                <button class="tl-btn tl-phone-only" type="button" data-phone-sheet="tactics">전술</button>
               </div>
             </div>
             <section class="tl-coaching" aria-labelledby="tl-coaching-title">
+              <button class="tl-btn tl-phone-close tl-phone-only" type="button" data-phone-close>닫기</button>
               <h3 id="tl-coaching-title">감독 전술</h3>
               <div class="tl-coaching-fields">
                 <label class="tl-select">패스 전개 <select id="tl-tactic-select" aria-describedby="tl-pass-help"><option>균형</option><option value="점유">티키타카</option><option value="다이렉트">다이렉트 패스</option><option>역습</option><option value="측면">측면 전개</option></select></label>
@@ -84,6 +88,7 @@
               <button class="tl-btn" type="button" data-action="reset-positions" hidden>기본 배치로</button>
             </div>
             <div class="tl-pitch-foot">
+              <button type="button" class="tl-phone-only tl-btn" data-phone-reset hidden>기본 배치로</button>
               <span class="tl-quiet" id="tl-lineup-hint">선발 선수를 누른 뒤 후보를 선택해 교체하세요.</span>
               <span class="tl-quiet" id="tl-lineup-saved"></span>
               <span class="tl-status" id="tl-lineup-status" role="status" aria-live="polite"></span>
@@ -94,6 +99,7 @@
               <div id="tl-next-fixture"></div>
             </section>
             <section class="tl-panel tl-side-detail">
+              <button class="tl-btn tl-phone-close tl-phone-only" type="button" data-phone-close>닫기</button>
               <div class="tl-split"><h2>선수 정보</h2><span class="tl-pill tl-neutral" id="tl-position-label">MF</span></div>
               <div id="tl-player-detail"></div>
               <div class="tl-bench" id="tl-bench"></div>
@@ -109,7 +115,9 @@
             <button type="button" class="tl-btn" data-action="roster-view" data-id="list" aria-pressed="false">목록형 보기</button>
             <button type="button" class="tl-btn" data-action="compare">선수 비교</button>
           </div></div>
+          <button type="button" class="tl-btn tl-phone-only" data-phone-sheet="filters">검색·필터·정렬</button>
           <div class="tl-roster-tools">
+            <button type="button" class="tl-btn tl-phone-only tl-phone-close" data-phone-close>적용하고 닫기</button>
             <label class="tl-select">선수 이름 <input type="search" id="tl-roster-search" placeholder="한글 이름 검색"></label>
             <label class="tl-select">정렬 <select id="tl-roster-sort">
               <option value="high">종합능력치 높은 순</option><option value="low">종합능력치 낮은 순</option>
@@ -175,6 +183,8 @@
             <p>유럽 5대 리그 선수 카드 · 팩당 3장</p>
             <button type="button" class="tl-btn tl-primary" data-action="pack-shop" aria-haspopup="dialog">카드팩 구매 <span>100원부터</span></button>
             <button type="button" class="tl-btn" data-action="money-pack" hidden>포인트로 구매 · 40P</button>
+            <p id="tl-point-status" class="tl-status" role="status" hidden></p>
+            <button type="button" class="tl-btn tl-primary" data-action="open-purchase" hidden>구매한 팩 열기</button>
             <p class="tl-shop-note">카드구매 금액은 불우이웃<small>(운영자)</small>를 위해 사용됩니다.</p>
           </div>
         </section>
@@ -218,6 +228,7 @@
           <button type="button" class="tl-btn" data-action="leaders" aria-pressed="false">개인 순위</button>
         </div>
         <div class="tl-league" id="tl-regular">
+          <section id="tl-phone-league-fixture" class="tl-phone-only tl-panel tl-fixture" aria-label="내 구단 경기"></section>
           <section class="tl-panel">
             <div class="tl-panel-head"><h2>리그 순위</h2><span class="tl-quiet" id="tl-table-round">4라운드 종료</span></div>
             <p class="tl-quiet" id="tl-regular-format" hidden>개막 참가 구단은 상대마다 홈 2경기·원정 2경기를 치릅니다.</p>
@@ -308,7 +319,16 @@
         <div class="tl-feedback-posts" id="tl-feedback-posts" aria-label="개선 의견 목록"></div>
         <button type="button" class="tl-btn tl-feedback-more" data-action="feedback-more" hidden>이전 글 더 보기</button>
       </section>
+      <section data-page="more" hidden><div class="tl-pagehead"><h1>더보기</h1></div>
+        <div class="tl-more-menu">
+          <button class="tl-btn" type="button" data-phone-page="economy">지갑·FA 시장</button>
+          <button class="tl-btn" type="button" data-action="settings">구단 설정</button>
+          <button class="tl-btn" type="button" data-phone-page="feedback">개선 의견</button>
+        </div>
+      </section>
     </main>
+    <button type="button" tabindex="-1" aria-label="선택 창 닫기" class="tl-phone-shade tl-phone-only" hidden data-phone-close></button>
+    <nav id="tl-phone-nav" class="tl-phone-only" aria-label="모바일 게임 메뉴" hidden></nav>
     <footer class="tl-credits">선수 명단 <a href="https://github.com/florentfougeres/OpenFootballBase-Data/releases/tag/data-1.38.1" target="_blank" rel="noopener">OpenFootballBase · 위키백과 기여자</a> · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a> · 2011–12 및 2012–13 선발 기록 <a href="https://www.kaggle.com/datasets/hugomathien/soccer" target="_blank" rel="noopener">Hugo Mathien · European Soccer Database</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/" target="_blank" rel="noopener">ODbL 1.0</a>. 구단별 편성과 능력치는 게임용으로 편집했습니다.</footer>
     <div class="tl-overlay" id="tl-overlay" hidden>
       <section class="tl-dialog" role="dialog" aria-modal="true" aria-labelledby="tl-dialog-title" id="tl-dialog"></section>

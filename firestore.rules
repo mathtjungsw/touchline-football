@@ -7,6 +7,8 @@
 // Quiz answers live in an admin-only system document. Clubs only append the key of a correct answer for the current KST day.
 // Economy wallets and request status are club-private. A direct sale binds club, wallet,
 // training cleanup, request progress and an immutable per-batch ledger receipt.
+// A point-pack purchase advances the invite's admin-prepared stock, charges the wallet,
+// grants the next sealed pack and creates a unique private wallet receipt in one commit.
 // The current FA market and completed auctions are member-readable; open bid amounts stay in each wallet.
 // Economy match queues contain immutable requests for a scheduled engine 5 fixture.
 // The trusted verifier pins matchInputs; a member can offer one bounded matchCandidate for it.
@@ -44,6 +46,41 @@ service cloud.firestore {
     function economyRequest(uid) { return /databases/$(db)/documents/economyRequests/$(uid); }
     function saleReceipt(uid,id) { return /databases/$(db)/documents/wallets/$(uid)/ledger/$(id); }
     function emptyWallet() { return {'balance':0,'bids':{},'players':{},'ledger':[]}; }
+    function pointReceipt(uid,id) {
+      let ref = saleReceipt(uid,id);
+      return !exists(ref) && getAfter(ref).data.kind=='pack' && getAfter(ref).data.committed==request.time;
+    }
+    function pointClub(uid,old,c) {
+      let seatAfter = getAfter(seat(old.invite)).data;
+      let pack = 'shop-stock-'+string(seatAfter.shopSold);
+      return c.lastShopId is string && c.lastShopId.matches('[a-f0-9-]{36}') &&
+        pointReceipt(uid,c.lastShopId) && c.pastPacks==old.pastPacks.concat([pack]) &&
+        getAfter(saleReceipt(uid,c.lastShopId)).data.pack==pack;
+    }
+    function pointWallet(uid,old,c) {
+      let id = getAfter(club(uid)).data.lastShopId;
+      let r = getAfter(saleReceipt(uid,id)).data;
+      let available = old.balance-40-old.bids.get('1',{}).get('amount',0)-old.bids.get('2',{}).get('amount',0);
+      let summary = {'kind':'pack','id':id,'label':'일반 카드팩 1개 구매','at':r.at,'delta':-40,'available':available};
+      let prior = old.ledger.size()>19 ? old.ledger[0:19] : old.ledger;
+      return pointReceipt(uid,id) && old.bids.keys().hasOnly(['1','2']) && available>=0 &&
+        c.balance==old.balance-40 && r.available==available && c.ledger==[summary].concat(prior);
+    }
+    function validPackPurchase(uid,id,r) {
+      let profile = get(club(uid)).data;
+      let stock = get(seat(profile.invite)).data;
+      let pack = 'shop-stock-'+string(stock.shopSold+1);
+      return config().get('browserPacks',false) && get(seasonDoc(config().seasonId)).data.engine=='5' &&
+        (!exists(economyRequest(uid)) || get(economyRequest(uid)).data.status!='pending') &&
+        r.keys().hasOnly(['kind','id','label','at','delta','available','pack','committed']) &&
+        id.matches('[a-f0-9-]{36}') && r.id==id && r.kind=='pack' && r.label=='일반 카드팩 1개 구매' &&
+        r.delta==-40 && r.available is int && r.available>=0 && r.committed==request.time &&
+        r.at is int && r.at>=clockMs()-30000 && r.at<=clockMs()+5000 &&
+        r.pack==pack && deck(profile.invite,pack).kind=='points' &&
+        getAfter(club(uid)).data.lastShopId==id && profile.get('lastShopId','')!=id &&
+        getAfter(seat(profile.invite)).data.shopSold==stock.shopSold+1 &&
+        getAfter(wallet(uid)).data.balance==get(wallet(uid)).data.balance-40;
+    }
     function saleProof(uid) {
       let after = getAfter(economyRequest(uid)).data;
       let receipt = saleReceipt(uid,after.receipt);
@@ -195,10 +232,12 @@ service cloud.firestore {
     }
     match /wallets/{uid} {
       allow get: if own(uid) && member();
+      allow update: if own(uid) && changes(['balance','ledger']) && pointWallet(uid,resource.data,request.resource.data);
       allow create: if own(uid) && validSaleWallet(uid,emptyWallet(),request.resource.data,saleProof(uid));
       allow update: if own(uid) && changes(['balance','players','ledger']) &&
         validSaleWallet(uid,resource.data,request.resource.data,saleProof(uid));
       match /ledger/{id} {
+        allow create: if own(uid) && request.resource.data.kind=='pack' && validPackPurchase(uid,id,request.resource.data);
         function validReceipt(r) {
           let pending = get(economyRequest(uid)).data;
           let old = exists(wallet(uid)) ? get(wallet(uid)).data : emptyWallet();
@@ -447,6 +486,10 @@ service cloud.firestore {
       allow create, update: if own(uid) && request.resource.data.keys().hasOnly(['at']) && request.resource.data.at==request.time;
     }
     match /invites/{code} {
+      allow update: if signed() && resource.data.ownerUid==request.auth.uid && get(club(request.auth.uid)).data.invite==code &&
+        changes(['shopSold','shopRemaining']) && resource.data.shopRemaining>0 &&
+        request.resource.data.shopRemaining==resource.data.shopRemaining-1 && request.resource.data.shopSold==resource.data.shopSold+1 &&
+        pointReceipt(request.auth.uid,getAfter(club(request.auth.uid)).data.lastShopId);
       allow get: if signed();
       allow list: if signed() && request.query.limit==1 && resource.data.ownerUid=='';
       allow update: if signed() && changes(['ownerUid']) && resource.data.ownerUid=='' &&
@@ -556,6 +599,7 @@ service cloud.firestore {
       }
       allow get: if own(uid) || operator() || (member() && contractsEnabled());
       allow create: if own(uid) && initial(request.resource.data);
+      allow update: if own(uid) && changes(['lastShopId','pastPacks']) && pointClub(uid,resource.data,request.resource.data);
       allow update: if own(uid) && changes(['owned','lastCardSale']) &&
         validSaleClub(uid,resource.data,request.resource.data,saleProof(uid));
       allow update: if own(uid) && (

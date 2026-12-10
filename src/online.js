@@ -22,6 +22,7 @@ import {acknowledgeGrantNotices,readGrantNotices} from './card-grant-notices.js'
 import {quizDay,quizQuestion,quizRewardId} from './daily-quiz.js';
 import {blankWallet,condition} from './economy.js';
 import {settleDirectSale} from './direct-sales.js';
+import {buyPointPack} from './point-packs.js';
 import {compactMatchResult,runPreparedMatch} from './browser-match.js';
 
 const ACK_LIMIT = 12_000;
@@ -62,6 +63,58 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
   let gifts=[];
   let economyWallet, economyMarket, economyRequest, economyBound=false;
   let directWork;
+  const purchases=new Map();
+  let packStatus='';
+  const purchaseKey=uid=>'touchline:point-pack:'+web.projectId+':'+uid;
+  function purchase(create=false) {
+    const uid=activeUid();
+    if (!uid || !profile || !season) return;
+    if (purchases.has(uid)) return purchases.get(uid);
+    const key=purchaseKey(uid);
+    let id=localStorage.getItem(key);
+    if (!id && !create) return;
+    if (globalThis.navigator?.onLine===false) {
+      packStatus=id?'연결 후 같은 구매를 다시 확인합니다.':'인터넷에 연결한 뒤 구매해 주세요.';
+      publish();
+      return Promise.reject(new Error(packStatus));
+    }
+    if (!id) { id=crypto.randomUUID(); localStorage.setItem(key,id); }
+    const work=(async()=>{
+      try {
+        const pack=await buyPointPack(db,uid,id,now);
+        if (localStorage.getItem(key)===id) localStorage.removeItem(key);
+        if (uid===activeUid()) packStatus='미개봉 팩 1개를 받았습니다.';
+        return pack;
+      } catch (error) {
+        if (error.purchaseDeclined || error.code==='permission-denied') {
+          // A concurrent retry can already have committed this purchase.
+          if (error.code==='permission-denied') {
+            const saved=await getDocFromServer(doc(db,'wallets',uid,'ledger',id));
+            if (saved.exists()) {
+              if (localStorage.getItem(key)===id) localStorage.removeItem(key);
+              if (uid===activeUid()) packStatus='미개봉 팩 1개를 받았습니다.';
+              return saved.data().pack;
+            }
+          }
+          if (localStorage.getItem(key)===id) localStorage.removeItem(key);
+        }
+        if (uid===activeUid()) packStatus=error.purchaseDeclined ? error.message :
+          error.code==='permission-denied'?'구매를 확정하지 못했습니다. 다시 확인해 주세요.':'연결 후 같은 구매를 다시 확인합니다.';
+        throw error;
+      } finally {
+        purchases.delete(uid);
+        if (uid===activeUid()) publish();
+      }
+    })();
+    purchases.set(uid,work);
+    packStatus='구매 확인 중';
+    publish();
+    return work;
+  }
+  function recoverPurchase() {
+    if (config?.browserPacks && season && profile) purchase()?.catch(()=>{});
+  }
+  globalThis.addEventListener?.('online',recoverPurchase);
   const queued=new Set();
   const candidates=new Set();
   let matchInputs={}, matchInputStop;
@@ -137,7 +190,8 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       trainingEnabled:!!config?.trainingEffectiveAt,contractsAt:contracts(),expansionPack:config?.expansionPack,
       rewardsFrom:config?.rewardsFrom || 0,
       titleCounts:config?.titleCounts || {},
-      economy:season?.engine===POSITION_ENGINE_VERSION ? {wallet:economyWallet||blankWallet(),market:economyMarket,request:economyRequest} : null,
+      economy:season?.engine===POSITION_ENGINE_VERSION ? {wallet:economyWallet||blankWallet(),market:economyMarket,request:economyRequest,
+        packStatus,purchasing:purchases.has(activeUid())} : null,
       needsLogin:!activeUid() && !loading, waiting:!!profile && !display?.teams?.some(team=>team.id===activeUid()),
       archives:season ? Array.from({length:season.number-1},(_,i)=>({id:'s'+(season.number-i-1),number:season.number-i-1})) : [],
     });
@@ -165,6 +219,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     boundSeasonId = id;
     seasonSubscriptions.push(onSnapshot(doc(db,'seasons',id),snap=>{
       season = snap.data();
+      recoverPurchase();
       publish();
       resumeDirectSale();
     },failed));
@@ -241,6 +296,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     gifts=[];
     economyWallet=economyMarket=economyRequest=undefined;
     directWork=undefined;
+    packStatus='';
     economyBound=false;
     queued.clear();
     profile = config = undefined;
@@ -266,6 +322,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     };
     subscriptions.push(onSnapshot(clubRef(),snap=>{
       profile = snap.data();
+      recoverPurchase();
       watchEconomy();
       syncRosterSubscription();
       syncSeasonSubscription();
@@ -468,6 +525,10 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     acknowledgeGrantNotices:notice=>timeout(acknowledgeGrantNotices(db,activeUid(),notice)),
     async economyAction(action) {
       if (season?.engine!==POSITION_ENGINE_VERSION) throw new Error('구단 포인트 기능은 새 시즌부터 이용할 수 있습니다.');
+      if (action.kind==='pack' && config?.browserPacks) {
+        await purchase(true);
+        return '미개봉 팩 1개를 받았습니다.';
+      }
       const path=doc(db,'economyRequests',activeUid());
       const direct=action.kind==='sell' && config?.browserSales===true;
       const request={id:crypto.randomUUID(),kind:action.kind,key:action.key||'',keys:action.keys||[],

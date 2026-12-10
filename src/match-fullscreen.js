@@ -36,6 +36,7 @@ export function createMatchFullscreen(root) {
     const prior=expanded;
     expanded=undefined;
     stage.classList.remove('tl-view-expanded');
+    root.dispatchEvent(new CustomEvent('touchline-view-size',{detail:false}));
     stage.removeAttribute('role');
     stage.removeAttribute('aria-modal');
     document.documentElement.classList.remove('tl-view-scroll-lock');
@@ -83,6 +84,7 @@ export function createMatchFullscreen(root) {
     const current={background,scrollX:window.scrollX,scrollY:window.scrollY,native:false,requested:false,lockRequested:false};
     expanded=current;
     stage.classList.add('tl-view-expanded');
+    root.dispatchEvent(new CustomEvent('touchline-view-size',{detail:true}));
     stage.setAttribute('role','dialog');
     stage.setAttribute('aria-modal','true');
     document.documentElement.classList.add('tl-view-scroll-lock');

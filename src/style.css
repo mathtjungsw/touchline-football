@@ -566,3 +566,89 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 @media(prefers-reduced-motion:reduce){
   #touchline .tl-view-overlay :is(.tl-match-scoreboard,.tl-commentary,.tl-controls,.tl-match-fullscreen){transition:none}
 }
+/* The phone shell keeps the pitch and the active tab in the usable viewport. */
+#touchline .tl-phone-only{display:none}
+#touchline .tl-pack-slot{position:relative;isolation:isolate}
+#touchline .tl-pack-slot.tl-s-charge .tl-pack-back{border-color:#f7d783;box-shadow:0 0 18px #eebd54b0}
+#touchline .tl-s-burst .tl-player-card{position:relative;z-index:1}
+#touchline .tl-s-burst::before,#touchline .tl-s-burst::after{content:"";position:absolute;inset:10% -5%;border-radius:50%;pointer-events:none;opacity:0}
+#touchline .tl-s-burst::before{border:3px solid #f7d783;box-shadow:0 0 12px #ffcc60,inset 0 0 7px #ffdc87;animation:tl-gold-ring .6s ease-out}
+#touchline .tl-s-burst::after{inset:-12%;background:repeating-conic-gradient(from 12deg,transparent 0 15deg,#ffdb88 16deg 17deg,transparent 18deg 30deg);mask-image:radial-gradient(ellipse,transparent 38%,black 57%,transparent 72%);animation:tl-gold-ring .56s ease-out}
+@keyframes tl-gold-ring{0%{opacity:0;transform:scale(.67)}18%{opacity:.95}100%{opacity:0;transform:scale(1.27)}}
+@media(prefers-reduced-motion:reduce){#touchline .tl-s-burst::before,#touchline .tl-s-burst::after{animation:none}}
+
+#touchline[data-phone]{--canvas:#101713;--surface:#18211c;--surface-hi:#222e26;--text:#f4f5e9;--muted:#b4c2b5;--line:#39483e;--soft:#2b3d2e;--accent:#c2f68c;--action:#c2f68c;--action-text:#172214;color-scheme:dark;--dock:calc(59px + env(safe-area-inset-bottom,0px));background:var(--canvas);height:100vh;height:100dvh;overflow:hidden}
+#touchline[data-phone] .tl-shell{width:100%;max-width:none;height:100%;margin:0;padding:0;display:flex;flex-direction:column;overflow:hidden;border:0;border-radius:0}
+#touchline[data-phone] .tl-head{order:0;flex:none;min-height:43px;padding:calc(5px + env(safe-area-inset-top,0px)) max(12px,env(safe-area-inset-right)) 5px max(12px,env(safe-area-inset-left));gap:8px;flex-wrap:nowrap}
+#touchline[data-phone] .tl-nav,#touchline[data-phone] .tl-club-meta small{display:none}
+#touchline[data-phone] .tl-brand{gap:7px}
+#touchline[data-phone] .tl-brand-mark{width:28px;height:26px;border-radius:5px}
+#touchline[data-phone] .tl-brand strong{font-family:"Barlow Condensed",sans-serif;font-size:21px}
+#touchline[data-phone] .tl-club{min-width:0;max-width:56%;min-height:32px}
+#touchline[data-phone] .tl-club-meta b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#touchline[data-phone] .tl-phone-only{display:block}
+#touchline[data-phone] .tl-main{order:3;flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain;padding:10px max(10px,env(safe-area-inset-right)) 12px max(10px,env(safe-area-inset-left))}
+#touchline[data-phone] .tl-system{order:1;flex:none;max-height:18dvh;overflow:auto}
+#touchline[data-phone] #tl-phone-nav{order:4;flex:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));height:var(--dock);padding:2px max(4px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(4px,env(safe-area-inset-left));background:#121c16;border-top:1px solid var(--line)}
+#touchline[data-phone] #tl-phone-nav button{appearance:none;border:0;background:none;color:var(--muted);display:grid;gap:2px;place-content:center;justify-items:center;padding:4px 1px;font-size:12px;font-weight:600}
+#touchline[data-phone] #tl-phone-nav svg{width:22px;height:22px}
+#touchline[data-phone] #tl-phone-nav [aria-current=page]{color:var(--accent)}
+#touchline[data-phone] .tl-phone-sections{order:2;display:flex;gap:4px;flex:none;padding:0 10px;border-bottom:1px solid var(--line)}
+#touchline[data-phone] .tl-phone-sections button{flex:1;min-height:38px;background:transparent;color:var(--muted);border:0;border-bottom:2px solid transparent;font-weight:700}
+#touchline[data-phone] .tl-phone-sections [aria-pressed=true]{color:var(--accent);border-color:var(--accent)}
+#touchline[data-phone] .tl-more-menu{display:grid;gap:8px}
+#touchline[data-phone] .tl-more-menu button{text-align:left;padding:14px}
+#touchline[data-phone][data-screen=lineup] .tl-main{padding:0;overflow:hidden}
+#touchline[data-phone] [data-page=lineup]{height:100%;display:flex;flex-direction:column;min-height:0}
+#touchline[data-phone] .tl-next-strip{order:0;flex:none;margin:5px 9px 1px;border:1px solid var(--line);background:var(--surface);border-radius:6px;text-align:left;padding:5px 10px;font-size:12px;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-height:30px}
+#touchline[data-phone] [data-page=lineup] .tl-grid,#touchline[data-phone] [data-page=lineup] .tl-aside{display:contents}
+#touchline[data-phone] [data-page=lineup] .tl-fixture,#touchline[data-phone] [data-page=lineup] .tl-pagehead>div:first-child{display:none}
+#touchline[data-phone] .tl-formation-panel{order:1;flex:1 1 0;overflow:auto;min-height:0;display:flex;flex-direction:column;border:0;border-radius:0;background:var(--canvas)}
+#touchline[data-phone] .tl-formation-panel>.tl-panel-head{position:sticky;top:0;z-index:5;padding:3px 8px;min-height:39px;flex:none;background:var(--canvas);flex-wrap:wrap;gap:0}
+#touchline[data-phone] .tl-formation-panel .tl-panel-head h2{font-size:14px}
+#touchline[data-phone] .tl-formation-panel .tl-chips{gap:4px}
+#touchline[data-phone] .tl-formation-panel .tl-panel-head :is(button,select){font-size:12px;min-height:36px;padding-inline:6px}
+#touchline[data-phone] .tl-formation-choice{font-size:0}
+#touchline[data-phone] #tl-lineup-count{display:none}
+#touchline[data-phone] #tl-formation{flex:1 0 auto;min-height:max(340px,var(--tl-formation-height,0px));width:100%;margin:0;aspect-ratio:auto;border-radius:0;--tl-marker-max:32px;background-image:repeating-linear-gradient(90deg,#ffffff07 0 12.5%,#0000000d 12.5% 25%),radial-gradient(ellipse at center,#39704a,#204e35 78%,#173e2b)}
+#touchline[data-phone] #tl-formation .tl-fieldlines{inset:4% 4%;border-color:#c3d6b18c}
+#touchline[data-phone] #tl-formation .tl-token-label{font-size:clamp(11px,3.25vw,14px);line-height:1.14}
+#touchline[data-phone] #tl-formation .tl-token-position{font-size:10px}
+#touchline[data-phone] #tl-formation .tl-marker{background:#15241bf5;box-shadow:0 2px 5px #08140db0}
+#touchline[data-phone] #tl-formation [aria-pressed=true] .tl-marker{color:#fff;border-color:var(--tier);outline-color:var(--tier)}
+#touchline[data-phone] [data-page=lineup] .tl-pagehead{order:2;flex:none;margin:0;padding:5px 9px;background:var(--surface)}
+#touchline[data-phone] [data-page=lineup] .tl-head-actions{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#touchline[data-phone] [data-page=lineup] .tl-head-actions button{min-height:40px}
+#touchline[data-phone] .tl-pitch-foot{min-height:0;padding:2px 8px;font-size:11px;flex:none}
+#touchline[data-phone] .tl-pitch-foot :empty,#touchline[data-phone] #tl-lineup-saved{display:none}
+#touchline[data-phone] .tl-pitch-foot .tl-quiet{font-size:10px}
+#touchline[data-phone] :is(.tl-coaching,.tl-side-detail,.tl-roster-tools){display:none}
+#touchline[data-phone][data-sheet=tactics] .tl-coaching,#touchline[data-phone][data-sheet=player] .tl-side-detail,#touchline[data-phone][data-sheet=filters] .tl-roster-tools{position:fixed;display:block;z-index:32;left:max(3px,env(safe-area-inset-left));right:max(3px,env(safe-area-inset-right));bottom:var(--dock);max-height:68dvh;overflow:auto;overscroll-behavior:contain;margin:0;padding:14px 14px 12px;border:1px solid #5a6859;border-radius:17px 17px 0 0;background:#18221cfb;box-shadow:0 -12px 40px #07130c66}
+#touchline[data-phone] .tl-phone-close{float:right;margin:0 0 6px 8px;min-height:38px;position:relative;z-index:1}
+#touchline[data-phone] [data-sheet],#touchline[data-phone] .tl-roster-tools label{margin:4px}
+#touchline[data-phone] .tl-phone-shade{position:fixed;inset:0 0 var(--dock);background:#06100952;z-index:31;border:0;width:100%}
+#touchline[data-phone] #tl-bench{max-height:26dvh;overflow:auto}
+#touchline[data-phone] :is(#tl-league-tabs,#tl-pack-tabs){position:sticky;top:-10px;z-index:4;display:flex;gap:3px;flex-wrap:nowrap;padding:4px 0;background:var(--canvas);margin-bottom:8px}
+#touchline[data-phone] :is(#tl-league-tabs,#tl-pack-tabs) button{flex:1;font-size:12px;white-space:normal;padding:3px 4px}
+#touchline[data-phone] :is(#tl-league-tabs,#tl-pack-tabs) [aria-pressed=true]{background:var(--action);color:var(--action-text)}
+#touchline[data-phone] .tl-overlay{position:fixed;inset:0;z-index:45;place-items:center;padding:12px}
+#touchline[data-phone] .tl-overlay .tl-dialog{max-height:calc(100dvh - 30px);overscroll-behavior:contain}
+#touchline[data-phone]:has(.tl-view-expanded) :is(#tl-phone-nav,.tl-phone-sections){visibility:hidden}
+#touchline[data-phone] .tl-roster-tools input{font-size:16px}
+#touchline[data-phone] .tl-formation-panel .tl-panel-head .tl-lockup{flex:0 1 auto}
+#touchline[data-phone] .tl-formation-panel .tl-panel-head .tl-chips{margin-left:auto}
+#touchline[data-phone] #tl-formation{min-height:max(340px,calc(var(--tl-formation-height,0px) * 1.1))}
+#touchline[data-phone] #tl-formation .tl-token-details{background:#12241a80;border-radius:4px;text-shadow:0 1px 2px #132417}
+#touchline[data-phone] .tl-credits{margin-top:19px;padding:12px 2px;border-top:1px solid var(--line)}
+#touchline[data-phone] #tl-phone-league-fixture{padding:12px;background:radial-gradient(ellipse at 8% 30%,#32523a,#18271d 52%,#111b15);border-color:#465747}
+#touchline[data-phone] #tl-phone-league-fixture .tl-kick{font-size:32px}
+#touchline[data-phone] .tl-player-identity{display:grid;grid-template-columns:46px minmax(0,1fr);gap:9px;align-items:center;margin:8px 0}
+#touchline[data-phone] .tl-player-identity .tl-card-art{width:46px;height:52px;min-height:0}
+#touchline[data-phone] .tl-player-identity b{font-size:19px;display:block}
+#touchline[data-phone] #tl-player-detail:has(.tl-player-identity)>.tl-profile{display:none}
+#touchline[data-phone] #tl-pack-inventory-view:has(#tl-pack-result:not([hidden])) .tl-packs{order:-1}
+#touchline[data-phone] #tl-pack-inventory-view{display:flex;flex-direction:column;gap:10px}
+#touchline[data-phone] #tl-pack-result:has([data-tier=S]){grid-template-columns:repeat(3,minmax(0,1fr))}
+#touchline[data-phone] #tl-pack-result .tl-pack-slot:has([data-tier=S]){grid-column:1/-1;width:min(66%,250px);justify-self:center}
+#touchline[data-phone] #tl-pack-result .tl-pack-slot:has([data-tier=S]) .tl-player-card{border:2px solid #e6c06b;background:linear-gradient(150deg,#493d29,#1d251e 75%);box-shadow:0 0 18px #d5a33e55}
+@media(max-height:540px){#touchline[data-phone]{--dock:calc(47px + env(safe-area-inset-bottom,0px))}#touchline[data-phone] #tl-phone-nav svg{width:16px;height:16px}}
