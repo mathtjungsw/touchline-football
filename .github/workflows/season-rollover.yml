@@ -4,6 +4,14 @@ on:
   schedule:
     - cron: '3-58/5 * * * *'
   workflow_dispatch:
+    inputs:
+      operation:
+        description: 리그 운영 작업
+        type: choice
+        default: auto-start
+        options:
+          - auto-start
+          - device-games
 
 concurrency:
   group: touchline-season-rollover
@@ -34,4 +42,7 @@ jobs:
           project_id: tinywebdbstart-264506
           workload_identity_provider: projects/818894313514/locations/global/workloadIdentityPools/touchline-season-runner/providers/github
           service_account: touchline-season@tinywebdbstart-264506.iam.gserviceaccount.com
-      - run: node tools/league.mjs auto-start --project=tinywebdbstart-264506
+      - if: github.event_name == 'workflow_dispatch' && inputs.operation == 'device-games'
+        run: node tools/league.mjs device-games --project=tinywebdbstart-264506
+      - if: github.event_name != 'workflow_dispatch' || inputs.operation != 'device-games'
+        run: node tools/league.mjs auto-start --project=tinywebdbstart-264506
