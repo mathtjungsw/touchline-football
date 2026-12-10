@@ -168,7 +168,7 @@ function renderStart() {
   q('#tl-start-mode').textContent=store.online ? '온라인 리그' : '내 컴퓨터 · 연습 리그';
   q('#tl-start-title').textContent=state.loading ? '리그 불러오는 중' : state.needsLogin ? '구단에 로그인하세요' : '구단을 만들어 보세요';
   q('#tl-start-description').textContent=state.error ||
-    (state.needsLogin ? 'Google로 로그인하면 구단을 등록할 수 있습니다.' : '구단을 등록하면 C티어 선수 15명으로 시작합니다.');
+    (state.needsLogin ? 'Google로 로그인하면 구단을 등록할 수 있습니다.' : '구단을 등록하면 포지션별 종합능력치가 낮은 C등급 선수 중 15명을 무작위로 받습니다.');
   q('#tl-register-form').hidden=!!(state.loading || state.needsLogin || state.error);
   q('[data-action=login]').hidden=!state.needsLogin;
 }

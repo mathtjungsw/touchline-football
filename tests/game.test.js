@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {
   applyPack, autoLineup, ballAt, carriedLineup, createStarter, defaultLineup, editFormation, ENGINE_VERSION, fixtureEngine, latestLineup, lineupPolicy, LIVE_MS, liveSeconds,
-  makeSeason, MATCH_SECONDS, matchState, nextMatchSlot, packFor, planOnlineRound, roundKickoff,
+  makeSeason, MATCH_SECONDS, matchState, nextMatchSlot, packFor, planOnlineRound, randomFrom, roundKickoff,
   scoreAt, seasonFinished, simulateMatch, slots, standings, swapStarters, validateLineup,
 } from '../src/game.js';
 import {createLocalStore} from '../src/local.js';
@@ -20,11 +20,32 @@ import {matchRewardIds,unopenedRewards} from '../src/earned-rewards.js';
 import {QUIZ_CYCLE,QUIZ_TOPICS,quizDay,quizQuestion,quizRewardId} from '../src/daily-quiz.js';
 import {applyEconomyRequest,blankWallet,condition,heldPoints,settleMarket,spendable,wearContracts} from '../src/economy.js';
 import {bestAssignments,detailPosition} from '../src/player-positions.js';
+import {drawStarterSquad} from '../src/starter-squad.js';
 
 const dataset=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8'));
 const data=dataset.cards;
 const cards=new Map(data.map(card=>[card.id,card]));
 const starter=createStarter(data);
+
+test('random starter squads cover a 4-4-2 with fifteen different low-rated C players',()=>{
+  const deck=catalog.cards,map=new Map(deck.map(p=>[p.id,p])),caps={};
+  for(const pos of ['GK','DF','MF','FW']){
+    const sorted=deck.filter(c=>c.tier==='C' && c.position===pos).sort((a,b)=>a.overall-b.overall);
+    caps[pos]=sorted[Math.ceil(sorted.length/5)-1].overall;
+  }
+  const groups=new Set();
+  for(let seed=0;seed<32;seed++){
+    const ids=drawStarterSquad(deck,randomFrom('starter-'+seed));
+    const squad=ids.map(id=>map.get(id)),lineup=defaultLineup(ids,map);
+    assert.equal(new Set(squad.map(c=>c.name)).size,15);
+    assert.deepEqual(['GK','DF','MF','FW'].map(pos=>squad.filter(c=>c.position===pos).length),[2,5,5,3]);
+    assert.ok(squad.every(c=>c.tier==='C' && c.overall<=caps[c.position]));
+    assert.ok(validateLineup(lineup,ids,map));
+    assert.deepEqual(lineup.ids.map(id=>map.get(id).scouting.main),['GK','LB','CB','CB','RB','LM','CM','CM','RM','ST','ST']);
+    groups.add(ids.join(','));
+  }
+  assert.equal(groups.size,32);
+});
 
 test('finite contracts and card transactions share a balance and preserve sealed pack receipts',()=>{
   const candidate=catalog.cards.find(card=>card.tier==='C' && !starter.includes(card.id));
@@ -814,7 +835,8 @@ test('local club, one-time packs, backlog recovery and season name history survi
   assert.equal(save.club.name,'한강');
   await a.openPack('welcome');
   await assert.rejects(a.openPack('welcome'));
-  await a.saveLineup({...base,tactic:'점유'});
+  const initialLineup=save.season.teams.find(t=>t.id==='local').lineup;
+  await a.saveLineup({...initialLineup,tactic:'점유'});
   await a.changeNames({name:'한강 FC',owner:'새 구단주'});
   assert.equal(save.club.name,'한강');
   const first=save.season.fixtures[0];
@@ -824,7 +846,7 @@ test('local club, one-time packs, backlog recovery and season name history survi
   assert.deepEqual(progress.at(-1),[4,4]);
   const result=save.results[first.id];
   assert(result);
-  await a.saveLineup({...base,tactic:'역습'});
+  await a.saveLineup({...initialLineup,tactic:'역습'});
   await a.settle(()=>{throw new Error('Already processed');});
   assert.deepEqual(save.results[first.id],result);
   let reopened;

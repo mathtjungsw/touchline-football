@@ -498,13 +498,15 @@ service cloud.firestore {
         return changes(['members']) && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([uid]) &&
           m.at==old.at && (m.diff(old).affectedKeys().hasOnly(['nextName','nextOwner','effectiveSeason']) &&
           m.nextName==c.nextName && m.nextOwner==c.nextOwner && m.effectiveSeason==n+1 ||
-          old.get('effectiveSeason',n+1)<=n && m=={'name':old.nextName,'owner':old.nextOwner,'at':old.at} && m.name==c.name && m.owner==c.owner);
+          old.get('effectiveSeason',n+1)<=n && m.keys().hasOnly(['name','owner','at','startingIds']) &&
+          m.get('startingIds',[])==old.get('startingIds',[]) && m.name==old.nextName && m.owner==old.nextOwner && m.name==c.name && m.owner==c.owner);
       }
       allow update: if member() && deviceOn() && scheduleName(request.auth.uid);
       function memberEntry(uid) {
         let c = getAfter(club(uid)).data;
         let entry = request.resource.data.members[uid];
-        return request.resource.data.keys().hasOnly(['members']) && entry.keys().hasOnly(['name','owner','at']) &&
+        return request.resource.data.keys().hasOnly(['members']) && entry.keys().hasOnly(['name','owner','at','startingIds']) &&
+          entry.get('startingIds',[])==c.get('startingIds',[]) &&
           entry.name==c.name && entry.owner==c.owner && entry.at==c.createdAt;
       }
       allow get: if member() || operator();
@@ -787,9 +789,11 @@ service cloud.firestore {
           newHead.ids==submitted.lineup.ids && submitted.at==request.time;
       }
       function initial(c) {
-        return c.keys().hasOnly(['name','owner','nextName','nextOwner','invite','owned','tickets','receiptIds','pastPacks','pendingPack','createdAt']) &&
+        let assigned=get(seat(c.invite)).data;
+        return c.keys().hasOnly(['name','owner','nextName','nextOwner','invite','owned','tickets','receiptIds','pastPacks','pendingPack','createdAt','startingIds']) &&
           names(c.name,c.owner) && c.nextName=='' && c.nextOwner=='' &&
-          c.invite is string && c.owned==config().starterIds && c.tickets==0 && c.receiptIds==[] && c.pastPacks==[] &&
+          c.invite is string && c.owned==assigned.get('startingIds',config().starterIds) &&
+          c.get('startingIds',[])==assigned.get('startingIds',[]) && c.tickets==0 && c.receiptIds==[] && c.pastPacks==[] &&
           c.pendingPack=='' && c.createdAt==request.time &&
           get(seat(c.invite)).data.ownerUid=='' && getAfter(seat(c.invite)).data.ownerUid==uid;
       }

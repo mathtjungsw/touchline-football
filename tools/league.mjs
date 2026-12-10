@@ -12,6 +12,7 @@ import {availableCards,cardSeasons,dataset,originalSeason} from '../src/catalog.
 import {matchRewardIds} from '../src/earned-rewards.js';
 import {activateRewards,refillEarnedPacks,refillPointPacks,stageRewards} from './rewards.mjs';
 import {enableDeviceGames} from './device-games.mjs';
+import {drawStarterSquad} from '../src/starter-squad.js';
 import {finishPendingPacks,tickEconomy} from './economy.mjs';
 
 const [, , command, ...argv] = process.argv;
@@ -95,7 +96,7 @@ async function init() {
   const batch = db.batch();
   const codes = Array.from({length:count},()=>emulator ? 'touchline-test-'+randomBytes(7).toString('hex') : randomBytes(16).toString('hex'));
   for (const code of codes) {
-    batch.create(db.doc('invites/'+code),{ownerUid:''});
+    batch.create(db.doc('invites/'+code),{ownerUid:'',startingIds:drawStarterSquad(deck,random)});
     batch.create(db.doc('invites/'+code+'/packs/welcome'),{kind:'welcome',cards:packFor(deck,random)});
     prepareSeasonPacks(batch,code,initial.data()?.seasonId || 's1',format,deck,initial.data()?.rewardsFrom);
   }
@@ -103,6 +104,16 @@ async function init() {
   if (initial.data()?.rewardsFrom) await refillEarnedPacks(db,system,initial.data(),random,true);
   if (initial.data()?.browserPacks) await refillPointPacks(db,initial.data(),random,true);
   console.log('등록할 수 있는 참가 자리 '+count+'개를 준비했습니다.');
+}
+
+async function prepareStarterSquads() {
+  const count=await db.runTransaction(async tx=>{
+    const [cfg,seats]=await Promise.all([tx.get(system),tx.get(db.collection('invites').where('ownerUid','==',''))]);
+    const deck=availableCards(cfg.data()),unassigned=seats.docs.filter(row=>!row.get('startingIds'));
+    for(const seat of unassigned)tx.update(seat.ref,{startingIds:drawStarterSquad(deck,random)});
+    return unassigned.length;
+  });
+  console.log('신규 참가 자리 '+count+'개의 시작 선수단을 준비했습니다.');
 }
 
 async function pastTitleCounts(tx,number,now) {
@@ -158,7 +169,7 @@ async function startSeason(expectedSeasonId) {
     const entries = (id,fixture)=>previousDoc.ref.collection('lineups').doc(id).collection('entries')
       .where('at','<',Timestamp.fromMillis(fixture.kickoff)).orderBy('at','desc').limit(1);
     const fallback = (id,kickoff)=>carriedLineup(previous,id,kickoff)?.lineup ||
-      previous.teams?.find(team=>team.id===id)?.lineup || defaultLineup(current.starterIds,cards);
+      previous.teams?.find(team=>team.id===id)?.lineup || defaultLineup(roster.data()?.members?.[id]?.startingIds||current.starterIds,cards);
     const missing = await Promise.all(started.filter(f=>!results[f.id]).map(async fixture=>{
       const [home,away] = await Promise.all([tx.get(entries(fixture.home,fixture)),tx.get(entries(fixture.away,fixture))]);
       const match = playoffResult(simulateMatch(previous,fixture,home.docs[0]?.data().lineup || fallback(fixture.home,fixture.kickoff),
@@ -205,7 +216,7 @@ async function startSeason(expectedSeasonId) {
     for (const doc of people) {
       const club = doc.data();
       const name = club.nextName||club.name, owner=club.nextOwner||club.owner;
-      enrolled[doc.id]={name,owner,at:club.createdAt};
+      enrolled[doc.id]={name,owner,at:club.createdAt,...(club.startingIds?{startingIds:club.startingIds}:{})};
       const pastPacks = new Set(club.pastPacks);
       if (previous && !current.rewardsFrom) for (const count of (previous.format>=2 ? [4] : MILESTONES)) {
         const id = 'g-'+previous.id+'-'+count;
@@ -483,6 +494,7 @@ async function configureBrowserSales() {
 
 try {
   if (command==='init') await init();
+  else if(command==='starter-draw')await prepareStarterSquads();
   else if (command==='start') await startSeason();
   else if (command==='auto-start') await autoStartSeason();
   else if (command==='tick-economy') await tickEconomy(db,(await system.get()).data());

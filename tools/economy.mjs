@@ -57,7 +57,7 @@ async function officialMatch(db,seasonRef,job,config,now) {
         tx.get(projectWallet(db,uid)),fixture.playoff?null:tx.get(stat)]);
       const owned=profile.data().owned;
       const list=submitted.docs[0]?.data().lineup || carriedLineup(season,uid,fixture.kickoff)?.lineup ||
-        defaultLineup(config.starterIds,cards);
+        defaultLineup(profile.data().startingIds||config.starterIds,cards);
       const account=wallet.data()||blankWallet();
       const {lineup,loans}=contractLineupFor(list,owned,cards,account,config.starterIds);
       const profiles=lineup.ids.filter(id=>!loans.includes(id)).map(id=>playerRef(db,uid,id));

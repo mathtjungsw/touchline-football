@@ -7,6 +7,7 @@ import {quizDay,quizQuestion,quizRewardId} from './daily-quiz.js';
 import {addSeasonTitles,seasonTitleWinners} from './league.js';
 import {applyEconomyRequest,blankWallet,condition,contractLineupFor,eligibleForPoints,madeMarket,matchPoints,SALE_BATCH,SALE_PRICE,seasonPoints,settleMarket,walletEntry,wearContracts} from './economy.js';
 import {dataset as catalog} from './catalog.js';
+import {drawStarterSquad} from './starter-squad.js';
 
 const KEY = 'touchline-local-v1';
 const LEAGUE = [
@@ -201,7 +202,7 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
     async register({name,owner}) {
       await edit(saved => {
         if (saved) return [null];
-        const club = {name,owner,nextName:'',nextOwner:'',owned:starters,tickets:0,receiptIds:[],pastPacks:[]};
+        const club = {name,owner,nextName:'',nextOwner:'',owned:drawStarterSquad(dataset),tickets:0,receiptIds:[],pastPacks:[]};
         const season = makeSeason(1,teamList(club,1),clock());
         const savedGame={version:1,offset:0,club,seasons:[season],lineups:{},results:{},
           ...(earnedRewards?{rewardsFrom:Math.floor(clock())}:{})};

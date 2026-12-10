@@ -214,7 +214,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
   const namesFor=p=>p?.effectiveSeason && season?.number>=p.effectiveSeason ? {name:p.nextName,owner:p.nextOwner} : {name:p?.name,owner:p?.owner};
   const teamsFor = (roster,cutoff = Infinity) => Object.entries(roster)
     .filter(([,p])=>p.at.toMillis()<cutoff)
-    .map(([id,p])=>({id,...namesFor(p),joinedAt:p.at.toMillis(),lineup:defaultLineup(config.starterIds,cards)}));
+    .map(([id,p])=>({id,...namesFor(p),joinedAt:p.at.toMillis(),lineup:defaultLineup(p.startingIds||config.starterIds,cards)}));
   const currentTeams = (active,roster)=>{
     const admitted = new Set(seasonMembers(active,roster));
     return teamsFor(roster).filter(team=>admitted.has(team.id));
@@ -251,7 +251,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       if(!entry?.effectiveSeason || s.data()?.number<entry.effectiveSeason || !c.exists())return;
       const next={name:entry.nextName,owner:entry.nextOwner};
       tx.update(clubRef(),{...next,nextName:'',nextOwner:''});
-      tx.update(rosterRef,{['members.'+uid]:{...next,at:entry.at}});
+      tx.update(rosterRef,{['members.'+uid]:{...next,at:entry.at,...(entry.startingIds?{startingIds:entry.startingIds}:{})}});
     });
   }
   function publish() {
@@ -370,7 +370,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       const uid = activeUid();
       if (uid && profile?.createdAt && !members[uid] && !enrollment) {
         const {name,owner,createdAt:at} = profile;
-        enrollment = setDoc(rosterRef,{members:{[uid]:{name,owner,at}}},{merge:true})
+        enrollment = setDoc(rosterRef,{members:{[uid]:{name,owner,at,...(profile.startingIds?{startingIds:profile.startingIds}:{})}}},{merge:true})
           .catch(err=>{ if (err.code!=='permission-denied') failed(err); })
           .finally(()=>{ enrollment=undefined; });
       }
@@ -540,7 +540,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     });
     if (!claimed) return false;
     let [home,away] = await Promise.all([fixture.home,fixture.away].map(teamId=>findLineup(active,
-      active.teams?.find(team=>team.id===teamId) || {id:teamId,lineup:defaultLineup(config.starterIds,cards)},fixture.kickoff)));
+      active.teams?.find(team=>team.id===teamId) || {id:teamId,lineup:defaultLineup(members[teamId]?.startingIds||config.starterIds,cards)},fixture.kickoff)));
     if (contracts() && fixture.kickoff>=contracts()) {
       [home,away]=await Promise.all([home,away].map(async (lineup,index)=>{
         const uid=index?fixture.away:fixture.home;
@@ -752,13 +752,16 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
             const [existing,seat] = await Promise.all([tx.get(profileRef),tx.get(candidate.ref)]);
             if (existing.exists()) return true;
             if (!seat.exists() || seat.data().ownerUid!=='') return false;
-            if(config.deviceGames) writeMatchProjection(db,tx,uid,config.starterIds,null);
+            const startingIds=seat.data().startingIds;
+            const owned=startingIds||config.starterIds;
+            const starterInfo=startingIds?{startingIds}:{};
+            if(config.deviceGames) writeMatchProjection(db,tx,uid,owned,null);
             tx.update(candidate.ref,{ownerUid:uid});
             tx.set(profileRef,{
-              name,owner,nextName:'',nextOwner:'',invite:candidate.id,owned:config.starterIds,tickets:0,
+              name,owner,nextName:'',nextOwner:'',invite:candidate.id,owned,...starterInfo,tickets:0,
               receiptIds:[],pastPacks:[],pendingPack:'',createdAt:serverTimestamp(),
             });
-            tx.set(rosterRef,{members:{[uid]:{name,owner,at:serverTimestamp()}}},{merge:true});
+            tx.set(rosterRef,{members:{[uid]:{name,owner,at:serverTimestamp(),...starterInfo}}},{merge:true});
             return true;
           }));
           if (registered) return;
@@ -855,7 +858,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
             const work=settleDeviceGame({db,active,fixture:f,uid:activeUid(),tab,now,cards,starters:config.starterIds,
               cache:{scope:scope(),inputs},owns,
               observed:noticed.get(active.id+'/'+f.id),loadDetails,onHeld:until=>{heldUntil=until;},
-              findLineup:id=>findLineup(active,active.teams?.find(t=>t.id===id)||{id,lineup:defaultLineup(config.starterIds,cards)},f.kickoff),
+              findLineup:id=>findLineup(active,active.teams?.find(t=>t.id===id)||{id,lineup:defaultLineup(members[id]?.startingIds||config.starterIds,cards)},f.kickoff),
               growth:(id,lineup)=>config.trainingEffectiveAt && f.kickoff>=config.trainingEffectiveAt ? workshop.matchGrowth(id,lineup,f.kickoff,true):{}});
             gamesRunning.set(key,work);work.finally(()=>gamesRunning.delete(key)).catch(()=>{});
           }
