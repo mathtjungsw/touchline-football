@@ -1,11 +1,11 @@
 import { initializeApp } from 'firebase/app';
 import {
-  browserLocalPersistence, connectAuthEmulator, getAuth, GoogleAuthProvider, onAuthStateChanged,
+  browserLocalPersistence, browserPopupRedirectResolver, indexedDBLocalPersistence, connectAuthEmulator, initializeAuth, GoogleAuthProvider, onAuthStateChanged,
   setPersistence, signInAnonymously, signInWithPopup, signOut,
 } from 'firebase/auth';
 import {
   addDoc, collection, connectFirestoreEmulator, doc, documentId, getDocFromServer, getDocsFromServer,
-  getFirestore, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, startAfter,
+  initializeFirestore, persistentLocalCache, persistentMultipleTabManager, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, startAfter,
   Timestamp, updateDoc, where,
 } from 'firebase/firestore';
 import {
@@ -27,6 +27,7 @@ import {seasonPrizes} from './season-prizes.js';
 import {collectGameCredits,settleDeviceGame,writeMatchProjection} from './device-settlement.js';
 import {buyPointPack} from './point-packs.js';
 import {compactMatchResult,runPreparedMatch} from './browser-match.js';
+import {readLocal,writeLocal,resultStore,withLocalTurn} from './match-sync.js';
 
 const ACK_LIMIT = 12_000;
 const LEASE_MS = 24_000;
@@ -49,8 +50,9 @@ function timeout(promise) {
 export function createOnlineStore(dataset,loadDetails=async()=>{}) {
   const web = emulator ? {projectId:emulatorProject,apiKey:'touchline-emulator-key',authDomain:emulatorProject+'.firebaseapp.com'} : firebaseConfig;
   const app = initializeApp(web);
-  const auth = getAuth(app);
-  const db = getFirestore(app);
+  const auth = initializeAuth(app,{persistence:[browserLocalPersistence,indexedDBLocalPersistence],
+    popupRedirectResolver:browserPopupRedirectResolver});
+  const db = initializeFirestore(app,globalThis.indexedDB ? {localCache:persistentLocalCache({tabManager:persistentMultipleTabManager()})} : {});
   if (emulator) {
     connectAuthEmulator(auth,'http://127.0.0.1:9299',{disableWarnings:true});
     connectFirestoreEmulator(db,'127.0.0.1',8280);
@@ -65,15 +67,34 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
   let members = {}, rosterStop, enrollment, rosterReady = false;
   let gifts=[];
   let economyWallet, economyMarket, economyRequest, economyBound=false;
-  let directWork,creditWork,bookStop,bookSeq=0,creditRetry=0;
+  let directWork,creditWork,bookStop,bookSeq=0,bookReady=false,creditRetry=0;
+  const scope=()=> 'touchline:v2/'+web.projectId+'/'+activeUid();
+  const gamesRunning=new Map(),inputs=new Map(),records=new Map();
+  const recordFor=id=>{
+    const key=scope()+'/'+id;
+    if(!records.has(key))records.set(key,resultStore(db,scope(),id));
+    return records.get(key);
+  };
+  let seasonConfirmed=false,resultsReady=false,syncGeneration=0,syncTimer,syncFailures=0;
   const noticed=new Map();
   let group,heldUntil=0;
   function credits(force=false) {
     const uid=activeUid();
-    if(!uid || !profile || !config?.deviceGames || (!force && (!bookSeq || (economyWallet?.paidGameSeq||0)>=bookSeq || performance.now()<creditRetry)))return;
+    if(!uid || !profile || !config?.deviceGames)return;
+    if(creditWork)return creditWork;
+    if(!force && (!bookReady || !bookSeq || (economyWallet?.paidGameSeq||0)>=bookSeq || performance.now()<creditRetry))return;
+    const key=scope()+'/next-credit',waiting=readLocal(key);
+    if(waiting && waiting.ready>now() && bookReady && waiting.head===bookSeq && (economyWallet?.gameSeq||0)>=waiting.seq)return;
     if(!creditWork) {
       creditRetry=performance.now()+7000;
-      creditWork=collectGameCredits(db,uid,now).finally(()=>{creditWork=undefined;});
+      const head=bookSeq;
+      const collect=async()=>{
+        const next=await collectGameCredits(db,uid,now,force || !bookReady ? undefined : head);
+        writeLocal(key,next?.ready?{...next,head}:null);
+      };
+      const work=force ? collect() : withLocalTurn(key+'/owner',tab,collect,()=>{});
+      creditWork=work;
+      work.finally(()=>{if(creditWork===work)creditWork=undefined;}).catch(()=>{});
     }
     return creditWork;
   }
@@ -137,7 +158,8 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
   const now = () => baseTime + performance.now() - baseTick;
   const entries = (seasonId,uid) => collection(db,'seasons',seasonId,'lineups',uid,'entries');
   const activeUid = () => auth.currentUser?.uid;
-  const workshop=onlineWorkshop(db,activeUid,now,cards,()=>profile?.owned||[],()=>config?.matchTraining===true);
+  const workshop=onlineWorkshop(db,activeUid,now,cards,()=>profile?.owned||[],()=>config?.matchTraining===true,
+    ()=>bookReady?bookSeq:undefined,scope);
   function resumeDirectSale(request=economyRequest) {
     const uid=activeUid(), seasonId=season?.id;
     if (request?.route!=='direct' || request.status!=='pending' || !uid || !seasonId) return;
@@ -260,6 +282,8 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     publish();
   }
   function unsubscribeSeason() {
+    clearTimeout(syncTimer);syncGeneration++;seasonConfirmed=false;resultsReady=false;syncFailures=0;
+    inputs.clear();
     seasonSubscriptions.forEach(stop=>stop());
     seasonSubscriptions = [];
     matchInputStop?.();
@@ -272,28 +296,52 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     resultMap = {};
     submitted = undefined;
   }
+  function syncScores(id,active) {
+    const generation=++syncGeneration,store=recordFor(id);
+    clearTimeout(syncTimer);
+    const confirmed=(active.fixtures||[]).filter(f=>!f.cancelled).length-active.pending;
+    resultsReady=Number.isFinite(confirmed) && Object.keys(store.scores).length>=confirmed;
+    resultMap={...store.scores};
+    store.sync(active).then(()=>{
+      if(generation!==syncGeneration)return;
+      resultMap={...store.scores};resultsReady=true;syncFailures=0;
+      publish();resumeDirectSale();
+    },err=>{
+      if(generation!==syncGeneration)return;
+      resultsReady=false;
+      const delay=Math.min(300000,(err.code==='resource-exhausted'?60000:2500)*2**Math.min(syncFailures++,6));
+      syncTimer=setTimeout(()=>{if(generation===syncGeneration)syncScores(id,active);},delay);
+      failed(err);
+    });
+  }
   function bindSeason(id) {
     unsubscribeSeason();
     if (!id) return;
     boundSeasonId = id;
-    seasonSubscriptions.push(onSnapshot(doc(db,'seasons',id),snap=>{
+    let legacyStop;
+    const listenLegacy=()=>onSnapshot(collection(db,'seasons',id,'results'),{includeMetadataChanges:true},snap=>{
+      if(boundSeasonId!==id)return;
+      const next={...resultMap};
+      for(const change of snap.docChanges({includeMetadataChanges:true})){
+        if(change.doc.metadata.hasPendingWrites)continue;
+        if(change.type==='removed')delete next[change.doc.id];
+        else next[change.doc.id]=change.doc.data();
+      }
+      resultMap=next;resultsReady=!snap.metadata.fromCache;
+      publish();resumeDirectSale();
+    },failed);
+    seasonSubscriptions.push(onSnapshot(doc(db,'seasons',id),{includeMetadataChanges:true},snap=>{
+      if(snap.metadata.hasPendingWrites || boundSeasonId!==id)return;
       season = snap.data();
+      seasonConfirmed=!snap.metadata.fromCache;
+      if(season && seasonConfirmed && season.format>=2)syncScores(id,season);
+      else if(seasonConfirmed && !season)resultsReady=true;
+      else if(season && !(season.format>=2) && !legacyStop)legacyStop=listenLegacy();
       if(config && activeUid())void refreshArchives(activeUid(),id,season?.number);
       recoverPurchase();
       publish();
       resumeDirectSale();
-    },failed));
-    seasonSubscriptions.push(onSnapshot(collection(db,'seasons',id,'results'),{includeMetadataChanges:true},snap=>{
-      const next = {...resultMap};
-      for (const change of snap.docChanges({includeMetadataChanges:true})) {
-        if(change.doc.metadata.hasPendingWrites)continue;
-        if (change.type==='removed') delete next[change.doc.id];
-        else next[change.doc.id] = change.doc.data();
-      }
-      resultMap = next;
-      publish();
-      resumeDirectSale();
-    },failed));
+    },failed),()=>legacyStop?.());
     seasonSubscriptions.push(onSnapshot(query(entries(id,activeUid()),orderBy('at','desc'),limit(1)),snap=>{
       const latest=snap.docs[0]?.data();
       submitted=latest && {lineup:latest.lineup,at:latest.at?.toMillis()};
@@ -303,7 +351,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
   function syncSeasonSubscription() {
     const id = profile && config ? activeId() : '';
     if (id!==boundSeasonId) bindSeason(id);
-    if (!id || !config?.browserMatchCalculation) {
+    if (!id || !config?.browserMatchCalculation || (config.deviceGames && !config.deviceGamesPaused)) {
       matchInputStop?.();
       matchInputStop=undefined;
       matchInputs={};
@@ -355,7 +403,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     enrollment=undefined;
     members={};
     gifts=[];
-    archiveLookup='';archivePacks=[];archivePrizes=[];nameSeason=0;bookStop?.();bookStop=undefined;bookSeq=0;creditRetry=0;noticed.clear();
+    archiveLookup='';archivePacks=[];archivePrizes=[];nameSeason=0;bookStop?.();bookStop=undefined;bookSeq=0;bookReady=false;creditRetry=0;creditWork=undefined;noticed.clear();records.clear();
     economyWallet=economyMarket=economyRequest=undefined;
     directWork=undefined;
     packStatus='';
@@ -373,7 +421,10 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     const ready = () => { loading = !(ownRead && configRead); publish(); };
     const watchEconomy=()=>{
       if (profile && config?.deviceGames && !bookStop) {
-        bookStop=onSnapshot(doc(db,'matchBooks',user.uid),s=>{bookSeq=s.data()?.seq||0;publish();void credits()?.catch(failed);},failed);
+        bookStop=onSnapshot(doc(db,'matchBooks',user.uid),{includeMetadataChanges:true},s=>{
+          if(s.metadata.hasPendingWrites || activeUid()!==user.uid)return;
+          bookSeq=s.data()?.seq||0;bookReady=!s.metadata.fromCache;publish();void credits()?.catch(failed);
+        },failed);
       }
       if (!profile || !config?.economySeason || economyBound) return;
       economyBound=true;
@@ -635,6 +686,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       }));
     },
     loadWorkshop:()=>timeout(workshop.loadWorkshop()),
+    trainingProgress:details=>timeout(workshop.progress(details)),
     hireCoach:role=>timeout(workshop.hireCoach(role)),
     startTraining:(id,skill)=>timeout(workshop.startTraining(id,skill)),
     claimTraining:id=>timeout(workshop.claimTraining(id)),
@@ -754,8 +806,16 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       }));
     },
     async settle(onProgress) {
-      if (!profile || !config) return;
-      if (!scheduleDue() && !season?.fixtures.some(f=>!f.cancelled && !resultMap[f.id] && f.kickoff<=now())) return;
+      if (!profile || !config || !seasonConfirmed || !resultsReady) return;
+      if (!scheduleDue() && (season?.pending===0 || !season?.fixtures.some(f=>!f.cancelled && !resultMap[f.id] && f.kickoff<=now()))) return;
+      const uid=activeUid(),sid=activeId();
+      return withLocalTurn(scope()+'/settle',tab,(owns,share)=>this.settleOwned((done,total,phase)=>{
+        share?.(done,total);onProgress(done,total,phase);
+      },()=>owns() && activeUid()===uid && activeId()===sid),
+        (wait,progress)=>{onProgress(progress?.done||0,progress?.total||Math.max(1,season?.pending||0),'other');
+          return {waiting:true,until:now()+Math.max(50,wait)};});
+    },
+    async settleOwned(onProgress,owns) {
       if (!clockReady || performance.now()-syncAt>TIME_VALID_MS) await syncClock();
       if(canRoll()){
         const current=season,final=resultMap.p2m1,teams=currentTeams(current,members),entryAt=nextSeasonOpening(current,final);
@@ -787,13 +847,21 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
         let done=[...group.ids].filter(id=>resultMap[id]).length;
         if(heldUntil>now()){onProgress(done,total,'other');return {waiting:true,until:heldUntil};}
         for(const f of ordered){
-          if(activeId()!==active.id || !activeUid()) break;
+          if(activeId()!==active.id || !owns()) break;
+          if(resultMap[f.id] || season?.scoreIds?.includes(f.id) || season?.pending===0)continue;
           onProgress(done,total,'device');
-          const saved=await timeout(settleDeviceGame({db,active,fixture:f,uid:activeUid(),tab,now,cards,starters:config.starterIds,
-            observed:noticed.get(active.id+'/'+f.id),loadDetails,onHeld:until=>{heldUntil=until;},
-            findLineup:id=>findLineup(active,active.teams?.find(t=>t.id===id)||{id,lineup:defaultLineup(config.starterIds,cards)},f.kickoff),
-            growth:(id,lineup)=>config.trainingEffectiveAt && f.kickoff>=config.trainingEffectiveAt ? workshop.matchGrowth(id,lineup,f.kickoff,true):{}}));
+          const key=scope()+'/'+active.id+'/'+f.id;
+          if(!gamesRunning.has(key)){
+            const work=settleDeviceGame({db,active,fixture:f,uid:activeUid(),tab,now,cards,starters:config.starterIds,
+              cache:{scope:scope(),inputs},owns,
+              observed:noticed.get(active.id+'/'+f.id),loadDetails,onHeld:until=>{heldUntil=until;},
+              findLineup:id=>findLineup(active,active.teams?.find(t=>t.id===id)||{id,lineup:defaultLineup(config.starterIds,cards)},f.kickoff),
+              growth:(id,lineup)=>config.trainingEffectiveAt && f.kickoff>=config.trainingEffectiveAt ? workshop.matchGrowth(id,lineup,f.kickoff,true):{}});
+            gamesRunning.set(key,work);work.finally(()=>gamesRunning.delete(key)).catch(()=>{});
+          }
+          const saved=await timeout(gamesRunning.get(key));
           if(!saved){onProgress(done,total,heldUntil>now()?'other':'retry');return {waiting:true,until:heldUntil};}
+          for(const id of [f.home,f.away])inputs.delete(active.id+'/'+f.id+'/'+id);
           done++;onProgress(done,total,'device');
         }
         return;
@@ -827,12 +895,12 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       const uid=activeUid();
       return timeout(openGiftPack(db,uid,id,index,()=>activeUid()===uid,config?.deviceGames));
     },
+    replay:(sid,mid)=>recordFor(sid).replay(mid),
     async archive(id) {
       const path=doc(db,'seasons',id), uid=activeUid();
-      const [old,scores] = await Promise.all([
-        getDocFromServer(path),getDocsFromServer(collection(path,'results')),
-      ]);
-      const results=Object.fromEntries(scores.docs.map(result=>[result.id,result.data()]));
+      const old=await getDocFromServer(path),store=recordFor(id);
+      await store.sync({...old.data(),pending:undefined});
+      const results={...store.scores};
       const final=await archivedSeason(db,path,old.data(),config.seasonPrizesFrom,results);
       const ownAwards=final.prizes?.awards?.[uid]||{};
       const claims=Object.keys(ownAwards).length ? await getDocsFromServer(query(collection(db,'awardClaims',uid,'cards'),where('sid','==',id))) : null;

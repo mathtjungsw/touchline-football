@@ -14,6 +14,8 @@
 // The trusted verifier pins matchInputs; a member can offer one bounded matchCandidate for it.
 // cardGrantNotices/{jobId} holds the public message (string) and publication time (timestamp)
 // of a completed, opted-in gift job. cardGrantNoticeReads/{uid} holds the user's last read notice ID and time.
+// seasons/{sid}/scores/{mid} mirrors the immutable score, broadcast time and player credits.
+// The season appends mid to scoreIds in the same commit as its official result and score.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{db}/documents {
@@ -245,7 +247,8 @@ service cloud.firestore {
         allow get: if member();
         allow create,update: if validSource(request.resource.data);
       }
-      function validBook(c,n){return c.keys().hasOnly(['seq','sid','mid']) && c.seq==n && linkedGame(uid,c);}
+      function validBook(c,n){return c.keys().hasOnly(['seq','sid','mid']) && c.seq==n && linkedGame(uid,c) &&
+        getAfter(gameRow(uid,string(n))).data.mid==c.mid;}
       allow get: if member();
       allow create: if validBook(request.resource.data,1);
       allow update: if validBook(request.resource.data,resource.data.seq+1);
@@ -1152,7 +1155,9 @@ service cloud.firestore {
       }
       function trackResult(c,old) {
         let mid = c.lastSavedMatch;
-        return changes(['pending','lastSavedMatch']) && old.pending>0 && c.pending==old.pending-1 &&
+        return changes(['pending','lastSavedMatch','scoreIds']) && old.pending>0 && c.pending==old.pending-1 &&
+          (c.get('scoreIds',[])==old.get('scoreIds',[]) || (c.scoreIds==old.get('scoreIds',[]).concat([mid]) &&
+            getAfter(/databases/$(db)/documents/seasons/$(sid)/scores/$(mid)).data.settledAt==request.time)) &&
           mid in old.byMatch && !exists(result(sid,mid)) && getAfter(result(sid,mid)).data.settledAt==request.time;
       }
       function endPlayoff(c,old) {
@@ -1268,18 +1273,30 @@ service cloud.firestore {
         allow update: if member() && resource.data.uid==request.auth.uid && changes(['until']) &&
           resource.data.until>0 && request.resource.data.until==0;
       }
+      match /scores/{mid} {
+        function validScore(c) {
+          let m=getAfter(result(sid,mid)).data;
+          return member() && m.device==1 && m.settledAt==request.time && c.settledAt==request.time &&
+            c.keys().hasOnly(['home','away','kickoff','broadcastAt','homeGoals','awayGoals','kicks','stats','settledAt']) &&
+            c.home==m.home && c.away==m.away && c.kickoff==m.kickoff && c.broadcastAt==m.broadcastAt &&
+            c.homeGoals==m.homeGoals && c.awayGoals==m.awayGoals && c.get('kicks',[])==m.get('kicks',[]) &&
+            c.stats is list && c.stats.size()<=80 && c.stats==m.stats;
+        }
+        allow read: if member();
+        allow create: if validScore(request.resource.data);
+      }
       match /results/{mid} {
         function directSide(c,uid,index){
           let h=getAfter(book(uid)).data;
-          let row=getAfter(gameRow(uid,string(c.sequence[index]))).data;
-          return h.sid==sid && h.mid==mid && h.seq==c.sequence[index] && row.mid==mid && row.sid==sid;
+          return h.sid==sid && h.mid==mid && h.seq==c.sequence[index];
         }
         function validDevice(c,f){
           let l=get(deviceLock(sid)).data;
           return member() && deviceOn() && !config().get('deviceGamesPaused',false) && current(sid) && c.device==1 && c.engine=='5' && c.generation==l.generation &&
             l.uid==request.auth.uid && c.tab==l.tab && l.get('mid',mid)==mid && l.until>=clockMs() && c.settledAt==request.time &&
             c.keys().hasOnly(['home','away','kickoff','homeLineup','awayLineup','engine','homeGoals','awayGoals','shots','homePossession',
-              'events','moves','settledAt','tab','kicks','lineupPolicy','growth','enhancements','versions','device','generation','loans','sequence','broadcastAt']) &&
+              'events','moves','settledAt','tab','kicks','lineupPolicy','growth','enhancements','versions','device','generation','loans','sequence','broadcastAt','stats']) &&
+            (!('stats' in c) || (c.stats is list && c.stats.size()<=80)) &&
             c.home==f.home && c.away==f.away && c.kickoff==f.kickoff && f.kickoff<=clockMs() &&
             c.broadcastAt>=f.kickoff && c.broadcastAt<=clockMs()+3000 && (c.broadcastAt==f.kickoff || c.broadcastAt<=f.kickoff+600000) &&
             c.homeGoals is int && c.homeGoals>=0 && c.homeGoals<=40 && c.awayGoals is int && c.awayGoals>=0 && c.awayGoals<=40 &&

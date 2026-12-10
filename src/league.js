@@ -10,7 +10,7 @@ export function seasonCompletedAt(season,finalResult) {
   const final=season?.byMatch?.p2m1;
   if (!final || !finalResult || season.closedAt || season.pending!==0 ||
       !['playoff','finished'].includes(season.phase) || !matchWinner(finalResult)) return null;
-  const settled=finalResult.settledAt?.toMillis?.() || 0;
+  const settled=finalResult.settledAt?.toMillis?.() || finalResult.settledMs || 0;
   return Math.ceil(Math.max(broadcastStart(final,finalResult)+LIVE_MS,settled));
 }
 

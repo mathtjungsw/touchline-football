@@ -52,12 +52,12 @@ export async function enableDeviceGames(db,tick){
     const remaining=active.data().fixtures.filter(f=>!f.cancelled && f.kickoff<=Date.now());
     const completed=await Promise.all(remaining.map(f=>tx.get(season.collection('results').doc(f.id))));
     if(completed.some(s=>!s.exists))throw Error('전환 전 대진을 먼저 확정해야 합니다.');
-    const people=Object.keys(registered.data().members||{});
+    const people=Object.keys(registered.data()?.members||{});
     const teams=await Promise.all(people.map(async uid=>{
       const [club,wallet]=await Promise.all([tx.get(db.doc('clubs/'+uid)),tx.get(db.doc('wallets/'+uid))]);
       return {uid,club:club.data(),wallet:wallet.data()};
     }));
-    const members={...registered.data().members};
+    const members={...registered.data()?.members};
     for(const {uid,club,wallet} of teams){
       versionFor(tx,db,uid,club.owned,wallet);
       if(club.nextName || club.nextOwner)members[uid]={...members[uid],effectiveSeason:active.data().number+1,nextName:club.nextName||club.name,nextOwner:club.nextOwner||club.owner};

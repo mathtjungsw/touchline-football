@@ -1,9 +1,10 @@
 // Public Firebase Web SDK configuration. Authentication and Firestore rules protect access.
 export const firebaseConfig = {
-  "apiKey": "AIzaSyD_2miiB1qbmmZZHY6UOBG1V9jhEMB5ujU",
-  "authDomain": "tinywebdbstart-264506.firebaseapp.com",
-  "projectId": "tinywebdbstart-264506",
-  "appId": "1:818894313514:web:91c9fc092d0afa9debcb53",
-  "messagingSenderId": "818894313514"
+  "apiKey": "AIzaSyCXU2T8CXTCrm3XgCLGXqo7ouMvpQfiyYk",
+  "authDomain": "gen-lang-client-0634266978.firebaseapp.com",
+  "projectId": "gen-lang-client-0634266978",
+  "appId": "1:11481775717:web:bd66e7a63134e5fbcd108c",
+  "messagingSenderId": "11481775717"
 };
+export const firstServerKickoff=Date.parse('2026-12-11T08:00:00+09:00');
 export const emulatorProject = 'demo-touchline';

@@ -3,6 +3,8 @@ import {blankWallet,matchPoints,walletEntry,wearContracts} from './economy.js';
 import {gameSide,matchReceipt} from './device-game.js';
 import {lineupPolicy} from './game.js';
 import {runPreparedMatch} from './browser-match.js';
+import {contributions} from './player-leaders.js';
+import {readLocal,writeLocal} from './match-sync.js';
 
 const LEASE_MS=5000;
 const book=(db,uid)=>doc(db,'matchBooks',uid);
@@ -27,16 +29,17 @@ async function calculate(active,fixture,input,cards) {
   });
 }
 
-export async function settleDeviceGame({db,active,fixture,uid,tab,now,cards,starters,findLineup,loadDetails,growth,observed,onHeld=()=>{}}) {
+export async function settleDeviceGame({db,active,fixture,uid,tab,now,cards,starters,findLineup,loadDetails,growth,observed,onHeld=()=>{},owns=()=>true,cache}) {
   const root=doc(db,'seasons',active.id),ref=doc(root,'results',fixture.id), lock=doc(root,'deviceControl','lease');
   const lease=await runTransaction(db,async tx=>{
+    if(!owns())return null;
+    if((await tx.get(ref)).exists()) return 'saved';
     const old=(await tx.get(lock)).data();
     const at=Math.floor(now());
     if(old?.until>at && (old.tab!==tab || old.uid!==uid)){
       const finished=old.mid && old.mid!==fixture.id && (await tx.get(doc(root,'results',old.mid))).exists();
       if(!finished){onHeld(old.until);return null;}
     }
-    if((await tx.get(ref)).exists()) return 'saved';
     if(old?.until>at && old.tab===tab && old.uid===uid && old.mid===fixture.id) return old;
     const value={uid,tab,mid:fixture.id,step:0,until:at+LEASE_MS,generation:(old?.generation||0)+1};
     tx.set(lock,value);return value;
@@ -46,37 +49,55 @@ export async function settleDeviceGame({db,active,fixture,uid,tab,now,cards,star
   const release=()=>void updateDoc(lock,{...lease,until:0}).catch(()=>{});
   const extend=async ()=>{
     const at=Math.floor(now());
-    if(lease.until<=at || lease.until-at>1600 || lease.step>=2) return;
+    if(!owns() || lease.until<=at)throw Object.assign(new Error('정산 담당권이 만료됐습니다.'),{code:'turn-ended'});
+    if(lease.until-at>1600 || lease.step>=2) return;
     const next={...lease,step:lease.step+1,until:at+LEASE_MS};
     await updateDoc(lock,next);
     Object.assign(lease,next);
   };
   try{
-    const saved=await finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLineup,loadDetails,growth,observed,root,ref,lock,lease,extend});
+    const saved=await finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLineup,loadDetails,growth,observed,root,ref,lock,lease,extend,cache,owns});
     if(!saved) release();
     return saved;
   }catch(error){
     if(error.code!=='resource-exhausted') release();
+    if(error.code==='turn-ended')return false;
     throw error;
   }
 }
 
-async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLineup,loadDetails,growth,observed,root,ref,lock,lease,extend}){
+async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLineup,loadDetails,growth,observed,root,ref,lock,lease,extend,cache,owns}){
   const teams=[fixture.home,fixture.away];
   const prepared=await Promise.all(teams.map(async id=>{
-    const [lineup,latest,head]=await Promise.all([findLineup(id),getDocsFromServer(query(collection(book(db,id),'versions'),
-      where('at','<',Timestamp.fromMillis(fixture.kickoff)),orderBy('at','desc'),limit(1))),getDocFromServer(book(db,id))]);
-    const row=latest.docs[0], snapshot=row?.data()||{owned:starters,players:{},seq:0};
+    const sideKey=active.id+'/'+fixture.id+'/'+id;
+    const [fixed,head]=await Promise.all([cache?.inputs.get(sideKey) || Promise.all([findLineup(id),
+      getDocsFromServer(query(collection(book(db,id),'versions'),where('at','<',Timestamp.fromMillis(fixture.kickoff)),orderBy('at','desc'),limit(1)))])
+      .then(([lineup,versions])=>{
+        const row=versions.docs[0],fixed={lineup,version:row?.id||'starter',snapshot:row?.data()||{owned:starters,players:{},seq:0}};
+        cache?.inputs.set(sideKey,fixed);return fixed;
+      }),getDocFromServer(book(db,id))]);
+    const {lineup,snapshot,version}=fixed;
     const seq=head.data()?.seq||0;
-    const pending=seq>snapshot.seq ? (await getDocsFromServer(query(collection(book(db,id),'games'),
-      where('seq','>',snapshot.seq),where('seq','<=',seq),orderBy('seq')))).docs.map(d=>d.data()):[];
-    const side=gameSide(lineup,snapshot,pending,cards,starters);
-    side.abilities=await growth(id,side.lineup);
-    return {side,seq,version:row?.id||'starter'};
+    const key=cache && cache.scope+'/contracts/'+id, prior=key && readLocal(key);
+    const reuse=prior?.version===version && prior.seq>=snapshot.seq && prior.seq<=seq;
+    const start=reuse?prior.seq:snapshot.seq;
+    const wallet={players:structuredClone(reuse?prior.players:snapshot.players)};
+    if(seq>start){
+      const rows=await getDocsFromServer(query(collection(book(db,id),'games'),where('seq','>',start),where('seq','<=',seq),orderBy('seq')));
+      if(rows.size!==seq-start)throw new Error('출전 기록 동기화를 다시 시도합니다.');
+      for(const row of rows.docs)wearContracts(wallet,row.data().used,[]);
+      if(key)writeLocal(key,{version,seq,players:wallet.players});
+    }
+    const side=gameSide(lineup,{owned:snapshot.owned,players:wallet.players},[],cards,starters);
+    const ids=side.lineup.ids.join(',');
+    if(fixed.ids!==ids){fixed.abilities=await growth(id,side.lineup);fixed.ids=ids;}
+    side.abilities=fixed.abilities;
+    return {side,seq,version};
   }));
   const input={home:prepared[0].side,away:prepared[1].side};
   await extend();
   await loadDetails([...input.home.lineup.ids,...input.away.lineup.ids]);
+  if(!owns() || lease.until<=now())return false;
   const calculated=await calculate(active,fixture,input,cards);
   await extend();
   return runTransaction(db,async tx=>{
@@ -85,26 +106,30 @@ async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLi
       ...teams.map(id=>tx.get(book(db,id))),...tabs.map(t=>tx.get(t))]);
     if(saved.exists())return true;
     const s=current.data(),l=held.data(),at=Math.floor(now());
-    if(s.closedAt || !s.byMatch[fixture.id] || l?.tab!==tab || l.generation!==lease.generation || l.until<=at)return false;
+    if(!owns() || s.closedAt || !s.byMatch[fixture.id] || l?.tab!==tab || l.generation!==lease.generation || l.until<=at)return false;
     if([home,away].some((b,i)=>(b.data()?.seq||0)!==prepared[i].seq))return false;
     const broadcastAt=observed<fixture.kickoff+120000 && at<fixture.kickoff+600000 ? Math.max(at,fixture.kickoff) : fixture.kickoff;
     const match={...calculated,...lineupPolicy(s,fixture.kickoff),tab,broadcastAt,settledAt:serverTimestamp(),device:1,
       generation:lease.generation,versions:prepared.map(p=>p.version),loans:{home:input.home.loans,away:input.away.loans},
       sequence:prepared.map(p=>p.seq+1)};
-    tx.set(ref,match);
+    const stats=contributions(match);
+    tx.set(ref,{...match,stats});
+    const {homeGoals,awayGoals,kicks}=match;
+    tx.set(doc(root,'scores',fixture.id),{home:fixture.home,away:fixture.away,kickoff:fixture.kickoff,
+      broadcastAt,homeGoals,awayGoals,...(kicks?{kicks}:{}),stats,settledAt:serverTimestamp()});
     teams.forEach((id,i)=>{
       const row=matchReceipt(match,id,prepared[i].seq+1,active.id,fixture.id);
       tx.set(book(db,id),{seq:row.seq,sid:active.id,mid:fixture.id});
       tx.set(ledger(db,id,row.seq),row);
     });
     tabs.forEach((t,i)=>tx.set(t,{p:(table[i].data()?.p||0)+1,lastMatch:fixture.id}));
-    tx.update(root,{pending:s.pending-1,lastSavedMatch:fixture.id});
+    tx.update(root,{pending:s.pending-1,lastSavedMatch:fixture.id,scoreIds:[...(s.scoreIds||[]),fixture.id]});
     return true;
   });
 }
 
-export async function collectGameCredits(db,uid,now) {
-  const account=doc(db,'wallets',uid),head=(await getDocFromServer(book(db,uid))).data()?.seq||0;
+export async function collectGameCredits(db,uid,now,knownHead) {
+  const account=doc(db,'wallets',uid),head=knownHead??((await getDocFromServer(book(db,uid))).data()?.seq||0);
   if(!head)return;
   for(;;){
     const done=await runTransaction(db,async tx=>{
@@ -117,7 +142,7 @@ export async function collectGameCredits(db,uid,now) {
       if(needsWear){wearContracts(w,row.used,[]);w.gameSeq=next;}
       if(row.ready>now()){
         if(needsWear)tx.set(account,w);
-        return true;
+        return {ready:row.ready,seq:next};
       }
       const match=(await tx.get(doc(db,'seasons',row.sid,'results',row.mid))).data();
       const id=row.sid+'-'+row.mid;
@@ -126,6 +151,6 @@ export async function collectGameCredits(db,uid,now) {
       tx.set(account,w);tx.set(doc(account,'ledger',id),entry);
       return next>=head;
     });
-    if(done)return;
+    if(done)return done;
   }
 }

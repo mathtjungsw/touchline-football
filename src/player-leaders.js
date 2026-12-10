@@ -23,8 +23,13 @@ function assistsFromMoves(result,lineups) {
   return assists;
 }
 
-function contributions(result) {
+export function contributions(result) {
   if (matchCredits.has(result)) return matchCredits.get(result);
+  if(Array.isArray(result.stats)){
+    const valid=result.stats.filter(row=>row && (row.side===0 || row.side===1) &&
+      typeof row.playerId==='string' && ['goals','assists','saves'].includes(row.stat));
+    matchCredits.set(result,valid);return valid;
+  }
   const events=result.events || [];
   const lineups=[result.homeLineup?.ids || [],result.awayLineup?.ids || []];
   const assists=typeof result.moves==='string' && events.some(event=>event.kind==='goal') ? assistsFromMoves(result,lineups) : null;

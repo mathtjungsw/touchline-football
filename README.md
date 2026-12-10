@@ -83,18 +83,20 @@ npm run test:rules
 
 ## 운영 배포
 
-웹 화면은 GitHub Actions가 `main`의 소스로 빌드하여 GitHub Pages에 배포한다. 온라인 데이터는 기존 Cloud 테스트 프로젝트를 전환한 Firebase Spark `tinywebdbstart-264506`의 오사카 리전 Firestore(`asia-northeast2`)에 저장한다. Google 로그인 허용 도메인은 `mathtjungsw.github.io`다. [Firebase 웹 설정](src/firebase-settings.js)은 공개 SDK 설정이다.
+웹 화면은 GitHub Actions가 `main`의 소스로 빌드하여 GitHub Pages에 배포한다. 온라인 데이터는 Firebase Spark `gen-lang-client-0634266978`의 서울 리전 Firestore(`asia-northeast3`)에 저장한다. Google 로그인 허용 도메인은 `mathtjungsw.github.io`다. [Firebase 웹 설정](src/firebase-settings.js)은 공개 SDK 설정이다.
 
-- Firestore 규칙을 변경하면 `npx firebase-tools deploy --only firestore:rules --project tinywebdbstart-264506`으로 적용한다.
-- `npm run league -- init --project=tinywebdbstart-264506 --seats=8`로 최초 8개 참가 자리를 준비한다. 관리 명령은 프로젝트 권한이 있는 Google Cloud ADC 인증을 사용한다. 자리마다 가입 팩을 미리 만들고, 이용자가 개봉할 때에만 팩의 내용을 읽을 수 있다.
-- 시즌을 완주하면 `npm run league -- start --project=tinywebdbstart-264506`으로 다음 시즌을 연다. 지정한 정시에 개막하려면 `--first-kickoff=2026-12-07T08:00:00+09:00`처럼 한국 시간대를 포함한 값을 준다. 관리자 승인으로 운영 중인 시즌을 마감하는 경우 `--close-current`를 추가한다. 시각이 지난 확정 경기를 저장하고 기록과 보상 자격을 보관한 뒤 새 시즌을 등록한다. 예약한 구단 이름은 새 시즌에 적용한다.
+2026년 12월 10일 서버를 전환했다. 기존 프로젝트 `tinywebdbstart-264506`에 이전 시즌을 보관한다. 새 서버 시즌 1의 개막 기준은 **2026년 12월 11일 08:00 KST**다. 개막 전부터 Google 로그인, 구단 생성, 선발 제출을 이용할 수 있다. 개막 대진에 두 구단 이상이 필요하며, 아무도 접속해 있지 않으면 다음 접속 기기가 밀린 경기를 처리한다. GitHub 정기 작업은 기존 신원 연동을 통해 새 프로젝트 전용 역할을 사용한다.
+
+- Firestore 규칙을 변경하면 `npx firebase-tools deploy --only firestore:rules --project gen-lang-client-0634266978`으로 적용한다.
+- `npm run league -- init --project=gen-lang-client-0634266978 --seats=8`로 최초 8개 참가 자리를 준비한다. 관리 명령은 프로젝트 권한이 있는 Google Cloud ADC 인증을 사용한다. 자리마다 가입 팩을 미리 만들고, 이용자가 개봉할 때에만 팩의 내용을 읽을 수 있다.
+- 시즌을 완주하면 `npm run league -- start --project=gen-lang-client-0634266978`으로 다음 시즌을 연다. 지정한 정시에 개막하려면 `--first-kickoff=2026-12-07T08:00:00+09:00`처럼 한국 시간대를 포함한 값을 준다. 관리자 승인으로 운영 중인 시즌을 마감하는 경우 `--close-current`를 추가한다. 시각이 지난 확정 경기를 저장하고 기록과 보상 자격을 보관한 뒤 새 시즌을 등록한다. 예약한 구단 이름은 새 시즌에 적용한다.
 - 시즌 5의 첫 경기는 2026년 12월 10일 14:00(한국 시간)이다. 운영 규칙과 웹을 적용한 뒤 `start`에 `--first-kickoff=2026-12-10T14:00:00+09:00 --economy`를 지정해 개막 등록과 새 엔진·재화 활성화를 한 번에 한다.
-- 기존의 구단별 4경기 시즌이 대진 확정 전이라면 `npm run league -- per-opponent --project=tinywebdbstart-264506`으로 상대별 4경기 규칙을 적용할 수 있다. 시즌 번호와 개막 시각을 이어 간다.
-- 라인업 이월 기능을 도입하기 전에 열린 시즌은 `npm run league -- carry-lineups --project=tinywebdbstart-264506`으로 과거 제출 기록을 한 번 이월할 수 있다. 적용 시각은 명령 실행 후 첫 경기 가능 정시다.
-- 진행 중인 시즌에 새 경기 엔진을 활성화하려면 웹과 Firestore 규칙 배포를 확인한 뒤 `npm run league -- activate-engine --project=tinywebdbstart-264506`을 실행한다. 서버가 기록한 적용 시각을 기준으로 킥오프별 엔진을 선택한다.
+- 기존의 구단별 4경기 시즌이 대진 확정 전이라면 `npm run league -- per-opponent --project=gen-lang-client-0634266978`으로 상대별 4경기 규칙을 적용할 수 있다. 시즌 번호와 개막 시각을 이어 간다.
+- 라인업 이월 기능을 도입하기 전에 열린 시즌은 `npm run league -- carry-lineups --project=gen-lang-client-0634266978`으로 과거 제출 기록을 한 번 이월할 수 있다. 적용 시각은 명령 실행 후 첫 경기 가능 정시다.
+- 진행 중인 시즌에 새 경기 엔진을 활성화하려면 웹과 Firestore 규칙 배포를 확인한 뒤 `npm run league -- activate-engine --project=gen-lang-client-0634266978`을 실행한다. 서버가 기록한 적용 시각을 기준으로 킥오프별 엔진을 선택한다.
 - 확장 카드는 `stage-card-expansion`으로 등록한다. 운영 웹과 규칙이 올라간 뒤 `activate-card-expansion`을 실행하면 기존 시즌을 이어 가며 훈련, 확장 카드의 골키퍼 인식과 출시 팩을 켠다. 준비 단계에서 기존 발급 팩은 보존하고, 참가 자리마다 4개 추가 리그 중에서 뽑는 출시 팩을 한 번 만든다.
-- 2012–13 카드를 운영에 추가할 때는 `npm run league -- stage-card-expansion --card-season=2012-13 --project=tinywebdbstart-264506`으로 이 시즌 카드만 등록한다. 공개 웹에서 새 카드 자료가 올라온 것을 확인한 뒤 `npm run league -- activate-card-expansion --card-season=2012-13 --project=tinywebdbstart-264506`으로 운영 추첨에 포함한다. 이후 새로 생성되는 일반·보상·교환·운영자 지급 팩에서 활성화된 시즌의 카드를 뽑는다. 이미 생성된 미개봉 팩의 내용과 보유 카드 ID는 이어 쓴다.
-- 경기 보상·일일 퀴즈는 `npm run league -- stage-rewards --project=tinywebdbstart-264506`으로 정답표와 미개봉 팩을 준비한다. Firestore 규칙과 웹을 배포한 뒤 `npm run league -- activate-rewards --project=tinywebdbstart-264506`으로 사용을 시작한다. 기존 시즌 예약 작업이 하루 한 번 자리별 잔량을 확인하고 부족분만 채운다. 활성화 때 기존 방식에서 이미 획득한 경기도 확인해 지난 보상에 보관한다.
+- 2012–13 카드를 운영에 추가할 때는 `npm run league -- stage-card-expansion --card-season=2012-13 --project=gen-lang-client-0634266978`으로 이 시즌 카드만 등록한다. 공개 웹에서 새 카드 자료가 올라온 것을 확인한 뒤 `npm run league -- activate-card-expansion --card-season=2012-13 --project=gen-lang-client-0634266978`으로 운영 추첨에 포함한다. 이후 새로 생성되는 일반·보상·교환·운영자 지급 팩에서 활성화된 시즌의 카드를 뽑는다. 이미 생성된 미개봉 팩의 내용과 보유 카드 ID는 이어 쓴다.
+- 경기 보상·일일 퀴즈는 `npm run league -- stage-rewards --project=gen-lang-client-0634266978`으로 정답표와 미개봉 팩을 준비한다. Firestore 규칙과 웹을 배포한 뒤 `npm run league -- activate-rewards --project=gen-lang-client-0634266978`으로 사용을 시작한다. 기존 시즌 예약 작업이 하루 한 번 자리별 잔량을 확인하고 부족분만 채운다. 활성화 때 기존 방식에서 이미 획득한 경기도 확인해 지난 보상에 보관한다.
 - 카드 지급 권한을 부여하는 `authorize-card-operator --operator-email=...`은 프로젝트 관리 자격 증명과 대상자의 인증된 Google 계정을 확인한다. 운영 계약 설정의 기본값은 비활성이다.
 - 결승 생중계가 끝나고 결과가 저장되면 시즌이 종료되고 다음 시즌을 연다. 첫 경기 시각은 시즌 종료 다음의 경기 가능 정시(한국 시간 08:00~22:00)다. [GitHub Actions](.github/workflows/season-rollover.yml)가 5분 간격으로 전환 가능 여부를 확인하며, 실행이 늦어져도 이미 정한 첫 경기 시각은 그대로 적용한다. 작업은 GitHub의 지정한 워크플로와 이 게임 Firestore 데이터베이스에 범위를 제한한 단기 인증을 사용한다. 즉시 확인하려면 GitHub Actions에서 **Open the next Touchline season**을 실행한다.
 - 오전 8시 결승이 정상 종료되면 오전 9시, 밤 10시 결승이 종료되면 다음 날 오전 8시에 첫 경기를 배정한다. 운영 작업이 결승 결과를 만든 직후라면 같은 작업에서 생중계 종료와 보상 정산을 기다린 뒤 다음 시즌을 등록한다.
@@ -104,13 +106,13 @@ npm run test:rules
 카드 선정 기준과 원본 데이터 이용 조건은 각 시즌의 자료에 있다. [2010–11](data/PLAYER_CARDS_2010-11.md) · [2011–12](data/PLAYER_CARDS_2011-12.md) · [2012–13](data/PLAYER_CARDS_2012-13.md)
 - 선수단에서 능력치 하나나 두 개를 골라 정렬할 수 있다. 선발 기록을 확인한 선수는 세부 포지션을 표시하고, 주발 자료를 확인한 선수는 상세에 발을 표시한다. 확장 포메이션의 자동 배치는 현재 능력치와 자리 적응도를 함께 계산한다. 경기 기록과 주발은 European Soccer Database의 선발 좌표와 선수 프로필을 사용했다. 박지성과 손흥민의 양발은 개별 프로필로 대조했다. [시즌별 선발 원본](https://www.kaggle.com/datasets/hugomathien/soccer) · [박지성과 손흥민의 주발](https://www.transfermarkt.com/vergleich/spielervergleich/statistik/def/spieler/4592%2691845/sort/vorlagen.desc/detail/forum/664/)
 - 새 엔진을 사용하는 시즌은 경기 보상, 구단 지갑, 비공개 FA 입찰과 낙찰, 남은 출전 경기 수 계약, 포인트 강화·판매·팩 구매를 지원한다. 계약은 처음 30경기이며 10경기씩 연장한다. 카드를 없앨 수 있는 다음 강화 실패는 확인창에 표시한다. 연습 모드에서는 즉시 FA 시장을 시험할 수 있고, 온라인에서는 경기 결과를 담당 기기가 확정하고 거래는 종류별 정산 경로를 사용한다.
-- 운영 웹과 변경한 규칙을 배포한 뒤 `npm run league -- browser-sales --project=tinywebdbstart-264506`으로 새 일괄 판매를 즉시 정산하도록 설정한다. 브라우저가 각 묶음을 계산하고 Firebase에서 카드 차감과 포인트 지급을 함께 검증해 저장한다. 이미 접수한 요청은 요청 당시의 방식으로 완료된다. 구단 경기 결과를 먼저 확인해야 하면 판매는 대기하고, 결과 저장 후 이어서 처리한다. `--disable`을 붙이면 이후 신규 요청만 기존 정산 방식으로 접수한다.
-- 감독 조언 업데이트의 경기 수 훈련과 시즌 보상은 Pages와 Firestore 규칙 배포 뒤 `npm run league -- manager-update --project=tinywebdbstart-264506`으로 같은 운영 시즌에 적용한다.
-- 운영 기기 정산은 Pages와 Firestore 규칙 배포 뒤 `npm run league -- device-games --project=tinywebdbstart-264506`으로 활성화한다. 전환 전 대진을 기존 엔진으로 한 번 마무리하고, 경기용 구단 자료를 준비해 한 기기로 공식 결과를 확정한다. Web Worker가 계산하고 브라우저는 결과와 양 팀의 출전·보상 기록을 함께 저장한다. 담당 권한은 기본 5초다. 자료 준비가 실제로 진행됐을 때만 최대 두 번 짧게 연장하며, 실패한 탭은 권한을 놓는다. Firestore 요청 한도 오류에는 재시도 간격을 늘린다. 연습용 Firebase에서는 `--emulator`를 사용한다.
+- 운영 웹과 변경한 규칙을 배포한 뒤 `npm run league -- browser-sales --project=gen-lang-client-0634266978`으로 새 일괄 판매를 즉시 정산하도록 설정한다. 브라우저가 각 묶음을 계산하고 Firebase에서 카드 차감과 포인트 지급을 함께 검증해 저장한다. 이미 접수한 요청은 요청 당시의 방식으로 완료된다. 구단 경기 결과를 먼저 확인해야 하면 판매는 대기하고, 결과 저장 후 이어서 처리한다. `--disable`을 붙이면 이후 신규 요청만 기존 정산 방식으로 접수한다.
+- 감독 조언 업데이트의 경기 수 훈련과 시즌 보상은 Pages와 Firestore 규칙 배포 뒤 `npm run league -- manager-update --project=gen-lang-client-0634266978`으로 같은 운영 시즌에 적용한다.
+- 운영 기기 정산은 Pages와 Firestore 규칙 배포 뒤 `npm run league -- device-games --project=gen-lang-client-0634266978`으로 활성화한다. 전환 전 대진을 기존 엔진으로 한 번 마무리하고, 경기용 구단 자료를 준비해 한 기기로 공식 결과를 확정한다. Web Worker가 계산하고 브라우저는 결과와 양 팀의 출전·보상 기록을 함께 저장한다. 담당 권한은 기본 5초다. 자료 준비가 실제로 진행됐을 때만 최대 두 번 짧게 연장하며, 실패한 탭은 권한을 놓는다. Firestore 요청 한도 오류에는 재시도 간격을 늘린다. 연습용 Firebase에서는 `--emulator`를 사용한다.
 - 복구 시 같은 명령에 `--pause`를 붙이면 새 경기 요청이 기존 정산 작업으로 들어간다. 원인을 수정한 뒤 `--resume`으로 돌아온다. 이전에 확정된 경기와 영수증은 다시 처리하지 않는다.
 - 이전 검증기 방식의 브라우저 경기 계산은 `npm run league -- browser-match-test --emulator`로 켜고, 별도 터미널에서 `npm run league -- watch-economy --emulator`를 실행해 검증한다. 검증 프로그램이 킥오프 입력을 준비하면 접속한 브라우저가 계산 결과를 올린다. 검증 프로그램은 공식 결과와 대조하고 10초 동안 계산 결과가 들어오지 않으면 자체 계산으로 처리한다. 이 명령은 검증기 경로를 시험할 때 사용한다.
-- 새 엔진과 구단 포인트는 웹과 보안 규칙을 검증한 뒤 `npm run league -- activate-economy --project=tinywebdbstart-264506`을 실행하면 다음 온라인 시즌에 시작한다. 현재 시즌과 이전 경기의 엔진은 기준 시즌의 값을 사용한다. 기기 정산을 일시 중지한 리그에서는 기존 예약 작업이 접수된 경기와 거래를 처리하며, 에뮬레이터에서는 `npm run league -- tick-economy --emulator`로 즉시 실행해 볼 수 있다. 경기 시각에 접속해 요청한 경기의 처리가 늦어지면 결과가 생성될 때 모든 관전자가 같은 새 시작 시각을 사용한다. 경기 시각을 지나 정산을 요청하면 결과와 리플레이를 제공한다.
+- 새 엔진과 구단 포인트는 웹과 보안 규칙을 검증한 뒤 `npm run league -- activate-economy --project=gen-lang-client-0634266978`을 실행하면 다음 온라인 시즌에 시작한다. 현재 시즌과 이전 경기의 엔진은 기준 시즌의 값을 사용한다. 기기 정산을 일시 중지한 리그에서는 기존 예약 작업이 접수된 경기와 거래를 처리하며, 에뮬레이터에서는 `npm run league -- tick-economy --emulator`로 즉시 실행해 볼 수 있다. 경기 시각에 접속해 요청한 경기의 처리가 늦어지면 결과가 생성될 때 모든 관전자가 같은 새 시작 시각을 사용한다. 경기 시각을 지나 정산을 요청하면 결과와 리플레이를 제공한다.
 
 ## 포인트 구매 운영
 
-포인트 팩 구매는 브라우저가 Firestore에 잔액 차감·구매 기록·순번·팩 지급을 함께 저장한다. 구단 참가 자리마다 12팩을 준비하고 기존 시즌 예약 작업은 재고가 4팩 이하인 자리만 12팩까지 채운다. 소진되면 카드팩 탭에 ‘팩 준비 중’을 표시한다. 예약 작업이 늦어질 때는 `npm run league -- browser-packs --project=tinywebdbstart-264506`으로 바로 보충할 수 있다. 같은 명령을 다시 실행해도 기존 구매 번호를 중복 정산하지 않는다. 새 구매를 기존 접수 방식으로 전환할 때는 `--disable`을 붙인다. 이미 산 팩은 그대로 열 수 있다.
+포인트 팩 구매는 브라우저가 Firestore에 잔액 차감·구매 기록·순번·팩 지급을 함께 저장한다. 구단 참가 자리마다 12팩을 준비하고 기존 시즌 예약 작업은 재고가 4팩 이하인 자리만 12팩까지 채운다. 소진되면 카드팩 탭에 ‘팩 준비 중’을 표시한다. 예약 작업이 늦어질 때는 `npm run league -- browser-packs --project=gen-lang-client-0634266978`으로 바로 보충할 수 있다. 같은 명령을 다시 실행해도 기존 구매 번호를 중복 정산하지 않는다. 새 구매를 기존 접수 방식으로 전환할 때는 `--disable`을 붙인다. 이미 산 팩은 그대로 열 수 있다.

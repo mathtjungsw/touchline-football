@@ -199,6 +199,9 @@
   #touchline .tl-release-notice img{width:100%;height:auto;display:block;aspect-ratio:2;object-fit:cover;object-position:center 43%}
   #touchline .tl-release-notice p{padding:13px 14px 15px;font-size:clamp(17px,5vw,23px);font-weight:800;line-height:1.3}
   #touchline .tl-release-notice p span{display:block;word-break:keep-all}
+  #touchline .tl-season-opening{padding:20px;background:linear-gradient(125deg,#102d22,#14241f);word-break:keep-all}
+  #touchline .tl-season-opening strong{display:block;font-size:clamp(24px,5vw,32px);color:#d7f5a1;line-height:1.3}
+  #touchline .tl-season-opening p{margin:10px 0 0;padding:0;font-weight:500;font-size:15px;line-height:1.6}
   #touchline .tl-release-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:7px}
   #touchline #tl-grant-notices{display:grid;gap:8px;max-height:60dvh;overflow:auto}
   #touchline #tl-grant-notices p{margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:7px;background:var(--surface-hi);white-space:pre-wrap;overflow-wrap:anywhere}

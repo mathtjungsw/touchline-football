@@ -21,7 +21,7 @@ const errorText=error=>error.code==='permission-denied' || error.code==='auth/po
   (error.code==='permission-denied'?'지급 권한을 확인해 주세요.':'로그인 창 팝업을 허용해 주세요.') : '연결을 확인하고 다시 시도해 주세요.';
 const setStatus=text=>{$('status').textContent=text;};
 let clubs={}, selected=new Set(), request, pending, auditCursor, paying=false;
-const storageKey=operator=>'touchline-pack-gifts:'+operator;
+const storageKey=operator=>'touchline-pack-gifts:'+app.options.projectId+':'+operator;
 const clubLabel=uid=>clubs[uid]?.name||'구단';
 const cardName=id=>byId.get(id)?.nameKo||id;
 function showCardNames(item,cards) {

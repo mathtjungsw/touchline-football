@@ -12,6 +12,8 @@ import {dataset} from '../src/catalog.js';
 import {onlineWorkshop} from '../src/workshop-store.js';
 import {matchTrainingStatus} from '../src/training.js';
 import {seasonPrizes} from '../src/season-prizes.js';
+import {matchSummary,resultStore} from '../src/match-sync.js';
+import {playerLeaders} from '../src/player-leaders.js';
 
 test('one device saves six matches, a new lease holder resumes and each club can collect only once',async()=>{
   const env=await initializeTestEnvironment({projectId:'demo-touchline-device',firestore:{host:'127.0.0.1',port:8280,
@@ -25,7 +27,10 @@ test('one device saves six matches, a new lease holder resumes and each club can
     const active={...newOnlineSeason(1,start,start),engine:'5',pending:6,fixtures,byMatch:Object.fromEntries(fixtures.map(f=>[f.id,f]))};
     await env.withSecurityRulesDisabled(async ctx=>{
       const admin=ctx.firestore(),b=writeBatch(admin);
-      for(const uid of ['a','b'])b.set(doc(admin,'clubs',uid),{owned:starters,name:uid});
+      for(const uid of ['a','b']){
+        b.set(doc(admin,'clubs',uid),{owned:starters,name:uid});
+        b.set(doc(admin,'matchBooks',uid,'versions','initial'),{at:Timestamp.fromMillis(start-1000),owned:starters,players:{},seq:0});
+      }
       b.set(doc(admin,'system','league'),{deviceGames:true,seasonId:'s1',starterIds:starters});
       b.set(doc(admin,'seasons','s1'),active);await b.commit();
     });
@@ -37,10 +42,25 @@ test('one device saves six matches, a new lease holder resumes and each club can
     assert.equal(await run(2,true),false);
     await assertFails(updateDoc(doc(other,'seasons/s1/deviceControl/lease'),{until:0}));
     await assertFails(updateDoc(lease,{generation:4,until:Date.now()+5000}));
-    await updateDoc(lease,{until:0});
+    const expires=(await getDoc(lease)).data().until;
+    assert.ok(expires<=Date.now()+5000);
+    await new Promise(resolve=>setTimeout(resolve,Math.max(0,expires-Date.now())+80));
     for(let i=2;i<6;i++)assert.ok(await run(i,true));
     assert.ok(await run(4));
-    assert.equal((await getDoc(doc(db,'seasons/s1'))).data().pending,0);
+    const snapshot=(await getDoc(doc(db,'seasons/s1'))).data();
+    assert.equal(snapshot.pending,0);assert.deepEqual(snapshot.scoreIds,fixtures.map(f=>f.id));
+    const store=resultStore(db,'test','s1');
+    await store.sync(snapshot);
+    const full=await store.replay('r1m1'),summary=store.scores.r1m1;
+    assert.ok(full.moves);assert.equal(summary.moves,undefined);
+    assert.deepEqual(summary,matchSummary(full));
+    assert.deepEqual(playerLeaders(active,{r1m1:summary},now),playerLeaders(active,{r1m1:{...full,stats:undefined}},now));
+    await assertFails(updateDoc(doc(db,'seasons/s1/scores/r1m1'),{homeGoals:99}));
+    await assertFails(updateDoc(doc(db,'seasons/s1'),{scoreIds:[]}));
+    const waiting=await collectGameCredits(db,'a',()=>fixtures[0].kickoff+200,1);
+    assert.equal(waiting.ready,fixtures[0].kickoff+120000);
+    const liveWallet=(await getDoc(doc(db,'wallets/a'))).data();
+    assert.equal(liveWallet.gameSeq,1);assert.equal(liveWallet.paidGameSeq||0,0);
     await collectGameCredits(db,'a',Date.now);
     await collectGameCredits(db,'a',Date.now);
     const w=(await getDoc(doc(db,'wallets/a'))).data();

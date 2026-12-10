@@ -28,6 +28,7 @@ import {createEconomyView} from './economy-view.js';
 import {GRANT_NOTICE_PAGE_SIZE} from './card-grant-notices.js';
 import {opponentAdvice,opponentForm,teamTacticalEffects} from './manager-advice.js';
 import {AWARD_NAMES} from './season-prizes.js';
+import {firstServerKickoff} from './firebase-settings.js';
 
 const root = document.getElementById('touchline');
 const q = selector => root.querySelector(selector);
@@ -49,6 +50,7 @@ let locked = new Set(), lockUid = '', swapFrom = null;
 let workshopUid='', workshop, trainingPlayer='', trainingSkill='';
 let contractRequest, benchSort='recommended', trainingSeq=0, managerRequest, managerCache, managerSuggestion;
 let matchDetails;
+let replayRequest,loadedReplay,workshopRequest=0;
 let grantNoticeSession;
 let rosterView='cards', compareIds=[], shownPack, revealTimer, rosterScoreRequest, bracketView='tree', browserClub;
 const quizFeedback=new Map();
@@ -683,10 +685,10 @@ function updateContractQuote() {
     q('#tl-contract-quote').textContent=materials.length?error.message:'필요 점수 '+CONTRACT_COST[cards.get(id)?.tier];
   }
 }
-async function refreshWorkshop() {
-  const uid=store.uid, seq=state.trainingGameSeq;
-  const loaded=await store.loadWorkshop();
-  if (uid!==store.uid || uid!==workshopUid) return;
+async function refreshWorkshop(progressOnly=false) {
+  const uid=store.uid, seq=state.trainingGameSeq,request=++workshopRequest;
+  const loaded=progressOnly===true && workshop && store.trainingProgress ? await store.trainingProgress(workshop) : await store.loadWorkshop();
+  if (request!==workshopRequest || uid!==store.uid || uid!==workshopUid) return;
   workshop=loaded;
   trainingSeq=seq;
   draw();
@@ -1052,10 +1054,29 @@ function updateMatchPanel() {
   const byTime=fixtures=>fixtures.find(f=>['live','pending'].includes(matchState(f,results[f.id],now))) ||
     fixtures.findLast(f=>matchState(f,results[f.id],now)==='past') || fixtures.find(f=>!f.cancelled && f.kickoff>now);
   const fixture=season?.fixtures.find(f=>f.id===state.match?.id) || byTime(ownFixtures(season)) || byTime(season?.fixtures || []);
-  const result=results[fixture?.id];
+  let result=results[fixture?.id];
+  const replayKey=store.uid+'/'+season?.id+'/'+fixture?.id;
+  if(result && !result.homeLineup && loadedReplay?.key===replayKey)result=loadedReplay.data;
   const phase=fixture && matchState(fixture,result,now);
   q('#tl-match-context').textContent=season && fixture ? '시즌 '+season.number+' · '+roundName(fixture)+' · '+
     (phase==='live'?'생중계':phase==='past'?'다시 보기':gameWord[phase]) : '';
+  if(result && !result.homeLineup && store.replay){
+    viewer.set(season,fixture,null);
+    const empty=q('#tl-match-empty');empty.hidden=false;
+    empty.textContent='경기 장면을 불러오는 중입니다.';
+    if(replayRequest!==replayKey){
+      replayRequest=replayKey;
+      void store.replay(season.id,fixture.id).then(data=>{
+        if(replayRequest!==replayKey)return;
+        loadedReplay={key:replayKey,data};replayRequest=undefined;
+        if(state.page==='match')updateMatchPanel();
+      },()=>{
+        if(replayRequest!==replayKey)return;
+        empty.textContent='경기 장면을 불러오지 못했습니다. 경기실을 다시 열어 주세요.';
+      });
+    }
+    return;
+  }
   const ids=result ? [...result.homeLineup.ids,...result.awayLineup.ids] : [];
   if (result && needsCardDetails(ids)) {
     matchFullscreen.close(false);
@@ -1165,6 +1186,17 @@ async function dismissDialog() {
   }
 }
 function showReleaseNotice() {
+  if(store.online){
+    if(Date.now()>=firstServerKickoff)return;
+    const key='touchline:opening:2026-12-11';
+    try{if(localStorage.getItem(key))return;localStorage.setItem(key,'1');}catch{}
+    openDialog('새 서버 시즌 1 개막전',`<div class="tl-release-notice tl-season-opening">
+      <strong>12월 11일 오전 8시</strong>
+      <p>한국시간 기준으로 첫 경기가 시작됩니다. 지금 Google 계정으로 로그인해 새 구단을 만들고 선발 라인업을 제출하세요.</p>
+      <p>개막 대진은 두 구단 이상 등록했을 때 편성됩니다.</p>
+      </div><div class="tl-release-actions"><button type="button" class="tl-btn tl-primary" data-action="close">확인</button></div>`);
+    return;
+  }
   const key='touchline-release:2012-13-cards:'+(store.online?'online':'practice');
   try {
     if (localStorage.getItem(key)==='1') return;
@@ -1195,6 +1227,7 @@ function values(form) {
 }
 
 function openFixture(fixtureId,archived=false) {
+  replayRequest=undefined;
   state.match = {id:fixtureId,archived};
   show('match');
 }
@@ -1262,7 +1295,7 @@ function receive(update) {
   }
   if(trainingUid && state.page==='training' && workshop && trainingSeq!==state.trainingGameSeq){
     trainingSeq=state.trainingGameSeq;
-    void refreshWorkshop().catch(()=>{trainingSeq=0;});
+    void refreshWorkshop(true).catch(()=>{trainingSeq=0;});
   }
   q('[data-view=training]').hidden=!trainingUid;
   q('[data-view=economy]').hidden=!state.club || !state.economy;

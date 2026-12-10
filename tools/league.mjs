@@ -74,11 +74,15 @@ async function init() {
   let format;
   if (!initial.exists) {
     const batch = db.batch();
-    const season = newOnlineSeason(1,Date.now());
-    if (emulator) season.engine='5';
+    const first=args['first-kickoff'] ? Date.parse(args['first-kickoff']) : undefined;
+    if(first!==undefined && (!Number.isFinite(first) || first!==nextOnlineSlot(first-1) || first<=Date.now()))throw Error('미래의 경기 가능 정시를 지정해 주세요.');
+    const season = newOnlineSeason(1,Date.now(),first);
+    if (emulator || first!==undefined) season.engine='5';
+    if(first!==undefined)season.lineupEffectiveAt=first;
     batch.create(system,{seasonId:season.id,starterIds:createStarter(originalCards),keepers:originalCards.filter(c=>c.position==='GK').map(c=>c.id),
-      ...(emulator?{economySeason:1,economyOpenedAt:season.openedAt}:{})});
+      ...(season.engine==='5'?{economySeason:1,economyOpenedAt:season.openedAt}:{})});
     batch.create(db.doc('seasons/'+season.id),season);
+    if(first!==undefined)batch.create(db.doc('system/roster'),{members:{}});
     await batch.commit();
     format=season.format;
   } else {

@@ -1,25 +1,41 @@
 import {collection,doc,documentId,Timestamp,limit,orderBy,getDocFromServer,getDocsFromServer,query,runTransaction,serverTimestamp,where} from 'firebase/firestore';
 import {addGrowthStamp,COACH_NAMES,discountFor,emptyWorkshop,growthAt,matchTrainingStatus,trainingEnds,trainingTarget} from './training.js';
+import {readLocal,writeLocal} from './match-sync.js';
 
-export function onlineWorkshop(db,uid,clock,cards,owned,byGames=()=>false) {
+export function onlineWorkshop(db,uid,clock,cards,owned,byGames=()=>false,bookSeq=()=>undefined,scope) {
   const gamesSince=async (owner,session)=>{
     if(!session?.matchTarget || !session.started) return [];
-    const rows=query(collection(db,'matchBooks',owner,'games'),where('kickoff','>',session.started.toMillis()),
-      orderBy('kickoff'),limit(session.matchTarget));
-    return (await getDocsFromServer(rows)).docs.map(row=>row.data());
+    const start=session.started.toMillis(),target=session.matchTarget,head=bookSeq();
+    const key=scope && scope()+'/training/'+owner+'/'+session.slot;
+    const saved=key && readLocal(key);
+    const prior=saved?.start===start && saved.target===target && Array.isArray(saved.games) ? saved : null;
+    const games=prior?.games||[];
+    if(games.length>=target || (prior && head!==undefined && head===prior.head))return games;
+    const after=games.at(-1)?.kickoff||start;
+    const rows=query(collection(db,'matchBooks',owner,'games'),where('kickoff','>',after),orderBy('kickoff'),limit(target-games.length));
+    const more=(await getDocsFromServer(rows)).docs.map(row=>{
+      const {seq,kickoff,ready}=row.data();return {seq,kickoff,ready};
+    });
+    const next=games.concat(more);
+    if(key)writeLocal(key,{start,target,head,games:next});
+    return next;
   };
   const workspace=id=>doc(db,'workshops',id);
   const players=id=>collection(workspace(id),'players');
   const player=(id,card)=>doc(players(id),card);
   const setting=async ()=> (await getDocFromServer(workspace(uid()))).data()||emptyWorkshop();
   const recent=async ()=>(await getDocsFromServer(players(uid()))).docs;
+  async function progress(details) {
+    const owner=uid();
+    const games=await Promise.all(details.slots.filter(id=>details.players[id]?.matchTarget).map(async id=>[id,await gamesSince(owner,details.players[id])]));
+    return {...details,games:Object.fromEntries(games)};
+  }
   return {
+    progress,
     async loadWorkshop() {
       const [details,records]=await Promise.all([setting(),recent()]);
       const profiles=Object.fromEntries(records.map(row=>[row.id,row.data()]));
-      const owner=uid();
-      const games=await Promise.all(details.slots.filter(id=>profiles[id]?.matchTarget).map(async id=>[id,await gamesSince(owner,profiles[id])]));
-      return {...details,players:profiles,games:Object.fromEntries(games)};
+      return progress({...details,players:profiles});
     },
     async hireCoach(role) {
       if (!Object.hasOwn(COACH_NAMES,role)) throw new Error('코치 직책을 확인하세요.');

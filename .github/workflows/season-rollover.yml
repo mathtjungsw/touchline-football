@@ -31,7 +31,7 @@ jobs:
       - run: npm ci --ignore-scripts
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
-          project_id: tinywebdbstart-264506
+          project_id: gen-lang-client-0634266978
           workload_identity_provider: projects/818894313514/locations/global/workloadIdentityPools/touchline-season-runner/providers/github
           service_account: touchline-season@tinywebdbstart-264506.iam.gserviceaccount.com
-      - run: node tools/league.mjs auto-start --project=tinywebdbstart-264506
+      - run: node tools/league.mjs auto-start --project=gen-lang-client-0634266978
