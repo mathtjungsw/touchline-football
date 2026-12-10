@@ -20,29 +20,26 @@ export function growthAt(history,cutoff=Infinity) {
   }));
 }
 
-export function improveCard(card,increases,weights,profileWeights) {
-  if (!card || !increases || !Object.keys(increases).length) return card;
+export function improveCard(card,increases,weights,profileWeights,level=0) {
+  if (!card?.attributes || (!level && !Object.keys(increases||{}).length)) return card;
   const attributes={...card.attributes};
-  for (const [skill,total] of Object.entries(increases)) {
-    if (Object.hasOwn(attributes,skill)) attributes[skill]=Math.min(20,attributes[skill]+Math.min(3,total));
-  }
+  for (const skill of Object.keys(attributes)) attributes[skill]=Math.min(20,attributes[skill]+level+Math.min(3,increases?.[skill]||0));
   const weight=profileWeights[card.profile]||weights[card.position];
   const total=Object.values(weight).reduce((sum,value)=>sum+value,0);
   const weighted=values=>Object.entries(weight).reduce((sum,[key,value])=>sum+values[key]*value,0);
   const improved=Math.round(5*weighted(attributes)/total);
   const initial=Math.round(5*weighted(card.attributes)/total);
-  return {...card,attributes,overall:Math.min(100,card.overall+improved-initial),increases};
+  return {...card,attributes,overall:Math.min(100,card.overall+improved-initial),increases,level};
 }
 
-export function boostedCards(cards,increases) {
+export function boostedCards(cards,increases,enhancements) {
   return {get(id) {
     const card=cards.get(id);
     const skills=increases?.[id];
-    if (!card || !skills) return card;
+    const level=enhancements?.[id]||0;
+    if (!card || (!skills && !level)) return card;
     const attributes={...card.attributes};
-    for (const [skill,amount] of Object.entries(skills)) {
-      if (Object.hasOwn(attributes,skill)) attributes[skill]=Math.min(20,attributes[skill]+Math.min(3,amount));
-    }
+    for (const skill of Object.keys(attributes)) attributes[skill]=Math.min(20,attributes[skill]+level+Math.min(3,skills?.[skill]||0));
     return {...card,attributes};
   }};
 }

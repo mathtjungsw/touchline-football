@@ -50,6 +50,7 @@ const CALL = {
   cross:'선수가 문전으로 크로스를 올렸습니다.',tackle:'선수가 태클로 공을 빼앗았습니다.',
   deflect:'선수에게 맞고 나가 코너킥이 됐습니다.',cornerSetup:'선수가 코너킥을 준비합니다.',
   corner:'선수가 코너킥을 연결했습니다.',cornerClear:'선수가 코너킥을 걷어냈습니다.',goalKick:'선수가 골킥으로 경기를 이어 갑니다.',
+  traitPress:'선수가 두 개의 심장으로 첫 압박에 합류합니다.',
 };
 
 export function createViewer(root, cards, clock, nameOf, onEnded) {
@@ -297,7 +298,7 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
   function tick(timestamp) {
     if (!active()) { frame=0; return; }
     if (mode==='live') {
-      position=liveSeconds(fixture.kickoff,clock());
+      position=liveSeconds(Math.max(fixture.kickoff,result.broadcastAt||0),clock());
       if (position>=MATCH_SECONDS) {
         mode='past';
         lastEvents='';
@@ -378,7 +379,7 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
         speed=1;
         stopAt=MATCH_SECONDS;
         highlight=-1;
-        position=mode==='past' ? MATCH_SECONDS : liveSeconds(fixture.kickoff,clock());
+        position=mode==='past' ? MATCH_SECONDS : liveSeconds(Math.max(fixture.kickoff,result.broadcastAt||0),clock());
         lastEvents='';
       }
       q('#tl-match-home').textContent=nameOf(season,fixture.home);

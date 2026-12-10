@@ -1,4 +1,17 @@
 @import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700;800&family=Noto+Sans+KR:wght@400;500;600;700;800&display=swap');
+  #touchline .tl-money-panel{padding:16px;display:grid;gap:12px}
+  #touchline .tl-money-balances{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+  #touchline .tl-money-balances>div{background:var(--surface-hi);border:1px solid var(--line);border-radius:8px;padding:9px;display:grid;gap:3px}
+  #touchline .tl-money-balances strong{color:var(--accent);font-size:24px}
+  #touchline .tl-fa-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:10px}
+  #touchline .tl-fa-card{padding:12px;display:grid;gap:7px}
+  #touchline .tl-fa-card h3{margin:0}
+  #touchline .tl-fa-profile{display:flex;justify-content:space-between;align-items:center;gap:8px;background:var(--surface-hi);padding:8px;border-radius:7px}
+  #touchline .tl-fa-profile img{border-radius:6px;object-fit:cover}
+  #touchline .tl-money-ledger{max-height:420px;overflow:auto}
+  #touchline .tl-money-ledger>div,#touchline .tl-money-ledger>label,#touchline .tl-money-ledger>p{padding:8px 2px;border-top:1px solid var(--line)}
+  #touchline .tl-money-ledger small{display:block}
+  #touchline .tl-scout-line{display:block}
   #touchline {
     color-scheme: light dark;
     --canvas: light-dark(#eef1ec,#101513);
@@ -390,6 +403,7 @@
 
 #touchline .tl-text-btn{border:0;background:transparent;color:inherit;padding:3px 0;font:inherit;font-weight:700;text-align:inherit;text-decoration:underline;text-underline-offset:.22em}
 #touchline .tl-text-btn:hover{color:var(--accent)}
+#touchline .tl-title-badge{margin-inline-start:.45em;color:var(--accent);font-size:.9em;white-space:nowrap;font-weight:800}
 #touchline .tl-tier{background:color-mix(in srgb,var(--tier) 38%,var(--surface));border:1px solid var(--tier);color:var(--text);white-space:nowrap}
 #touchline .tl-card-footer{display:flex;align-items:center;justify-content:space-between;gap:4px;flex-wrap:wrap}
 #touchline .tl-roster-tools{display:flex;align-items:start;flex-wrap:wrap;gap:.65rem;padding:0 13px 10px}

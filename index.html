@@ -18,13 +18,14 @@
         <button type="button" data-view="roster">선수단</button>
         <button type="button" data-view="training" hidden>훈련</button>
         <button type="button" data-view="packs">카드팩</button>
+        <button type="button" data-view="economy" hidden>지갑·FA 시장</button>
         <button type="button" data-view="league">일정·순위</button>
         <button type="button" data-view="match">경기실</button>
         <button type="button" data-view="feedback" hidden>개선 의견</button>
       </nav>
       <button type="button" class="tl-club" data-action="settings" aria-label="구단 설정" hidden>
         <span class="tl-avatar" aria-hidden="true" data-initial>–</span>
-        <span class="tl-club-meta"><b data-club>내 구단</b><small data-owner>구단주</small></span>
+        <span class="tl-club-meta"><b><span data-club>내 구단</span><span id="tl-club-titles"></span></b><small data-owner>구단주</small></span>
       </button>
     </header>
     <div class="tl-system" id="tl-system" role="status" aria-live="polite" hidden><span id="tl-system-message"></span><progress id="tl-system-progress" max="12" value="0" aria-label="밀린 경기 처리 진행률" hidden></progress></div>
@@ -113,7 +114,14 @@
             <label class="tl-select">정렬 <select id="tl-roster-sort">
               <option value="high">종합능력치 높은 순</option><option value="low">종합능력치 낮은 순</option>
               <option value="tier">티어 높은 순</option><option value="name">이름 가나다순</option>
+              <option value="ability">능력치 높은 순</option>
             </select></label>
+            <div id="tl-ability-sort" class="tl-chips" hidden>
+              <label class="tl-select">첫 번째 능력치 <select id="tl-roster-first"></select></label>
+              <label class="tl-select">두 번째 능력치 <select id="tl-roster-second"></select></label>
+              <button type="button" class="tl-btn" data-action="retry-sort" hidden>다시 불러오기</button>
+              <small id="tl-roster-load" role="status"></small>
+            </div>
             <details open><summary>필터</summary><div class="tl-roster-filters">
               <label class="tl-select">포지션 <select id="tl-roster-position"><option value="">전체</option><option value="GK">골키퍼</option><option value="DF">수비수</option><option value="MF">미드필더</option><option value="FW">공격수</option></select></label>
               <label class="tl-select">티어 <select id="tl-roster-tier"><option value="">전체</option><option>S</option><option>A</option><option>B</option><option>C</option></select></label>
@@ -122,12 +130,18 @@
               <button type="button" class="tl-btn" data-action="roster-reset">검색·필터 초기화</button>
             </div></details>
           </div>
-          <p class="tl-quiet" id="tl-contract-status">테스트 운영 중에는 모든 선수가 무기계약입니다.</p>
+          <div class="tl-chips"><p class="tl-quiet" id="tl-contract-status">테스트 운영 중에는 모든 선수가 무기계약입니다.</p>
+            <button type="button" class="tl-btn" data-action="money-sale" hidden>일괄 판매</button>
+          </div>
           <button type="button" class="tl-btn" data-action="contract" disabled>계약 연장</button>
           <div id="tl-roster-cards" class="tl-roster"></div>
           <div id="tl-roster-list" class="tl-roster-list" hidden></div>
           <div id="tl-photo-credits"></div>
         </div>
+      </section>
+      <section data-page="economy" hidden>
+        <div class="tl-pagehead"><div><h1>지갑·FA 시장</h1><p class="tl-quiet">구단 포인트와 선수 영입 내역을 확인하세요.</p></div></div>
+        <section class="tl-panel tl-money-panel" id="tl-money"></section>
       </section>
       <section data-page="training" hidden>
         <div class="tl-pagehead"><div><p class="tl-context">내 구단</p><h1>훈련</h1></div></div>
@@ -158,6 +172,7 @@
             <h2 id="tl-shop-heading">다음 선발을 찾아보세요</h2>
             <p>유럽 5대 리그 선수 카드 · 팩당 3장</p>
             <button type="button" class="tl-btn tl-primary" data-action="pack-shop" aria-haspopup="dialog">카드팩 구매 <span>100원부터</span></button>
+            <button type="button" class="tl-btn" data-action="money-pack" hidden>포인트로 구매 · 40P</button>
             <p class="tl-shop-note">카드구매 금액은 불우이웃<small>(운영자)</small>를 위해 사용됩니다.</p>
           </div>
         </section>

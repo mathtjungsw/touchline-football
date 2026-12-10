@@ -1,4 +1,4 @@
-import {ENGINE_VERSION,LIVE_MS,makeSeason,randomFrom,standings} from './game.js';
+import {broadcastStart,FORMATION_ENGINE_VERSION,LIVE_MS,makeSeason,randomFrom,seasonFinished,standings} from './game.js';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -11,12 +11,28 @@ export function seasonCompletedAt(season,finalResult) {
   if (!final || !finalResult || season.closedAt || season.pending!==0 ||
       !['playoff','finished'].includes(season.phase) || !matchWinner(finalResult)) return null;
   const settled=finalResult.settledAt?.toMillis?.() || 0;
-  return Math.ceil(Math.max(final.kickoff+LIVE_MS,settled));
+  return Math.ceil(Math.max(broadcastStart(final,finalResult)+LIVE_MS,settled));
 }
 
 export function nextSeasonOpening(season,finalResult) {
   const completedAt=seasonCompletedAt(season,finalResult);
   return completedAt===null ? null : nextOnlineSlot(completedAt);
+}
+
+export function seasonTitleWinners(season,results,now) {
+  if (!season || season.earlyClose) return [];
+  if (season.format>=2) {
+    if (season.closedAt && season.champion) return [season.champion];
+    const completed=seasonCompletedAt(season,results.p2m1);
+    return completed!==null && completed<=now ? [matchWinner(results.p2m1)] : [];
+  }
+  if (!season.teams?.length || !seasonFinished(season,results,now)) return [];
+  return standings(season,results,now).filter(row=>row.rank===1 && row.p>0).map(row=>row.id);
+}
+
+export function addSeasonTitles(totals,winners) {
+  for (const id of winners) totals[id]=(totals[id]||0)+1;
+  return totals;
 }
 
 export function nextOnlineSlot(now) {
@@ -27,7 +43,7 @@ export function nextOnlineSlot(now) {
 
 export function newOnlineSeason(number,now,firstKickoff=nextOnlineSlot(now),format=3) {
   return {
-    id:'s'+number,number,format,engine:ENGINE_VERSION,seed:Math.floor(now),rolling:true,
+    id:'s'+number,number,format,engine:FORMATION_ENGINE_VERSION,seed:Math.floor(now),rolling:true,
     openedAt:Math.floor(now),firstKickoff,nextAt:firstKickoff,phase:'regular',
     published:0,founders:[],counts:{},fixtures:[],byMatch:{},byeSlots:[],regularEnd:0,
     pending:0,lastSavedMatch:'',roundFixtures:[],activeIds:[],seeds:[],playoff:0,champion:'',
@@ -265,6 +281,7 @@ export function phaseDue(season,now) {
 
 export function advancePlayoff(season,teams,results,now) {
   if (!phaseDue(season,now)) return null;
+  if (season.roundFixtures?.some(f=>broadcastStart(f,results[f.id])+LIVE_MS>now)) return null;
   if (season.fixtures.some(game=>!results[game.id])) return null;
   const seeds = season.seeds.length ? season.seeds : standings({...season,teams},results,now).map(team=>team.id);
   if (seeds.length<2) return null;

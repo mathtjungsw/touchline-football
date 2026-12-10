@@ -1,0 +1,231 @@
+import {randomBytes} from 'node:crypto';
+import {FieldValue,Timestamp} from 'firebase-admin/firestore';
+import {availableCards,dataset} from '../src/catalog.js';
+import {carriedLineup,defaultLineup,fixtureEngine,lineupPolicy,LIVE_MS,POSITION_ENGINE_VERSION,randomFrom,simulateMatch} from '../src/game.js';
+import {playoffResult} from '../src/league.js';
+import {growthAt} from '../src/training.js';
+import {applyEconomyRequest,blankWallet,condition,contractLineupFor,madeMarket,matchPoints,SALE_BATCH,SALE_LIMIT,SALE_PRICE,seasonPoints,settleMarket,walletEntry,wearContracts} from '../src/economy.js';
+
+const cards=new Map(dataset.cards.map(card=>[card.id,card]));
+const initialRandom=()=>randomBytes(16).toString('hex');
+const projectWallet=(db,uid)=>db.doc('wallets/'+uid);
+const clubRef=(db,uid)=>db.doc('clubs/'+uid);
+const staffRef=(db,uid)=>db.doc('workshops/'+uid);
+const playerRef=(db,uid,id)=>staffRef(db,uid).collection('players').doc(id);
+const scoreRef=(season,id)=>season.collection('results').doc(id);
+const millis=value=>value?.toMillis?.() ?? value;
+const growth=(snap,cutoff)=>growthAt(Object.fromEntries(Object.entries(snap.data()?.stamps||{})
+  .map(([skill,times])=>[skill,Object.values(times)])),cutoff);
+
+function saveWallet(tx,snapshot,wallet) {
+  const known=new Set(snapshot.data()?.ledger?.map(entry=>entry.id));
+  for (const entry of wallet.ledger) {
+    if (!known.has(entry.id)) tx.set(snapshot.ref.collection('ledger').doc(entry.id),entry);
+  }
+  tx.set(snapshot.ref,{...wallet,ledger:wallet.ledger.slice(0,20)
+    .map(({sold,...entry})=>sold ? {...entry,hasSale:true} : entry)});
+}
+
+async function officialMatch(db,seasonRef,job,config,now) {
+  await db.runTransaction(async tx=>{
+    const season=(await tx.get(seasonRef)).data();
+    const fixture=season?.byMatch?.[job.id];
+    if (!fixture || fixture.kickoff>now || season.closedAt || fixtureEngine(season,fixture.kickoff)!==POSITION_ENGINE_VERSION) return;
+    const resultRef=scoreRef(seasonRef,fixture.id);
+    if ((await tx.get(resultRef)).exists) { tx.delete(job.ref); return; }
+    if (season.fixtures.some(game=>!game.cancelled && game.kickoff<fixture.kickoff &&
+      season.roundFixtures?.some(pending=>pending.id===game.id))) return;
+    const ids=[fixture.home,fixture.away];
+    const side=await Promise.all(ids.map(async uid=>{
+      const entries=seasonRef.collection('lineups').doc(uid).collection('entries')
+        .where('at','<',Timestamp.fromMillis(fixture.kickoff)).orderBy('at','desc').limit(1);
+      const stat=seasonRef.collection('table').doc(uid);
+      const [submitted,profile,wallet,table]=await Promise.all([tx.get(entries),tx.get(clubRef(db,uid)),
+        tx.get(projectWallet(db,uid)),fixture.playoff?null:tx.get(stat)]);
+      const owned=profile.data().owned;
+      const list=submitted.docs[0]?.data().lineup || carriedLineup(season,uid,fixture.kickoff)?.lineup ||
+        defaultLineup(config.starterIds,cards);
+      const account=wallet.data()||blankWallet();
+      const {lineup,loans}=contractLineupFor(list,owned,cards,account,config.starterIds);
+      const profiles=lineup.ids.filter(id=>!loans.includes(id)).map(id=>playerRef(db,uid,id));
+      const staff=profiles.length && config.trainingEffectiveAt && config.trainingEffectiveAt<=fixture.kickoff ?
+        await tx.getAll(...profiles) : [];
+      const abilities=Object.fromEntries(staff.flatMap(snap=>{
+        const value=growth(snap,fixture.kickoff);
+        return Object.keys(value).length?[[snap.id,value]]:[];
+      }));
+      const boosts=Object.fromEntries(lineup.ids.filter(id=>!loans.includes(id) && condition(account,id).level)
+        .map(id=>[id,condition(account,id).level]));
+      return {lineup,loans,account,abilities,boosts,wallet,table,stat};
+    }));
+    const match=playoffResult(simulateMatch(season,fixture,side[0].lineup,side[1].lineup,cards,
+      side.map(team=>team.abilities),side.map(team=>team.boosts)),fixture);
+    const onTime=millis(job.data().at)<fixture.kickoff+LIVE_MS;
+    const broadcastAt=onTime && now<fixture.kickoff+10*60*1000 ? Math.max(now,fixture.kickoff) : fixture.kickoff;
+    tx.create(resultRef,{...match,...lineupPolicy(season,fixture.kickoff),
+      broadcastAt,loans:{home:side[0].loans,away:side[1].loans},settledAt:FieldValue.serverTimestamp(),tab:'economy-worker'});
+    side.forEach(team=>{
+      wearContracts(team.account,team.lineup.ids,team.loans);
+      saveWallet(tx,team.wallet,team.account);
+      if (team.table) tx.set(team.stat,{p:(team.table.data()?.p||0)+1,lastMatch:fixture.id});
+    });
+    tx.create(seasonRef.collection('credits').doc(fixture.id),{ready:broadcastAt+LIVE_MS});
+    tx.update(seasonRef,{pending:season.pending-1,lastSavedMatch:fixture.id});
+    tx.delete(job.ref);
+  });
+}
+
+async function creditMatch(db,seasonRef,credit,now) {
+  await db.runTransaction(async tx=>{
+    const [pending,result]=await Promise.all([tx.get(credit.ref),tx.get(scoreRef(seasonRef,credit.id))]);
+    if (!pending.exists || pending.data().ready>now || !result.exists) return;
+    const game=result.data();
+    const wallets=await Promise.all([game.home,game.away].map(uid=>tx.get(projectWallet(db,uid))));
+    for (const entry of wallets) {
+      const wallet=entry.data()||blankWallet();
+      walletEntry(wallet,seasonRef.id+'-'+credit.id,now,'match','경기 보상',matchPoints(game,entry.id));
+      saveWallet(tx,entry,wallet);
+    }
+    tx.delete(credit.ref);
+  });
+}
+
+async function finalCredits(db,seasonRef,now) {
+  await db.runTransaction(async tx=>{
+    const mark=seasonRef.collection('credits').doc('season');
+    const [record,final,paid]=await Promise.all([tx.get(seasonRef),tx.get(scoreRef(seasonRef,'p2m1')),tx.get(mark)]);
+    const season=record.data(), match=final.data();
+    if (paid.exists || !match || now<(match.broadcastAt||match.kickoff)+LIVE_MS) return;
+    const results=await tx.get(seasonRef.collection('results'));
+    const eligible=new Set(results.docs.flatMap(result=>[result.data().home,result.data().away]));
+    if (!eligible.size) return;
+    const wallets=await tx.getAll(...[...eligible].map(uid=>projectWallet(db,uid)));
+    for (const entry of wallets) {
+      const wallet=entry.data()||blankWallet();
+      walletEntry(wallet,season.id,now,'season','시즌 마감 보상',seasonPoints(season,match,entry.id));
+      saveWallet(tx,entry,wallet);
+    }
+    tx.create(mark,{paidAt:now});
+  });
+}
+
+async function playerRequest(db,job,seasonRef,config,now) {
+  const marketRef=db.doc('system/faMarket');
+  const uid=job.id;
+  const seed=initialRandom();
+  return db.runTransaction(async tx=>{
+    const [entry,club,wallet,staff,market,seasonDoc]=await Promise.all([
+      tx.get(job.ref),tx.get(clubRef(db,uid)),tx.get(projectWallet(db,uid)),tx.get(staffRef(db,uid)),
+      tx.get(marketRef),tx.get(seasonRef),
+    ]);
+    const request=entry.data(), season=seasonDoc.data();
+    if (request?.status!=='pending' || !club.exists || season?.engine!==POSITION_ENGINE_VERSION) return;
+    const receipt=db.doc('economyReceipts/'+uid+'_'+request.id);
+    const prior=await tx.get(receipt);
+    if (prior.exists) { tx.update(job.ref,prior.data()); return; }
+    const cardTrade=['renew','upgrade','sell'].includes(request.kind);
+    if (cardTrade && season.pending>0 && season.roundFixtures?.some(f=>f.kickoff<=now && (f.home===uid || f.away===uid))) {
+      for (const fixture of season.roundFixtures.filter(f=>f.kickoff<=now && (f.home===uid || f.away===uid))) {
+        if (!(await tx.get(scoreRef(seasonRef,fixture.id))).exists) return;
+      }
+    }
+    const account=wallet.data()||blankWallet();
+    const original=club.data(), profile={...original,owned:[...original.owned]};
+    const protectedIds=[...(staff.data()?.slots||[]),
+      ...(request.kind==='sell' ? original.lineupHead?.ids || carriedLineup(season,uid)?.lineup.ids || [] : [])];
+    const training=request.kind==='renew' ? await tx.get(playerRef(db,uid,request.key)) : null;
+    const sold=request.processed||0;
+    const bulk=request.kind==='sell';
+    const batch=bulk ? request.keys.slice(sold,sold+SALE_BATCH) : [];
+    let result;
+    try {
+      if (bulk && !sold) {
+        const eligible=new Set(original.owned.filter(id=>!protectedIds.includes(id) && cards.has(id)));
+        if (!request.keys.length || request.keys.length>SALE_LIMIT || request.keys.some(id=>!eligible.has(id))) {
+          throw new Error('판매할 수 있는 보유 카드만 선택해 주세요.');
+        }
+      }
+      const action=bulk ? {...request,id:request.id+'-'+sold,keys:batch} : request;
+      result=applyEconomyRequest({request:{...action,at:millis(request.at)},club:profile,wallet:account,cards,
+        deck:availableCards(config),market:market.data(),now,random:randomFrom(seed),protectedIds,
+        growth:training?growth(training,now):{},weights:dataset.overallWeights,profileWeights:dataset.overallProfileWeights});
+    } catch (error) {
+      const outcome=sold
+        ? {status:'partial',message:sold+'장은 판매했습니다. 남은 '+(request.keys.length-sold)+'장은 보류됐습니다. '+error.message}
+        : {status:'rejected',message:error.message};
+      tx.create(receipt,outcome);
+      tx.update(job.ref,outcome);
+      return;
+    }
+    saveWallet(tx,wallet,account);
+    if (profile.owned.length!==original.owned.length) tx.update(club.ref,{owned:profile.owned});
+    if (result.packId) {
+      tx.create(db.doc('invites/'+original.invite+'/packs/'+result.packId),{kind:'points',cards:result.pack});
+      tx.update(club.ref,{pastPacks:profile.pastPacks});
+    }
+    for (const id of result.removed||[]) tx.delete(playerRef(db,uid,id));
+    const processed=sold+batch.length;
+    if (bulk && processed<request.keys.length) {
+      tx.update(job.ref,{processed,message:processed+' / '+request.keys.length+'장 판매 완료'});
+      return true;
+    }
+    const outcome={status:'complete',message:bulk?processed+'장을 판매해 '+
+      request.keys.reduce((total,id)=>total+SALE_PRICE[cards.get(id).tier],0)+'P를 받았습니다.':result.message};
+    tx.create(receipt,outcome);
+    tx.update(job.ref,outcome);
+  });
+}
+
+async function marketTick(db,config,active,now) {
+  const marketRef=db.doc('system/faMarket'), seasonStart=config.economyOpenedAt||active.firstKickoff;
+  const seed=initialRandom();
+  await db.runTransaction(async tx=>{
+    const snap=await tx.get(marketRef);
+    const market=snap.data();
+    if (!market) {
+      const opensAt=seasonStart+48*60*60*1000;
+      if (now<opensAt) return;
+      const next=madeMarket(availableCards(config),now,randomFrom(seed));
+      if (next) tx.create(marketRef,next);
+      return;
+    }
+    if (market.closesAt>now) return;
+    const pending=(await tx.get(db.collection('economyRequests').where('status','==','pending'))).docs;
+    if (pending.some(row=>['bid','cancelBid'].includes(row.data().kind) && row.data().market===market.id &&
+      millis(row.data().at)<market.closesAt)) return;
+    const registered=(await tx.get(db.collection('clubs').limit(8))).docs;
+    const teams=await Promise.all(registered.map(async doc=>{
+      const wallet=await tx.get(projectWallet(db,doc.id));
+      const state=wallet.data()||blankWallet();
+      return {uid:doc.id,club:doc.data(),wallet:state,snapshot:wallet,clubRef:doc.ref,hadBid:Object.keys(state.bids).length>0,owned:doc.data().owned.length};
+    }));
+    const items=settleMarket(market,teams,cards,randomFrom(seed),now);
+    for (const team of teams) {
+      if (team.hadBid) saveWallet(tx,team.snapshot,team.wallet);
+      if (team.club.owned.length!==team.owned) tx.update(team.clubRef,{owned:team.club.owned});
+    }
+    tx.create(db.doc('faHistory/'+market.id),{...market,items,status:'closed',settledAt:now});
+    const next=madeMarket(availableCards(config),now,randomFrom(seed),(market.number||1)+1,config.economySTier===true);
+    if (next) tx.set(marketRef,next);
+    else tx.delete(marketRef);
+  });
+}
+
+export async function tickEconomy(db,config,now=Date.now()) {
+  if (!config?.economySeason || !config.seasonId) return;
+  const seasonRef=db.doc('seasons/'+config.seasonId);
+  const season=(await seasonRef.get()).data();
+  if (season?.engine!==POSITION_ENGINE_VERSION) return;
+  const jobs=(await seasonRef.collection('economyQueue').get()).docs;
+  jobs.sort((a,b)=>(season.byMatch[a.id]?.kickoff||0)-(season.byMatch[b.id]?.kickoff||0) || a.id.localeCompare(b.id));
+  for (const job of jobs) await officialMatch(db,seasonRef,job,config,now);
+  const credits=(await seasonRef.collection('credits').where('ready','<=',now).get()).docs;
+  for (const credit of credits) await creditMatch(db,seasonRef,credit,now);
+  if (season.byMatch?.p2m1?.kickoff+LIVE_MS<=now) await finalCredits(db,seasonRef,now);
+  const requests=(await db.collection('economyRequests').where('status','==','pending').get()).docs;
+  requests.sort((a,b)=>millis(a.data().at)-millis(b.data().at));
+  for (const job of requests) {
+    for (let batch=0;batch<8;batch++) if (!await playerRequest(db,job,seasonRef,config,now)) break;
+  }
+  await marketTick(db,config,season,now);
+}

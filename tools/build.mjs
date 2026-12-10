@@ -17,14 +17,16 @@ const packDetails=cardSeasons.map(data=>{
 });
 const embedded=(data,league)=>data.season===originalSeason && league==='ENG-PL';
 const onlineData=packDetails.map(({data,detailVersion})=>({...data,detailVersion,
-  cards:data.cards.map(({attributes,starts,sourceQid,sourceLang,sourceRevision,...card})=>
+  cards:data.cards.map(({attributes,starts,sourceLang,sourceRevision,scouting,...card})=>
     embedded(data,card.league)?{...card,attributes}:card)}));
+const practiceData=cardSeasons.map(data=>({...data,cards:data.cards.map(({scouting,...card})=>card)}));
 const adminData=cardSeasons.map(({season,cards})=>({season,
   cards:cards.map(({id,nameKo,tier,position})=>({id,nameKo,tier,position}))}));
-const compactCatalog=datasets=>({
+const compactCatalog=(datasets,admin=false)=>({
   name:'touchline-catalog',
   setup(build) {
     const byFile=new Map(datasets.map(data=>['players-'+data.season+'.json',data]));
+    if (admin) build.onLoad({filter:/scouting\.json$/},()=>({contents:'{}',loader:'json'}));
     build.onLoad({filter:/players-\d{4}-\d{2}\.json$/},({path})=>{
       const data=byFile.get(basename(path));
       if (data) return {contents:JSON.stringify(data),loader:'json'};
@@ -36,9 +38,9 @@ const bundleOptions={
   legalComments:'inline',
 };
 const [bundle,practice,admin]=await Promise.all([
-  ['app',onlineData],['app',cardSeasons],['admin',adminData],
+  ['app',onlineData],['app',practiceData],['admin',adminData],
 ].map(([name,data])=>build({
-  ...bundleOptions,entryPoints:[fileURLToPath(new URL('src/'+name+'.js',root))],plugins:[compactCatalog(data)],
+  ...bundleOptions,entryPoints:[fileURLToPath(new URL('src/'+name+'.js',root))],plugins:[compactCatalog(data,name==='admin')],
 })));
 const gameHtml=output=>base
   .replace('<link rel="stylesheet" href="./src/style.css">',()=>'<style>\n'+css+'\n</style>')

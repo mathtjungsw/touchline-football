@@ -1,0 +1,60 @@
+export const POSITION_DETAIL = {
+  GK:'골키퍼', LB:'왼쪽 수비수', CB:'중앙 수비수', RB:'오른쪽 수비수',
+  LM:'왼쪽 미드필더', CDM:'수비형 미드필더', CM:'중앙 미드필더', CAM:'공격형 미드필더', RM:'오른쪽 미드필더',
+  LW:'왼쪽 윙어', ST:'중앙 공격수', RW:'오른쪽 윙어',
+};
+
+export function detailPosition(slot) {
+  const flank=slot.x<=.24 ? 'L' : slot.x>=.76 ? 'R' : '';
+  if (slot.pos==='GK') return 'GK';
+  if (slot.pos==='DF') return flank ? flank+'B' : 'CB';
+  if (slot.pos==='FW') return flank ? flank+'W' : 'ST';
+  return flank ? flank+'M' : slot.y<.38 ? 'CAM' : slot.y>.49 ? 'CDM' : 'CM';
+}
+
+export function positionFit(card,slot) {
+  const role=detailPosition(slot);
+  const match=card.position===slot.pos;
+  if (slot.pos==='GK') return {role,factor:1,label:'주 포지션',suitable:true};
+  if (card.scouting?.main===role) return {role,factor:1,label:'주 포지션',suitable:true};
+  if (card.scouting?.other?.includes(role)) return {role,factor:.96,label:'보조 포지션',suitable:true};
+  return {role,factor:match ? (card.scouting?.complete ? .9 : 1) : .83,
+    label:card.scouting?.complete?'낯선 자리':'미확인',suitable:match};
+}
+
+// Rectangular minimum-cost assignment. Rows are the vacant slots and columns are unique players.
+export function bestAssignments(weights) {
+  if (!weights.length) return [];
+  const rows=weights.length, cols=weights[0].length;
+  const left=Array(rows+1).fill(0), right=Array(cols+1).fill(0);
+  const column=Array(cols+1).fill(0), previous=Array(cols+1).fill(0);
+  for (let row=1;row<=rows;row++) {
+    column[0]=row;
+    let current=0;
+    const best=Array(cols+1).fill(Infinity), visited=Array(cols+1).fill(false);
+    do {
+      visited[current]=true;
+      const owner=column[current];
+      let shift=Infinity, next=0;
+      for (let j=1;j<=cols;j++) {
+        if (visited[j]) continue;
+        const cost=-weights[owner-1][j-1]-left[owner]-right[j];
+        if (cost<best[j]) { best[j]=cost; previous[j]=current; }
+        if (best[j]<shift) { shift=best[j]; next=j; }
+      }
+      for (let j=0;j<=cols;j++) {
+        if (visited[j]) { left[column[j]]+=shift; right[j]-=shift; }
+        else best[j]-=shift;
+      }
+      current=next;
+    } while (column[current]!==0);
+    do {
+      const source=previous[current];
+      column[current]=column[source];
+      current=source;
+    } while (current);
+  }
+  const result=Array(rows).fill(-1);
+  for (let j=1;j<=cols;j++) if (column[j]) result[column[j]-1]=j-1;
+  return result;
+}

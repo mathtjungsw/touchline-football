@@ -1,6 +1,7 @@
 import {simulateTactical} from './tactical.js';
 import {MENTALITIES,PASS_STYLES,validInstructions} from './coaching.js';
 import {FORMATIONS,lineupSlots,slots,validLayout} from './formation.js';
+import {bestAssignments,positionFit} from './player-positions.js';
 export {FORMATIONS,slots};
 
 export const LIVE_MS = 120_000;
@@ -8,7 +9,10 @@ export const MATCH_SECONDS = 90 * 60;
 export const LEGACY_ENGINE_VERSION = '1';
 export const TACTICAL_ENGINE_VERSION = '2';
 export const COACHING_ENGINE_VERSION = '3';
-export const ENGINE_VERSION = '4';
+export const POSITION_ENGINE_VERSION = '5';
+export const FORMATION_ENGINE_VERSION = '4';
+export const ENGINE_VERSION = POSITION_ENGINE_VERSION;
+export const expandedEngine = version => version===FORMATION_ENGINE_VERSION || version===POSITION_ENGINE_VERSION;
 export const POSITIONS = ['GK', 'DF', 'MF', 'FW'];
 export const POSITION_NAMES = {GK:'골키퍼', DF:'수비수', MF:'미드필더', FW:'공격수'};
 export const ODDS = [['S',3],['A',12],['B',35],['C',50]];
@@ -81,6 +85,29 @@ export function autoLineup(lineup, owned, cards, locked = new Set()) {
   }
   const reserves = candidates.filter(id=>!used.has(id) && cards.get(id).position!=='GK').sort(scoreOrder);
   return {...lineup,ids:ids.map((id,index)=>id || (index ? reserves.shift() || null : null))};
+}
+
+export function detailedAutoLineup(lineup,owned,cards,locked=new Set()) {
+  const slots=lineupSlots(lineup);
+  const pool=[...new Set(owned)].filter(id=>cards.get(id)).sort();
+  const ids=slots.map((slot,index)=>{
+    const id=lineup.ids[index];
+    return locked.has(id) && pool.includes(id) && (cards.get(id).position==='GK')===(slot.pos==='GK') ? id : null;
+  });
+  const free=slots.flatMap((slot,index)=>ids[index] ? [] : [index]);
+  const candidates=pool.filter(id=>!ids.includes(id)).concat(free.map(()=>null));
+  const weights=free.map(index=>candidates.map(id=>{
+    if (!id) return -2e6;
+    const card=cards.get(id), slot=slots[index];
+    if ((slot.pos==='GK')!==(card.position==='GK')) return -4e6;
+    const fit=positionFit(card,slot);
+    return Number(fit.suitable)*2e6 + Math.round(card.overall*fit.factor*100)*12 + Number(lineup.ids[index]===id);
+  }));
+  bestAssignments(weights).forEach((column,row)=>{
+    const id=candidates[column];
+    ids[free[row]]=weights[row][column]>-2e6?id:null;
+  });
+  return {...lineup,ids};
 }
 
 export function editFormation(lineup, formation, owned, cards) {
@@ -217,8 +244,10 @@ export function matchState(fixture, result, now) {
   if (fixture.cancelled) return 'cancelled';
   if (now < fixture.kickoff) return 'scheduled';
   if (!result) return 'pending';
-  return now < fixture.kickoff + LIVE_MS ? 'live' : 'past';
+  return now < broadcastStart(fixture,result) + LIVE_MS ? 'live' : 'past';
 }
+
+export const broadcastStart=(fixture,result)=>Math.max(fixture.kickoff,result?.broadcastAt||0);
 
 export function liveSeconds(kickoff, now) {
   return Math.max(0,Math.min(MATCH_SECONDS,(now-kickoff)*MATCH_SECONDS/LIVE_MS));
@@ -331,16 +360,16 @@ function unit(lineup,cards) {
   };
 }
 
-export function simulateMatch(season,fixture,homeLineup,awayLineup,cards,growth) {
+export function simulateMatch(season,fixture,homeLineup,awayLineup,cards,growth,enhancements) {
   const engine=fixtureEngine(season,fixture.kickoff);
-  if (![LEGACY_ENGINE_VERSION,TACTICAL_ENGINE_VERSION,COACHING_ENGINE_VERSION,ENGINE_VERSION].includes(engine)) throw new Error('이 경기의 엔진 버전을 열 수 없습니다.');
+  if (![LEGACY_ENGINE_VERSION,TACTICAL_ENGINE_VERSION,COACHING_ENGINE_VERSION,FORMATION_ENGINE_VERSION,ENGINE_VERSION].includes(engine)) throw new Error('이 경기의 엔진 버전을 열 수 없습니다.');
   const seed=[season.seed,season.id,fixture.id,homeLineup.ids,awayLineup.ids];
   if ([LEGACY_ENGINE_VERSION,TACTICAL_ENGINE_VERSION].includes(engine)) seed.push(homeLineup.tactic,awayLineup.tactic);
   const rand=randomFrom(seed.join('|'));
   if (engine!==LEGACY_ENGINE_VERSION) {
     const lineups=[homeLineup,awayLineup];
-    const positions=lineups.map(lineup=>engine===ENGINE_VERSION ? lineupSlots(lineup) : slots(lineup.formation));
-    return simulateTactical(fixture,lineups,positions,cards,rand,MATCH_SECONDS,engine,growth);
+    const positions=lineups.map(lineup=>expandedEngine(engine) ? lineupSlots(lineup) : slots(lineup.formation));
+    return simulateTactical(fixture,lineups,positions,cards,rand,MATCH_SECONDS,engine,growth,enhancements);
   }
   const teams = [unit(homeLineup,cards),unit(awayLineup,cards)];
   const counts = [0,0];

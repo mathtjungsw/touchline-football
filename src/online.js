@@ -4,12 +4,12 @@ import {
   setPersistence, signInAnonymously, signInWithPopup, signOut,
 } from 'firebase/auth';
 import {
-  addDoc, collection, connectFirestoreEmulator, doc, getDocFromServer, getDocsFromServer,
+  addDoc, collection, connectFirestoreEmulator, doc, documentId, getDocFromServer, getDocsFromServer,
   getFirestore, limit, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, startAfter,
   Timestamp, updateDoc, where,
 } from 'firebase/firestore';
 import {
-  applyPack,carriedLineup,defaultLineup,ENGINE_VERSION,fixtureEngine,LEGACY_ENGINE_VERSION,lineupPolicy,nextMatchSlot,ONLINE_ROUNDS,planOnlineRound,roundKickoff,simulateMatch,validateLineup,
+  applyPack,carriedLineup,defaultLineup,expandedEngine,fixtureEngine,LEGACY_ENGINE_VERSION,lineupPolicy,matchState,nextMatchSlot,ONLINE_ROUNDS,planOnlineRound,POSITION_ENGINE_VERSION,roundKickoff,simulateMatch,validateLineup,
 } from './game.js';
 import {LEGACY_FORMATIONS} from './formation.js';
 import {advancePlayoff,phaseDue,planRegularRound,playoffResult,regularSlot,seasonMembers} from './league.js';
@@ -19,6 +19,7 @@ import {contractEnd,contractLineup,quoteRenewal} from './contracts.js';
 import {openGiftPack} from './gift-packs.js';
 import {isEarnedReward,rewardDeckId} from './earned-rewards.js';
 import {quizDay,quizQuestion,quizRewardId} from './daily-quiz.js';
+import {blankWallet,condition} from './economy.js';
 
 const ACK_LIMIT = 12_000;
 const LEASE_MS = 24_000;
@@ -56,6 +57,8 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
   let boundSeasonId = '';
   let members = {}, rosterStop, enrollment, rosterReady = false;
   let gifts=[];
+  let economyWallet, economyMarket, economyRequest, economyBound=false;
+  const queued=new Set();
   let resultMap = {}, error = '', loading = true, syncAt = -Infinity, baseTime = Date.now(), baseTick = performance.now();
   let clockReady = false, clockWork;
   const now = () => baseTime + performance.now() - baseTick;
@@ -70,7 +73,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     if (!season) return canOpen();
     if (season.closedAt) return false;
     if (season.format>=2) return (season.phase==='regular' && !season.regularEnd && regularSlot(season,members)<=now()) ||
-      (phaseDue(season,now()) && season.fixtures.every(game=>resultMap[game.id]));
+      (phaseDue(season,now()) && season.fixtures.every(game=>game.cancelled || matchState(game,resultMap[game.id],now())==='past'));
     return season.rolling && season.published<season.rounds && season.nextAt<=now();
   };
   const teamsFor = (roster,cutoff = Infinity) => Object.entries(roster)
@@ -114,6 +117,8 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       inherited:!!inherited && !submitted,loading,error,schedulePending:!!scheduleDue(),
       trainingEnabled:!!config?.trainingEffectiveAt,contractsAt:contracts(),expansionPack:config?.expansionPack,
       rewardsFrom:config?.rewardsFrom || 0,
+      titleCounts:config?.titleCounts || {},
+      economy:season?.engine===POSITION_ENGINE_VERSION ? {wallet:economyWallet||blankWallet(),market:economyMarket,request:economyRequest} : null,
       needsLogin:!activeUid() && !loading, waiting:!!profile && !display?.teams?.some(team=>team.id===activeUid()),
       archives:season ? Array.from({length:season.number-1},(_,i)=>({id:'s'+(season.number-i-1),number:season.number-i-1})) : [],
     });
@@ -199,6 +204,9 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     enrollment=undefined;
     members={};
     gifts=[];
+    economyWallet=economyMarket=economyRequest=undefined;
+    economyBound=false;
+    queued.clear();
     profile = config = undefined;
     clockReady = false;
     syncAt = -Infinity;
@@ -209,8 +217,16 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     let ownRead = false;
     let configRead = false;
     const ready = () => { loading = !(ownRead && configRead); publish(); };
+    const watchEconomy=()=>{
+      if (!profile || !config?.economySeason || economyBound) return;
+      economyBound=true;
+      subscriptions.push(onSnapshot(doc(db,'wallets',user.uid),snap=>{economyWallet=snap.data(); publish();},failed));
+      subscriptions.push(onSnapshot(doc(db,'economyRequests',user.uid),snap=>{economyRequest=snap.data(); publish();},failed));
+      subscriptions.push(onSnapshot(doc(db,'system','faMarket'),snap=>{economyMarket=snap.data(); publish();},failed));
+    };
     subscriptions.push(onSnapshot(clubRef(),snap=>{
       profile = snap.data();
+      watchEconomy();
       syncRosterSubscription();
       syncSeasonSubscription();
       ownRead = true;
@@ -218,6 +234,7 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     },failed));
     subscriptions.push(onSnapshot(configRef,snap=>{
       config = snap.data();
+      watchEconomy();
       syncSeasonSubscription();
       if (!config) error = '아직 서버에 리그 설정이 없습니다.';
       configRead = true;
@@ -340,6 +357,16 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       return true;
     });
   }
+  async function requestOfficialMatch(active,fixture) {
+    const key=active.id+'/'+fixture.id;
+    if (queued.has(key)) return;
+    const path=ref(active.id,'economyQueue',fixture.id);
+    await runTransaction(db,async tx=>{
+      const [job,result]=await Promise.all([tx.get(path),tx.get(ref(active.id,'results',fixture.id))]);
+      if (!job.exists() && !result.exists()) tx.set(path,{uid:activeUid(),at:serverTimestamp()});
+    });
+    queued.add(key);
+  }
   async function revealPack(id) {
     const profileRef = clubRef();
     const earned=isEarnedReward(id);
@@ -378,6 +405,30 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
     });
   }
   return {
+    async economyAction(action) {
+      if (season?.engine!==POSITION_ENGINE_VERSION) throw new Error('구단 포인트 기능은 새 시즌부터 이용할 수 있습니다.');
+      const path=doc(db,'economyRequests',activeUid());
+      const request={id:crypto.randomUUID(),kind:action.kind,key:action.key||'',keys:action.keys||[],
+        amount:action.amount||0,confirmed:!!action.confirmed,market:action.market||'',at:serverTimestamp(),status:'pending'};
+      await timeout(runTransaction(db,async tx=>{
+        if ((await tx.get(path)).data()?.status==='pending') throw new Error('처리 중인 거래가 있습니다.');
+        tx.set(path,request);
+      }));
+      return '거래를 접수했습니다.';
+    },
+    async pastMarkets() {
+      const snap=await timeout(getDocsFromServer(query(collection(db,'faHistory'),orderBy('closesAt','desc'),limit(6))));
+      return snap.docs.map(doc=>doc.data());
+    },
+    async olderWallet(after) {
+      const list=collection(db,'wallets',activeUid(),'ledger');
+      const snap=await timeout(getDocsFromServer(query(list,orderBy('at','desc'),orderBy(documentId(),'desc'),
+        startAfter(after.at,after.id),limit(20))));
+      return snap.docs.map(doc=>doc.data());
+    },
+    async walletRecord(id) {
+      return (await timeout(getDocFromServer(doc(db,'wallets',activeUid(),'ledger',id)))).data();
+    },
     quizClock:now,
     async answerQuiz(day,topic,choice) {
       if (!clockReady || performance.now()-syncAt>TIME_VALID_MS) await syncClock();
@@ -482,16 +533,17 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
         throw new Error('이번 시즌에 참가한 구단만 라인업을 제출할 수 있습니다.');
       }
       if (!validateLineup(lineup,profile.owned,cards)) throw new Error('선발 선수를 확인해 주세요.');
-      if (season.engine!==ENGINE_VERSION && (!LEGACY_FORMATIONS.includes(lineup.formation) ||
+      if (!expandedEngine(season.engine) && (!LEGACY_FORMATIONS.includes(lineup.formation) ||
           ['cells','roles','instructions'].some(field=>Object.hasOwn(lineup,field)))) {
         throw new Error('새 포메이션과 추가 전술은 다음 시즌부터 사용할 수 있습니다.');
       }
-      if (!contracts()) {
+      const newContracts=season.engine===POSITION_ENGINE_VERSION;
+      if (!contracts() && !newContracts) {
         await timeout(addDoc(entries(season.id,activeUid()),{at:serverTimestamp(),lineup}));
         return;
       }
       const next=season.fixtures.find(f=>!f.cancelled && f.kickoff>now() && [f.home,f.away].includes(activeUid()));
-      if (lineup.ids.some(id=>contractEnd(profile,id,contracts())<=(next?.kickoff||now()))) {
+      if (lineup.ids.some(id=>newContracts ? condition(economyWallet,id).remaining===0 : contractEnd(profile,id,contracts())<=(next?.kickoff||now()))) {
         throw new Error('다음 경기 전에 계약이 만료되는 선수를 교체하세요.');
       }
       const entry=doc(entries(season.id,activeUid()));
@@ -512,6 +564,10 @@ export function createOnlineStore(dataset,loadDetails=async()=>{}) {
       const due = active?.fixtures.filter(f=>!f.cancelled && !resultMap[f.id] && f.kickoff<=now()) || [];
       if (!due.length) return;
       onProgress(0,due.length);
+      if (active.engine===POSITION_ENGINE_VERSION) {
+        await Promise.all(due.map(fixture=>timeout(requestOfficialMatch(active,fixture))));
+        return {waiting:true,total:due.length,finished:0};
+      }
       let finished = 0;
       for (const fixture of due) {
         if (active.id!==season?.id) break;

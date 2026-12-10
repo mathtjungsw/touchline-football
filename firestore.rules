@@ -5,6 +5,9 @@
 // Results use a fixed legacy move list or a bounded, numeric tactical action log.
 // Earned packs have an admin-written sequence. A club opens them in order and records the unique match or quiz key.
 // Quiz answers live in an admin-only system document. Clubs only append the key of a correct answer for the current KST day.
+// Economy wallets and request status are club-private. Only the trusted worker writes balances and results.
+// The current FA market and completed auctions are member-readable; open bid amounts stay in each wallet.
+// Economy match queues contain immutable requests for a scheduled engine 5 fixture.
 rules_version = '2';
 service cloud.firestore {
   match /databases/{db}/documents {
@@ -120,6 +123,34 @@ service cloud.firestore {
 
     match /system/league {
       allow get: if signed();
+    }
+    match /system/faMarket { allow get: if member(); }
+    match /faHistory/{id} {
+      allow get: if member();
+      allow list: if member() && request.query.limit>0 && request.query.limit<=10;
+    }
+    match /wallets/{uid} {
+      allow get: if own(uid) && member();
+      match /ledger/{id} {
+        allow get: if own(uid) && member();
+        allow list: if own(uid) && member() && request.query.limit>0 && request.query.limit<=20;
+      }
+    }
+    match /economyRequests/{uid} {
+      function validRequest(c) {
+        return own(uid) && member() && get(seasonDoc(config().seasonId)).data.engine=='5' &&
+          c.keys().hasOnly(['id','kind','key','keys','amount','market','confirmed','at','status']) &&
+          c.id is string && c.id.matches('[a-f0-9-]{36}') &&
+          c.kind in ['renew','upgrade','sell','pack','bid','cancelBid'] &&
+          c.key is string && c.key.size()<=60 && c.keys is list && c.keys.size()<=6000 &&
+          c.keys.size()==c.keys.toSet().size() && c.amount is int && c.amount>=0 && c.amount<=10000000 &&
+          c.market is string && c.market.size()<=44 && c.confirmed is bool &&
+          c.at==request.time && c.status=='pending';
+      }
+      allow get: if own(uid) && member();
+      allow create: if validRequest(request.resource.data);
+      allow update: if validRequest(request.resource.data) && resource.data.status!='pending' &&
+        request.resource.data.id!=resource.data.id;
     }
     match /system/roster {
       function memberEntry(uid) {
@@ -326,6 +357,7 @@ service cloud.firestore {
       }
       function canOpen(old,c,pack) {
         return pack.kind=='welcome' ||
+          (pack.kind=='points' && c.pendingPack in old.pastPacks) ||
           (pack.kind=='expansion' && c.pendingPack==config().get('expansionPack','')) ||
           (pack.kind=='reward' && (c.pendingPack in old.pastPacks ||
             (config().get('rewardsFrom',0)==0 && current(pack.seasonId) && get(table(pack.seasonId,uid)).data.p>=pack.milestone &&
@@ -349,7 +381,7 @@ service cloud.firestore {
       function eligibleMatchReward(claim,from) {
         let parts = claim.split('-');
         let game = get(result(parts[1],parts[2])).data;
-        let ends = game.kickoff+120000;
+        let ends = game.get('broadcastAt',game.kickoff)+120000;
         return (game.home==uid || game.away==uid) && ends>=from && ends<=clockMs();
       }
       function rewardsEnabled() {
@@ -714,14 +746,25 @@ service cloud.firestore {
             get(roster()).data.members[uid].at.toMillis()<=get(seasonDoc(sid)).data.regularEnd) &&
           (exists(table(sid,uid)) || (get(seasonDoc(sid)).data.rolling==true && uid in get(roster()).data.members)) &&
           request.resource.data.keys().hasOnly(['at','lineup']) && request.resource.data.at==request.time &&
-          (!contractsEnabled() || getAfter(club(uid)).data.lineupHead.entry==entry) &&
-          lineup(request.resource.data.lineup,get(club(uid)).data.owned,get(seasonDoc(sid)).data.engine=='4');
+          (!(contractsEnabled() || get(seasonDoc(sid)).data.engine=='5') || getAfter(club(uid)).data.lineupHead.entry==entry) &&
+          lineup(request.resource.data.lineup,get(club(uid)).data.owned,get(seasonDoc(sid)).data.engine in ['4','5']);
       }
       function lineupVersion(s,kickoff) {
         return 'lineupEffectiveAt' in s && s.lineupEffectiveAt<=kickoff ? 2 : 0;
       }
       function engineAt(s,kickoff) {
         return 'engineEffectiveAt' in s && timestamp.value(kickoff)<s.engineEffectiveAt ? s.previousEngine : s.engine;
+      }
+      match /economyQueue/{mid} {
+        function validMatchRequest(c) {
+          let s=get(seasonDoc(sid)).data;
+          let f=matchFixture(sid,mid);
+          return member() && current(sid) && c.keys().hasOnly(['uid','at']) &&
+            c.uid==request.auth.uid && c.at==request.time && s.get('closedAt',0)==0 &&
+            f.kickoff<=clockMs() && engineAt(s,f.kickoff)=='5' && !exists(result(sid,mid));
+        }
+        allow get: if member();
+        allow create: if validMatchRequest(request.resource.data);
       }
       match /leases/{mid} {
         function validLease(c) {

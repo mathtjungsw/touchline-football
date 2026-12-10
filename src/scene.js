@@ -1,4 +1,4 @@
-import {COACHING_ENGINE_VERSION,ENGINE_VERSION,MATCH_SECONDS,slots,TACTICAL_ENGINE_VERSION} from './game.js';
+import {COACHING_ENGINE_VERSION,expandedEngine,MATCH_SECONDS,slots,TACTICAL_ENGINE_VERSION} from './game.js';
 import {lineupSlots} from './formation.js';
 import {tacticalScene} from './tactical.js';
 
@@ -8,8 +8,8 @@ const halfway = (a,b,t)=>a.map((value,index)=>mix(value,b[index],t));
 
 export function buildScene(result,cards=new Map()) {
   const teams = [result.homeLineup,result.awayLineup];
-  const formations = teams.map(lineup=>result.engine===ENGINE_VERSION ? lineupSlots(lineup) : slots(lineup.formation));
-  if ([TACTICAL_ENGINE_VERSION,COACHING_ENGINE_VERSION,ENGINE_VERSION].includes(result.engine)) return tacticalScene(result,formations,cards,MATCH_SECONDS);
+  const formations = teams.map(lineup=>expandedEngine(result.engine) ? lineupSlots(lineup) : slots(lineup.formation));
+  if (expandedEngine(result.engine) || [TACTICAL_ENGINE_VERSION,COACHING_ENGINE_VERSION].includes(result.engine)) return tacticalScene(result,formations,cards,MATCH_SECONDS);
   const frames = [];
   const calls = [];
   const player = (side,index)=>side*11+index;

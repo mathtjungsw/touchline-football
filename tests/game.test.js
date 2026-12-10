@@ -7,7 +7,7 @@ import {
   scoreAt, seasonFinished, simulateMatch, slots, standings, swapStarters, validateLineup,
 } from '../src/game.js';
 import {createLocalStore} from '../src/local.js';
-import {advancePlayoff,bracketRounds,matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,planRegularRound,playoffResult,regularSlot,seasonCompletedAt} from '../src/league.js';
+import {addSeasonTitles,advancePlayoff,bracketRounds,matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,planRegularRound,playoffResult,regularSlot,seasonCompletedAt,seasonTitleWinners} from '../src/league.js';
 import {buildScene,sceneAt} from '../src/scene.js';
 import {FORMATIONS,legalCells,lineupSlots,moveLineupSlot,nearbyCells} from '../src/formation.js';
 import {contractLineup,quoteRenewal} from '../src/contracts.js';
@@ -18,11 +18,70 @@ import {availableCards,cardSeason,cardSeasons,dataset as catalog} from '../src/c
 import {playerLeaders} from '../src/player-leaders.js';
 import {matchRewardIds,unopenedRewards} from '../src/earned-rewards.js';
 import {QUIZ_CYCLE,QUIZ_TOPICS,quizDay,quizQuestion,quizRewardId} from '../src/daily-quiz.js';
+import {applyEconomyRequest,blankWallet,condition,heldPoints,settleMarket,spendable,wearContracts} from '../src/economy.js';
+import {bestAssignments,detailPosition} from '../src/player-positions.js';
 
 const dataset=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8'));
 const data=dataset.cards;
 const cards=new Map(data.map(card=>[card.id,card]));
 const starter=createStarter(data);
+
+test('finite contracts and card transactions share a balance and preserve sealed pack receipts',()=>{
+  const candidate=catalog.cards.find(card=>card.tier==='C' && !starter.includes(card.id));
+  const pool=new Map(catalog.cards.map(card=>[card.id,card]));
+  const club={owned:[...starter,candidate.id],pastPacks:[],name:'테스트'};
+  const wallet={...blankWallet(),balance:250};
+  assert.equal(condition(wallet,candidate.id).remaining,30);
+  for(let i=0;i<27;i++) wearContracts(wallet,[candidate.id],[]);
+  const run=(request,random=()=>0)=>applyEconomyRequest({request:{id:crypto.randomUUID(),...request},club,wallet,
+    cards:pool,deck:catalog.cards,now:Date.now(),random,protectedIds:[],weights:catalog.overallWeights,
+    profileWeights:catalog.overallProfileWeights});
+  run({kind:'renew',key:candidate.id});
+  assert.equal(condition(wallet,candidate.id).remaining,13);
+  run({kind:'upgrade',key:candidate.id,amount:0,confirmed:false});
+  assert.equal(condition(wallet,candidate.id).level,1);
+  run({kind:'upgrade',key:candidate.id,amount:1,confirmed:false},()=>.999);
+  assert.throws(()=>run({kind:'upgrade',key:candidate.id,amount:1,confirmed:false},()=>.999),/소멸 위험/);
+  run({kind:'upgrade',key:candidate.id,amount:1,confirmed:true},()=>.999);
+  assert.ok(!club.owned.includes(candidate.id));
+  const balance=wallet.balance;
+  run({kind:'sell',keys:starter.slice(1,3)});
+  assert.equal(wallet.balance,balance+2);
+  const draw=run({kind:'pack'});
+  assert.equal(draw.pack.length,3);
+  assert.equal(wallet.balance,balance+2-40);
+  assert.deepEqual(club.pastPacks,[draw.packId]);
+});
+
+test('FA honors a single winner per round and refunds losing holds',()=>{
+  const [a,b]=catalog.cards.filter(card=>card.tier==='A');
+  const pool=new Map([[a.id,a],[b.id,b]]);
+  const market={id:'fa-example',items:[{id:'1',card:a.id},{id:'2',card:b.id}]};
+  const team=(uid,first,second)=>({uid,club:{name:uid,owned:[]},wallet:{...blankWallet(),balance:200,bids:{
+    1:{market:market.id,amount:first},2:{market:market.id,amount:second},
+  }}});
+  const alice=team('alice',65,70), bob=team('bob',45,50);
+  assert.equal(spendable(alice.wallet),65);
+  assert.deepEqual(settleMarket(market,[alice,bob],pool,()=>0,1).map(item=>item.uid),['alice','bob']);
+  assert.deepEqual(alice.club.owned,[a.id]);
+  assert.deepEqual(bob.club.owned,[b.id]);
+  assert.equal(alice.wallet.balance,135);
+  assert.equal(heldPoints(alice.wallet),0);
+  assert.equal(alice.wallet.ledger[0].delta,70);
+});
+
+test('finite position assignment scores the full lineup and honors three forward lanes',()=>{
+  assert.deepEqual(bestAssignments([[90,89],[87,65]]),[1,0]);
+  assert.deepEqual([.23,.5,.77].map(x=>detailPosition({pos:'FW',x})),['LW','ST','RW']);
+});
+
+test('an on-time queued broadcast stays synchronized after its official result is delayed',()=>{
+  const fixture={kickoff:1000};
+  const result={broadcastAt:1000+2*LIVE_MS};
+  assert.equal(matchState(fixture,result,result.broadcastAt+LIVE_MS-1),'live');
+  assert.equal(matchState(fixture,result,result.broadcastAt+LIVE_MS),'past');
+  assert.equal(matchState(fixture,{},1000+LIVE_MS),'past');
+});
 const base=defaultLineup(starter,cards);
 test('goal effects start on a playback crossing and can play after rewinding',()=>{
   const events=[{kind:'goal',at:90,side:0},{kind:'save',at:115,side:1},{kind:'goal',at:180,side:1}];
@@ -179,6 +238,26 @@ test('the final closes the season and fixes opening day at the next playable hou
   assert.equal(nextSeasonOpening({...season,closedAt:kickoff+LIVE_MS},result),null);
   assert.equal(nextSeasonOpening(season,{...result,homeGoals:0}),null);
   assert.equal(nextSeasonOpening(season,null),null);
+  const morning=Date.parse('2026-12-10T08:00:00+09:00');
+  const earlyFinal={...season,byMatch:{p2m1:{...fixture,kickoff:morning}}};
+  const earlyResult={...result,settledAt:{toMillis:()=>morning+2000}};
+  assert.equal(nextSeasonOpening(earlyFinal,earlyResult),Date.parse('2026-12-10T09:00:00+09:00'));
+  assert.equal(nextSeasonOpening(earlyFinal,{...earlyResult,broadcastAt:morning+8*60*1000}),
+    Date.parse('2026-12-10T09:00:00+09:00'));
+});
+
+test('championship counts use club IDs and only complete seasons',()=>{
+  const kickoff=Date.parse('2026-12-10T08:00:00+09:00');
+  const final={id:'p2m1',kickoff,home:'old-name-club-id',away:'runner-up'};
+  const season={format:3,phase:'playoff',pending:0,byMatch:{p2m1:final},teams:[{id:final.home,name:'새 구단명'}]};
+  const results={p2m1:{...final,homeGoals:2,awayGoals:1}};
+  const complete=kickoff+LIVE_MS;
+  assert.deepEqual(seasonTitleWinners(season,results,complete-1),[]);
+  const previous={...season,closedAt:complete,champion:final.home,teams:[{id:final.home,name:'이전 구단명'}]};
+  const counts=addSeasonTitles({},seasonTitleWinners(previous,{},complete));
+  addSeasonTitles(counts,seasonTitleWinners(season,results,complete));
+  addSeasonTitles(counts,seasonTitleWinners({...previous,earlyClose:true},{},complete));
+  assert.deepEqual(counts,{[final.home]:2});
 });
 
 test('automatic selection ranks owned players by position for every formation',()=>{

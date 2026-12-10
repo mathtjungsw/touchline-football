@@ -1,15 +1,17 @@
 import { randomBytes, randomFillSync } from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { applicationDefault, initializeApp } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, getFirestore, Timestamp } from 'firebase-admin/firestore';
 import {
-  carriedLineup,createStarter,defaultLineup,ENGINE_VERSION,EXCHANGES_PER_POSITION,lineupPolicy,LIVE_MS,MILESTONES,packFor,
+  carriedLineup,createStarter,defaultLineup,FORMATION_ENGINE_VERSION,EXCHANGES_PER_POSITION,lineupPolicy,LIVE_MS,MILESTONES,packFor,
   POSITIONS,roundKickoff,seasonFinished,simulateMatch,validateLineup,
 } from '../src/game.js';
-import {matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,playoffResult,seasonCompletedAt,seasonMembers} from '../src/league.js';
+import {addSeasonTitles,matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,playoffResult,seasonCompletedAt,seasonMembers,seasonTitleWinners} from '../src/league.js';
 import {availableCards,cardSeasons,dataset,originalSeason} from '../src/catalog.js';
 import {matchRewardIds} from '../src/earned-rewards.js';
 import {activateRewards,refillEarnedPacks,stageRewards} from './rewards.mjs';
+import {tickEconomy} from './economy.mjs';
 
 const [, , command, ...argv] = process.argv;
 const args = Object.fromEntries(argv.map(arg => arg.slice(2).split(/=(.*)/s).slice(0,2)));
@@ -72,7 +74,9 @@ async function init() {
   if (!initial.exists) {
     const batch = db.batch();
     const season = newOnlineSeason(1,Date.now());
-    batch.create(system,{seasonId:season.id,starterIds:createStarter(originalCards),keepers:originalCards.filter(c=>c.position==='GK').map(c=>c.id)});
+    if (emulator) season.engine='5';
+    batch.create(system,{seasonId:season.id,starterIds:createStarter(originalCards),keepers:originalCards.filter(c=>c.position==='GK').map(c=>c.id),
+      ...(emulator?{economySeason:1,economyOpenedAt:season.openedAt}:{})});
     batch.create(db.doc('seasons/'+season.id),season);
     await batch.commit();
     format=season.format;
@@ -95,6 +99,18 @@ async function init() {
   console.log('등록할 수 있는 참가 자리 '+count+'개를 준비했습니다.');
 }
 
+async function pastTitleCounts(tx,number,now) {
+  const past=await tx.get(db.collection('seasons').where('number','<',number));
+  const winners=await Promise.all(past.docs.map(async record=>{
+    const season=record.data();
+    if (!season.closedAt || season.earlyClose) return [];
+    if (season.format>=2) return seasonTitleWinners(season,{},now);
+    const results=await tx.get(record.ref.collection('results'));
+    return seasonTitleWinners(season,Object.fromEntries(results.docs.map(result=>[result.id,result.data()])),now);
+  }));
+  return addSeasonTitles({},winners.flat());
+}
+
 async function startSeason(expectedSeasonId) {
   const now = Date.now();
   const requestedKickoff = args['first-kickoff'] ? Date.parse(args['first-kickoff']) : nextOnlineSlot(now);
@@ -114,6 +130,7 @@ async function startSeason(expectedSeasonId) {
     const people = clubList.docs;
     if (people.length>8) throw new Error('등록된 구단은 최대 8개입니다.');
     if (!expectedSeasonId && args['first-kickoff'] && previous?.format>=2 && !previous.closedAt && previous.firstKickoff===requestedKickoff) {
+      if (argv.includes('--economy') && previous.engine!=='5') throw new Error('지정 시각으로 먼저 등록된 시즌의 엔진을 확인해 주세요.');
       return {season:previous,clubs:people.length,unchanged:true};
     }
     if (!expectedSeasonId && requestedKickoff<=now) throw new Error('개막 시각은 현재 시각 이후여야 합니다.');
@@ -123,13 +140,14 @@ async function startSeason(expectedSeasonId) {
     let firstKickoff=requestedKickoff;
     if (expectedSeasonId) {
       const completedAt=seasonCompletedAt(previous,results.p2m1);
-      if (completedAt===null || completedAt>now || previous.fixtures.some(fixture=>!results[fixture.id])) return null;
+      if (completedAt===null || completedAt>now || previous.fixtures.some(fixture=>!fixture.cancelled && !results[fixture.id])) return null;
       openedAt=completedAt;
       firstKickoff=nextSeasonOpening(previous,results.p2m1);
     }
     const finished = !!expectedSeasonId || !previous || seasonFinished(previous,results,now);
     if (!finished && !argv.includes('--close-current')) throw new Error('이전 시즌의 모든 경기가 종료되어야 합니다.');
     const started = (previous?.fixtures || []).filter(f=>!f.cancelled && f.kickoff<=now);
+    if (previous?.engine==='5' && started.some(f=>!results[f.id])) throw new Error('개막 전 접속해 남은 경기 정산을 요청해 주세요.');
     if (started.some(f=>f.kickoff+LIVE_MS>now)) throw new Error('진행 중인 생중계가 끝난 뒤 다시 실행해 주세요.');
     const entries = (id,fixture)=>previousDoc.ref.collection('lineups').doc(id).collection('entries')
       .where('at','<',Timestamp.fromMillis(fixture.kickoff)).orderBy('at','desc').limit(1);
@@ -150,6 +168,11 @@ async function startSeason(expectedSeasonId) {
     }
     const season = {...newOnlineSeason(previous ? previous.number+1 : 1,openedAt,firstKickoff),
       lineupEffectiveAt:firstKickoff,carriedLineups:await carrySubmissions(tx,people,previous?.number || 0,previous,firstKickoff)};
+    const economySeason=current.economySeason || (argv.includes('--economy') ? season.number : 0);
+    if (economySeason && season.number>=economySeason) season.engine='5';
+    const archivedTitles=current.titleCounts || await pastTitleCounts(tx,previous?.number || 1,now);
+    const titleCounts=addSeasonTitles({...archivedTitles},
+      finished ? seasonTitleWinners(previous,complete,now) : []);
     if (previous) {
       const oldRoster=roster.data()?.members || {};
       const cutoff=finished && !(previous.format>=2) && previous.rolling ?
@@ -170,7 +193,8 @@ async function startSeason(expectedSeasonId) {
         ...(expectedSeasonId ? {phase:'finished',champion:matchWinner(results.p2m1)} : {})});
     }
     tx.create(db.doc('seasons/'+season.id),season);
-    tx.update(system,{seasonId:season.id});
+    tx.update(system,{seasonId:season.id,titleCounts,
+      ...(season.engine==='5' && !current.economyOpenedAt ? {economySeason,economyOpenedAt:firstKickoff} : {})});
     const enrolled = {};
     for (const doc of people) {
       const club = doc.data();
@@ -195,15 +219,23 @@ async function startSeason(expectedSeasonId) {
     console.log('자동 개막 대상 시즌이 이미 바뀌었거나 아직 개막 조건을 충족하지 않았습니다.');
     return;
   }
-  console.log(JSON.stringify({season:outcome.season.id,clubs:outcome.clubs,closed:outcome.closed,settled:outcome.settled,
+  console.log(JSON.stringify({season:outcome.season.id,engine:outcome.season.engine,clubs:outcome.clubs,closed:outcome.closed,settled:outcome.settled,
     alreadyScheduled:!!outcome.unchanged,firstKickoff:new Date(outcome.season.firstKickoff).toISOString()}));
 }
 
 async function autoStartSeason() {
   const config=await system.get();
-  if (config.data()?.rewardsFrom) await refillEarnedPacks(db,system,config.data(),random)
-    .catch(error=>console.warn('보상 팩 보충 실패:',error.message));
-  const id=config.data()?.seasonId;
+  try {
+    await tickEconomy(db,config.data());
+    await rollCompletedSeason(config.data());
+  } finally {
+    if (config.data()?.rewardsFrom) await refillEarnedPacks(db,system,config.data(),random)
+      .catch(error=>console.warn('보상 팩 보충 실패:',error.message));
+  }
+}
+
+async function rollCompletedSeason(config) {
+  const id=config?.seasonId;
   const previousRef=id ? db.doc('seasons/'+id) : null;
   const previous=previousRef && (await previousRef.get()).data();
   if (!previous?.byMatch?.p2m1 || previous.pending!==0 || !['playoff','finished'].includes(previous.phase)) {
@@ -212,7 +244,12 @@ async function autoStartSeason() {
   }
   const finalResult=(await previousRef.collection('results').doc('p2m1').get()).data();
   const completedAt=seasonCompletedAt(previous,finalResult);
-  if (completedAt===null || completedAt>Date.now()) return;
+  if (completedAt===null) return;
+  if (completedAt>Date.now()) {
+    if (completedAt>Date.now()+LIVE_MS) return;
+    await sleep(Math.max(0,completedAt-Date.now()));
+    await tickEconomy(db,config);
+  }
   await startSeason(id);
 }
 async function updateOpponentSchedule() {
@@ -259,9 +296,9 @@ async function activateMatchEngine() {
     const ref=db.doc('seasons/'+id);
     const season=(await tx.get(ref)).data();
     if (!season || season.closedAt) throw new Error('새 경기 엔진을 적용할 활성 시즌이 없습니다.');
-    if (season.engine===ENGINE_VERSION) return {id,ref,changed:false};
+    if ([FORMATION_ENGINE_VERSION,'5'].includes(season.engine)) return {id,ref,changed:false};
     if (!['1','2','3'].includes(season.engine) || season.engineEffectiveAt) throw new Error('현재 시즌의 엔진 전환 이력을 확인해 주세요.');
-    tx.update(ref,{engine:ENGINE_VERSION,previousEngine:season.engine,engineEffectiveAt:FieldValue.serverTimestamp()});
+    tx.update(ref,{engine:FORMATION_ENGINE_VERSION,previousEngine:season.engine,engineEffectiveAt:FieldValue.serverTimestamp()});
     return {id,ref,changed:true};
   });
   const season=(await outcome.ref.get()).data();
@@ -339,6 +376,14 @@ try {
   if (command==='init') await init();
   else if (command==='start') await startSeason();
   else if (command==='auto-start') await autoStartSeason();
+  else if (command==='tick-economy') await tickEconomy(db,(await system.get()).data());
+  else if (command==='activate-economy') {
+    await db.runTransaction(async tx=>{
+      const cfg=(await tx.get(system)).data();
+      if (!cfg?.seasonId) throw new Error('먼저 운영 시즌을 초기화해 주세요.');
+      if (!cfg.economySeason) tx.update(system,{economySeason:Number(cfg.seasonId.slice(1))+1});
+    });
+  }
   else if (command==='carry-lineups') await backfillLineups();
   else if (command==='activate-engine') await activateMatchEngine();
   else if (command==='stage-card-expansion') await stageCardExpansion();

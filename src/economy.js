@@ -1,0 +1,178 @@
+import {detailedAutoLineup,LIVE_MS,packFor} from './game.js';
+import {matchWinner} from './league.js';
+import {improveCard} from './training.js';
+
+export const CONTRACT_START=30;
+export const CONTRACT_STEP=10;
+export const PACK_PRICE=40;
+export const SALE_PRICE={C:1,B:3,A:6,S:12};
+export const FAILURE_LIMIT={C:2,B:3,A:4,S:5};
+export const UPGRADE_COST=[12,20,30,45,65];
+export const UPGRADE_CHANCE=[85,65,45,25,10];
+export const SALE_LIMIT=6000;
+export const SALE_BATCH=100;
+export const MARKET_LENGTH=48*60*60*1000;
+export const starterCondition={remaining:CONTRACT_START,level:0,failures:0};
+const renewalBase={C:4,B:7,A:13,S:23};
+export const blankWallet=()=>({balance:0,bids:{},players:{},ledger:[]});
+export const condition=(wallet,id)=>wallet?.players?.[id] || starterCondition;
+export const heldPoints=wallet=>Object.values(wallet?.bids || {}).reduce((sum,bid)=>sum+bid.amount,0);
+export const spendable=wallet=>(wallet?.balance || 0)-heldPoints(wallet);
+export const contractCost=card=>renewalBase[card.tier]+(card.overall>=90?8:card.overall>=80?5:card.overall>=70?2:0)+
+  (card.scouting?.trait?5:0);
+
+export function walletEntry(wallet,id,at,kind,label,delta,displayDelta=delta) {
+  wallet.balance+=delta;
+  const entry={id,at,kind,label,delta:displayDelta,available:spendable(wallet)};
+  wallet.ledger.unshift(entry);
+  wallet.ledger=wallet.ledger.slice(0,80);
+  return entry;
+}
+
+export function matchPoints(result,uid) {
+  const winner=matchWinner(result);
+  return winner ? (winner===uid ? 12 : 10) : 11;
+}
+
+export function seasonPoints(season,result,uid) {
+  const rank=(season.seeds||[]).indexOf(uid);
+  const winner=result && matchWinner(result);
+  return 20+(rank>=0 && rank<3 ? 3-rank : 0)+
+    (winner===uid ? 5 : result && (result.home===uid || result.away===uid) ? 3 : 0);
+}
+
+export function contractLineupFor(lineup,owned,cards,wallet,starterIds) {
+  const active=owned.filter(id=>condition(wallet,id).remaining>0);
+  const keep=new Set(lineup.ids.filter(id=>active.includes(id)));
+  let current=detailedAutoLineup(lineup,active,cards,keep);
+  if (current.ids.includes(null)) {
+    current=detailedAutoLineup(current,[...active,...starterIds],cards,new Set(current.ids.filter(Boolean)));
+  }
+  if (current.ids.some(id=>!id)) throw new Error('대체 선수까지 포함해 선발을 구성할 수 없습니다.');
+  return {lineup:current,loans:current.ids.filter(id=>!active.includes(id))};
+}
+
+export function wearContracts(wallet,ids,loans) {
+  for (const id of ids) {
+    if (!loans.includes(id)) {
+      const state=condition(wallet,id);
+      wallet.players[id]={...state,remaining:Math.max(0,state.remaining-1)};
+    }
+  }
+}
+
+export function madeMarket(deck,opensAt,seededRandom,number=1,special=false) {
+  const a=deck.filter(c=>c.tier==='A');
+  const take=queue=>queue.splice(Math.floor(seededRandom()*queue.length),1)[0];
+  const first=take(a);
+  const second=special && number%4===0 ? (take(deck.filter(c=>c.tier==='S')) || take(a)) : take(a);
+  if (!first || !second) return null;
+  return {id:'fa-'+opensAt,number,opensAt,closesAt:opensAt+MARKET_LENGTH,status:'open',items:[first,second].map((card,index)=>
+    ({id:String(index+1),card:card.id,min:card.tier==='S'?65:40}))};
+}
+
+export function settleMarket(market,teams,cards,random,at) {
+  const winners=new Set();
+  return market.items.map(item=>{
+    const candidates=teams.filter(({uid,club,wallet})=>{
+      const bid=wallet.bids[item.id];
+      return bid?.market===market.id && !winners.has(uid) && !club.owned.includes(item.card);
+    }).sort((a,b)=>b.wallet.bids[item.id].amount-a.wallet.bids[item.id].amount || a.uid.localeCompare(b.uid));
+    const highest=candidates[0]?.wallet.bids[item.id].amount;
+    const ties=candidates.filter(team=>team.wallet.bids[item.id].amount===highest);
+    const winner=ties.length ? ties[Math.floor(random()*ties.length)] : null;
+    if (winner) {
+      winners.add(winner.uid);
+      winner.club.owned.push(item.card);
+      delete winner.wallet.players[item.card];
+    }
+    for (const team of teams) {
+      const bid=team.wallet.bids[item.id];
+      if (bid?.market!==market.id) continue;
+      delete team.wallet.bids[item.id];
+      const win=team===winner;
+      walletEntry(team.wallet,market.id+'-'+item.id,at,win?'win':'refund',
+        cards.get(item.card).nameKo+(win?' FA 낙찰':' FA 입찰 환불'),win?-bid.amount:0,win?-bid.amount:bid.amount);
+    }
+    return {...item,uid:winner?.uid||'',winner:winner?.club.name||'',amount:winner?highest:0};
+  });
+}
+
+export function applyEconomyRequest({request,club,wallet,cards,deck,market,now,random,protectedIds,growth,weights,profileWeights}) {
+  if (!request || typeof request.kind!=='string') throw new Error('거래 요청을 확인해 주세요.');
+  const {kind,key,id,amount}=request;
+  const charge=(price,label)=>{
+    if (spendable(wallet)<price) throw new Error('사용 가능한 구단 포인트가 부족합니다.');
+    walletEntry(wallet,id,now,kind,label,-price);
+  };
+  if (kind==='pack') {
+    const packId='shop-'+id;
+    charge(PACK_PRICE,'일반 카드팩 1개 구매');
+    club.pastPacks=[...(club.pastPacks||[]),packId];
+    return {message:'미개봉 팩 1개를 받았습니다.',packId,pack:packFor(deck,random)};
+  }
+  if (kind==='bid' || kind==='cancelBid') {
+    const item=market?.id===request.market && market.items.find(row=>row.id===key);
+    const requested=request.at ?? now;
+    if (!item || market.status!=='open' || requested<market.opensAt || requested>=market.closesAt) throw new Error('입찰 기간이 끝났습니다.');
+    const prior=wallet.bids[key];
+    if (kind==='cancelBid') {
+      if (prior?.market!==market.id) throw new Error('취소할 입찰이 없습니다.');
+      delete wallet.bids[key];
+    } else {
+      if (club.owned.includes(item.card)) throw new Error('이미 소유한 카드입니다.');
+      if (!Number.isSafeInteger(amount) || amount<item.min || amount>spendable(wallet)+(prior?.amount||0)) {
+        throw new Error('최저 입찰가와 사용 가능한 포인트를 확인해 주세요.');
+      }
+      wallet.bids[key]={market:market.id,amount};
+    }
+    walletEntry(wallet,id,now,kind,cards.get(item.card).nameKo+(kind==='bid'?' 비공개 입찰':' 입찰 취소'),0,
+      (prior?.amount||0)-(kind==='bid'?amount:0));
+    return {message:kind==='bid'?'입찰을 저장했습니다.':'입찰을 취소했습니다.'};
+  }
+  if (kind==='sell') {
+    const ids=[...new Set(request.keys||[])];
+    if (!ids.length || ids.length>SALE_BATCH || ids.length!==request.keys?.length ||
+      ids.some(card=>!club.owned.includes(card) || !cards.has(card) || protectedIds.includes(card))) {
+      throw new Error('판매할 수 있는 보유 카드만 선택해 주세요.');
+    }
+    const value=ids.reduce((sum,card)=>sum+SALE_PRICE[cards.get(card).tier],0);
+    const sold=new Set(ids);
+    club.owned=club.owned.filter(card=>!sold.has(card));
+    ids.forEach(card=>delete wallet.players[card]);
+    const entry=walletEntry(wallet,id,now,kind,'선수 카드 '+ids.length+'장 판매',value);
+    entry.sold=ids.map(id=>({id,price:SALE_PRICE[cards.get(id).tier],level:condition(wallet,id).level}));
+    ids.forEach(card=>delete wallet.players[card]);
+    return {message:ids.length+'장을 판매해 '+value+'P를 받았습니다.',removed:ids};
+  }
+  const card=cards.get(key);
+  if (!card || !club.owned.includes(key)) throw new Error('보유 선수를 선택해 주세요.');
+  const state=condition(wallet,key);
+  if (kind==='renew') {
+    if (state.remaining>CONTRACT_STEP) throw new Error('계약이 10경기 이하일 때 연장할 수 있습니다.');
+    const price=contractCost(improveCard(card,growth,weights,profileWeights,state.level));
+    if (request.amount && request.amount!==price) throw new Error('연장 비용이 바뀌었습니다. 다시 확인해 주세요.');
+    charge(price,card.nameKo+' 계약 10경기 연장');
+    wallet.players[key]={...state,remaining:state.remaining+CONTRACT_STEP};
+    return {message:'계약을 10경기 연장했습니다.'};
+  }
+  if (kind==='upgrade') {
+    if (state.level>=UPGRADE_COST.length) throw new Error('최대 강화 단계입니다.');
+    if (protectedIds.includes(key)) throw new Error('선발 또는 훈련에서 제외한 뒤 강화해 주세요.');
+    const destroyedNext=state.failures+1>=FAILURE_LIMIT[card.tier];
+    if (request.amount!==state.level || request.confirmed!==destroyedNext) throw new Error('강화 단계와 소멸 위험을 다시 확인해 주세요.');
+    const success=random()*100<UPGRADE_CHANCE[state.level];
+    charge(UPGRADE_COST[state.level],card.nameKo+' '+(state.level+1)+'강 도전');
+    const updated={...state,level:state.level+Number(success),failures:state.failures+Number(!success)};
+    if (updated.failures>=FAILURE_LIMIT[card.tier]) {
+      delete wallet.players[key];
+      club.owned=club.owned.filter(cardId=>cardId!==key);
+      return {message:'강화 실패 한도에 도달해 '+card.nameKo+' 카드가 소멸했습니다.',removed:[key]};
+    }
+    wallet.players[key]=updated;
+    return {message:success?'강화 성공 · '+updated.level+'강':'강화 실패 · 누적 '+updated.failures+'회'};
+  }
+  throw new Error('지원하는 거래를 선택해 주세요.');
+}
+
+export const eligibleForPoints=(fixture,now)=>now>=fixture.kickoff+LIVE_MS;

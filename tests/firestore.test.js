@@ -11,6 +11,10 @@ import {DAY_MS} from '../src/training.js';
 import {grantedCards,MAX_GIFT_PACKS,saveGrantJob,sendGiftPacks} from '../src/card-grants.js';
 import {openGiftPack} from '../src/gift-packs.js';
 import {QUIZ_CYCLE,QUIZ_TOPICS,quizDay,quizQuestion,quizRewardId} from '../src/daily-quiz.js';
+import {initializeApp,deleteApp} from 'firebase-admin/app';
+import {getFirestore as adminFirestore,Timestamp as AdminTimestamp} from 'firebase-admin/firestore';
+import {tickEconomy} from '../tools/economy.mjs';
+import {blankWallet} from '../src/economy.js';
 
 const data=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8')).cards;
 const cards=new Map(data.map(card=>[card.id,card]));
@@ -22,6 +26,96 @@ const season={...makeSeason(1,teams,origin,origin),engine:'1'};
 const fixture=season.fixtures[0];
 const result=simulateMatch(season,fixture,lineup,lineup,cards);
 const pack=[owned[0],owned[0],data.find(card=>!owned.includes(card.id)).id];
+
+test('the economy worker settles requested matches and sealed packs while wallets and bids stay private',async()=>{
+  const projectId='demo-touchline-economy';
+  const env=await initializeTestEnvironment({projectId,firestore:{host:'127.0.0.1',port:8280,
+    rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')}});
+  const previousHost=process.env.FIRESTORE_EMULATOR_HOST;
+  process.env.FIRESTORE_EMULATOR_HOST='127.0.0.1:8280';
+  const app=initializeApp({projectId},projectId);
+  const admin=adminFirestore(app);
+  try {
+    await env.clearFirestore();
+    const now=Date.now(), kickoff=now-180000;
+    const f={id:'r1m1',home:'alice',away:'bob',round:1,kickoff};
+    const active={...newOnlineSeason(1,kickoff,kickoff),engine:'5',fixtures:[f],roundFixtures:[f],byMatch:{[f.id]:f},pending:1};
+    const cfg={seasonId:active.id,economySeason:1,economyOpenedAt:now,starterIds:owned,
+      keepers:owned.filter(id=>cards.get(id).position==='GK')};
+    const seed=admin.batch();
+    seed.set(admin.doc('system/league'),cfg);
+    seed.set(admin.doc('seasons/s1'),active);
+    for (const uid of ['alice','bob']) {
+      seed.set(admin.doc('clubs/'+uid),{name:uid,invite:uid,owned,tickets:0,pastPacks:[],receiptIds:[],pendingPack:'',
+        createdAt:AdminTimestamp.fromMillis(kickoff-1)});
+      seed.set(admin.doc('wallets/'+uid),{...blankWallet(),balance:60});
+    }
+    await seed.commit();
+    const alice=env.authenticatedContext('alice').firestore(), bob=env.authenticatedContext('bob').firestore();
+    const inbox=doc(alice,'economyRequests','alice'), queue=doc(alice,'seasons','s1','economyQueue',f.id);
+    const request={id:'e4592cb4-2bab-4445-8aec-6f30b2b7b4ca',kind:'pack',key:'',keys:[],amount:0,
+      market:'',confirmed:false,status:'pending'};
+    await assertFails(getDoc(doc(bob,'wallets','alice')));
+    await assertFails(getDoc(doc(bob,'economyRequests','alice')));
+    await assertFails(updateDoc(doc(alice,'wallets','alice'),{balance:500}));
+    await assertFails(setDoc(inbox,{...request,at:serverTimestamp(),status:'complete'}));
+    await assertSucceeds(setDoc(inbox,{...request,at:serverTimestamp()}));
+    await assertFails(setDoc(inbox,{...request,at:serverTimestamp()}));
+    await assertSucceeds(setDoc(queue,{uid:'alice',at:serverTimestamp()}));
+    await tickEconomy(admin,cfg,now);
+    const final=(await admin.doc('seasons/s1/results/r1m1').get()).data();
+    assert.equal(final.engine,'5');
+    const cardStatus=(await getDoc(doc(alice,'wallets','alice'))).data();
+    assert.ok(cardStatus.balance>=30 && cardStatus.balance<=32);
+    assert.equal(cardStatus.players[final.homeLineup.ids[0]].remaining,29);
+    assert.equal((await getDoc(inbox)).data().status,'complete');
+    const purchased='shop-'+request.id, sealed=doc(alice,'invites','alice','packs',purchased);
+    await assertFails(getDoc(sealed));
+    await assertSucceeds(updateDoc(doc(alice,'clubs','alice'),{pendingPack:purchased,tickets:0}));
+    assert.equal((await assertSucceeds(getDoc(sealed))).data().cards.length,3);
+    await tickEconomy(admin,cfg,now);
+    assert.deepEqual((await getDoc(doc(alice,'wallets','alice'))).data(),cardStatus);
+    const saleId=crypto.randomUUID(), sell=owned.find(id=>!final.homeLineup.ids.includes(id));
+    await assertSucceeds(setDoc(inbox,{...request,id:saleId,kind:'sell',keys:[sell],at:serverTimestamp()}));
+    await tickEconomy(admin,cfg,Date.now());
+    const sale=doc(alice,'wallets','alice','ledger',saleId+'-0');
+    assert.deepEqual((await assertSucceeds(getDoc(sale))).data().sold,[{id:sell,price:1,level:0}]);
+    await assertFails(getDoc(doc(bob,'wallets','alice','ledger',saleId+'-0')));
+    assert.ok(!(await getDoc(doc(alice,'clubs','alice'))).data().owned.includes(sell));
+    const soldWallet=(await getDoc(doc(alice,'wallets','alice'))).data();
+    assert.equal(soldWallet.ledger[0].hasSale,true);
+    assert.equal(soldWallet.ledger[0].sold,undefined);
+    await tickEconomy(admin,cfg,Date.now());
+    assert.equal((await getDoc(doc(alice,'wallets','alice'))).data().balance,soldWallet.balance);
+    const end=Date.now()+120000;
+    const offer=data.find(card=>card.tier==='A' && !owned.includes(card.id));
+    const market={id:'fa-test-round',number:1,opensAt:now-1000,closesAt:end,status:'open',
+      items:[{id:'1',card:offer.id,min:40}]};
+    await admin.doc('system/faMarket').set(market);
+    for (const [db,uid,amount] of [[alice,'alice',63],[bob,'bob',47]]) {
+      await admin.doc('wallets/'+uid).update({balance:100});
+      await assertSucceeds(setDoc(doc(db,'economyRequests',uid),{...request,id:crypto.randomUUID(),kind:'bid',
+        key:'1',amount,market:market.id,at:serverTimestamp()}));
+    }
+    await tickEconomy(admin,cfg,Date.now());
+    assert.equal((await getDoc(doc(alice,'wallets','alice'))).data().bids['1'].amount,63);
+    await assertFails(getDoc(doc(alice,'wallets','bob')));
+    assert.equal((await getDoc(doc(alice,'system','faMarket'))).data().items[0].amount,undefined);
+    await tickEconomy(admin,cfg,end+1);
+    const closed=(await getDoc(doc(alice,'faHistory',market.id))).data();
+    assert.equal(closed.items[0].winner,'alice');
+    assert.equal(closed.items[0].amount,63);
+    assert.ok((await getDoc(doc(alice,'clubs','alice'))).data().owned.includes(offer.id));
+    assert.equal((await getDoc(doc(bob,'wallets','bob'))).data().balance,100);
+    assert.deepEqual((await getDoc(doc(bob,'wallets','bob'))).data().bids,{});
+  } finally {
+    await admin.terminate();
+    await deleteApp(app);
+    if (previousHost) process.env.FIRESTORE_EMULATOR_HOST=previousHost;
+    else delete process.env.FIRESTORE_EMULATOR_HOST;
+    await env.cleanup();
+  }
+});
 
 function publishOnline(db,change) {
   const batch=writeBatch(db);

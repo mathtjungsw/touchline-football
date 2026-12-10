@@ -4,6 +4,9 @@ import {
 } from './game.js';
 import {isMatchReward,matchRewardIds,unopenedRewards} from './earned-rewards.js';
 import {quizDay,quizQuestion,quizRewardId} from './daily-quiz.js';
+import {addSeasonTitles,seasonTitleWinners} from './league.js';
+import {applyEconomyRequest,blankWallet,condition,contractLineupFor,eligibleForPoints,madeMarket,matchPoints,SALE_BATCH,SALE_PRICE,seasonPoints,settleMarket,walletEntry,wearContracts} from './economy.js';
+import {dataset as catalog} from './catalog.js';
 
 const KEY = 'touchline-local-v1';
 const LEAGUE = [
@@ -18,7 +21,7 @@ export function packOptions(club, season, played, expansionPack='',rewardsFrom=0
   if (!used.has('welcome')) options.push({id:'welcome',label:'가입 일반 팩'});
   if (expansionPack && !used.has(expansionPack)) options.push({id:expansionPack,label:'5개 리그 출시 팩'});
   for (const id of club.pastPacks || []) {
-    if (!used.has(id) && !isMatchReward(id)) options.push({id,label:'지난 경기 일반 팩'});
+    if (!used.has(id) && !isMatchReward(id)) options.push({id,label:id.startsWith('shop-')?'포인트 구매 팩':'지난 경기 일반 팩'});
   }
   if (season) {
     for (const count of rewardsFrom ? [] : season.format>=2 ? [4] : MILESTONES) {
@@ -36,7 +39,7 @@ export function packOptions(club, season, played, expansionPack='',rewardsFrom=0
   return options;
 }
 
-export function createLocalStore(dataset, starters, {clock=Date.now,storage=globalThis.localStorage,loadDetails=async()=>{},earnedRewards=false} = {}) {
+export function createLocalStore(dataset, starters, {clock=Date.now,storage=globalThis.localStorage,loadDetails=async()=>{},earnedRewards=false,economy=false} = {}) {
   const cards = new Map(dataset.map(p => [p.id,p]));
   let cache;
   let listener = () => {};
@@ -86,10 +89,42 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
     const submission=latest || inherited;
     listener({
       club:state?.club,season,results:resultList(state,season),
+      titleCounts:(state?.seasons || []).slice(0,-1).reduce((counts,old)=>
+        addSeasonTitles(counts,seasonTitleWinners(old,resultList(state,old),nowFor(state))),{}),
       archives:(state?.seasons || []).slice(0,-1).map(s => ({id:s.id,number:s.number})).reverse(),
       submitted:submission?.lineup,submittedAt:submission?.at,inherited:!!inherited && !latest,
       error:readError,rewardsFrom:state?.rewardsFrom || 0,
+      economy:economy && state?.club ? {wallet:state.wallet||blankWallet(),market:state.market,request:state.economyRequest} : null,
     });
+  }
+  function updateEconomy(saved,now) {
+    if (!economy || !saved?.club) return false;
+    let changed=!saved.wallet;
+    saved.wallet ||= blankWallet();
+    const pending=saved.pointCredits||[];
+    const ready=pending.filter(({fixture})=>eligibleForPoints(fixture,now));
+    if (ready.length) {
+      for (const credit of ready) walletEntry(saved.wallet,credit.id,now,'match','경기 보상',credit.points);
+      saved.pointCredits=pending.filter(credit=>!eligibleForPoints(credit.fixture,now));
+      changed=true;
+    }
+    if (!saved.market || saved.market.closesAt<=now) {
+      if (saved.market) {
+        const bidders=[{uid:'local',club:saved.club,wallet:saved.wallet}];
+        const opponentRandom=randomFrom(saved.market.id);
+        for (const name of LEAGUE.slice(0,3)) {
+          const other=blankWallet();
+          other.balance=100;
+          for (const item of saved.market.items) other.bids[item.id]={market:saved.market.id,amount:item.min+Math.floor(opponentRandom()*32)};
+          bidders.push({uid:name,club:{name,owned:[]},wallet:other});
+        }
+        const items=settleMarket(saved.market,bidders,cards,opponentRandom,now);
+        saved.marketHistory=[{...saved.market,items,status:'closed'},...(saved.marketHistory||[])].slice(0,6);
+      }
+      saved.market=madeMarket(dataset,now,randomFrom('practice-market-'+now),(saved.market?.number||0)+1,true);
+      changed=true;
+    }
+    return changed;
   }
   function teamList(club,number) {
     const random = randomFrom('local-opposition-'+number);
@@ -110,6 +145,37 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
   }
   return {
     online:false,uid:'local',now:() => nowFor(read()),clock:() => nowFor(cache),quizClock:clock,
+    scheduleDue:()=>{
+      const now=nowFor(cache);
+      return !!(economy && cache?.club && (!cache.market || cache.market.closesAt<=now ||
+        cache.pointCredits?.some(({fixture})=>eligibleForPoints(fixture,now))));
+    },
+    pastMarkets:async()=>read()?.marketHistory||[],
+    async economyAction(action) {
+      const message=await edit(saved=>{
+        updateEconomy(saved,nowFor(saved));
+        const season=active(saved);
+        const latest=history(saved,season).at(-1) || carriedLineup(season,'local');
+        const id=crypto.randomUUID();
+        const context={club:saved.club,wallet:saved.wallet,cards,deck:dataset,
+          market:saved.market,now:nowFor(saved),random:Math.random,protectedIds:action.kind==='sell' ? latest?.lineup?.ids||[] : [],
+          weights:catalog.overallWeights,profileWeights:catalog.overallProfileWeights};
+        let result;
+        if (action.kind==='sell' && action.keys.length>SALE_BATCH) {
+          for (let start=0;start<action.keys.length;start+=SALE_BATCH) {
+            applyEconomyRequest({...context,request:{...action,id:id+'-'+start,keys:action.keys.slice(start,start+SALE_BATCH)}});
+          }
+          result={message:action.keys.length+'장을 판매해 '+action.keys.reduce((total,key)=>total+SALE_PRICE[cards.get(key).tier],0)+'P를 받았습니다.'};
+        } else {
+          result=applyEconomyRequest({...context,request:{...action,id}});
+        }
+        if (result.packId) (saved.pointPacks ||= {})[result.packId]=result.pack;
+        saved.economyRequest={status:'complete',message:result.message};
+        return [saved,result.message];
+      });
+      publish();
+      return message;
+    },
     start(onChange) {
       listener = onChange;
       cache = read();
@@ -137,8 +203,10 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
         if (saved) return [null];
         const club = {name,owner,nextName:'',nextOwner:'',owned:starters,tickets:0,receiptIds:[],pastPacks:[]};
         const season = makeSeason(1,teamList(club,1),clock());
-        return [{version:1,offset:0,club,seasons:[season],lineups:{},results:{},
-          ...(earnedRewards?{rewardsFrom:Math.floor(clock())}:{})}];
+        const savedGame={version:1,offset:0,club,seasons:[season],lineups:{},results:{},
+          ...(earnedRewards?{rewardsFrom:Math.floor(clock())}:{})};
+        updateEconomy(savedGame,clock());
+        return [savedGame];
       });
       publish();
     },
@@ -151,7 +219,8 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
     },
     async saveLineup(lineup) {
       await edit(saved => {
-        if (!validateLineup(lineup,saved.club.owned,cards)) throw new Error('선발 선수를 확인해 주세요.');
+        if (!validateLineup(lineup,saved.club.owned,cards) ||
+          (economy && lineup.ids.some(id=>condition(saved.wallet,id).remaining===0))) throw new Error('선발 선수와 남은 계약을 확인해 주세요.');
         const season = active(saved);
         (saved.lineups[season.id] ||= []).push({at:nowFor(saved),lineup});
         return [saved];
@@ -159,6 +228,10 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
       publish();
     },
     async settle(onProgress) {
+      if (economy) {
+        const modified=await edit(saved=>updateEconomy(saved,nowFor(saved)) ? [saved,true] : [null,false]);
+        if (modified) publish();
+      }
       const initial = read();
       const season = active(initial);
       if (!season) return;
@@ -177,7 +250,23 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
             return team==='local' ? latestLineup(history(saved,season),fixture.kickoff,
               carriedLineup(season,team,fixture.kickoff)?.lineup || fallback) : fallback;
           };
-          results[fixture.id] = simulateMatch({...season,engine:ENGINE_VERSION},fixture,clubLineup(fixture.home),clubLineup(fixture.away),cards);
+          const ids=[fixture.home,fixture.away];
+          const lineups=ids.map(clubLineup);
+          let enhancements;
+          if (economy && ids.includes('local')) {
+            const at=ids.indexOf('local');
+            const {lineup,loans}=contractLineupFor(lineups[at],saved.club.owned,cards,saved.wallet,starters);
+            lineups[at]=lineup;
+            enhancements=ids.map((id,i)=>i===at?Object.fromEntries(lineup.ids.filter(id=>!loans.includes(id) && condition(saved.wallet,id).level)
+              .map(id=>[id,condition(saved.wallet,id).level])):{});
+            wearContracts(saved.wallet,lineup.ids,loans);
+          }
+          const result=simulateMatch({...season,engine:ENGINE_VERSION},fixture,...lineups,cards,undefined,enhancements);
+          results[fixture.id]=result;
+          if (economy && ids.includes('local')) {
+            (saved.pointCredits ||= []).push({id:season.id+'-'+fixture.id,fixture,points:matchPoints(result,'local')});
+            updateEconomy(saved,nowFor(saved));
+          }
           return [saved];
         });
         onProgress(i+1,due.length);
@@ -195,7 +284,8 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
         if (!option && !earned.matches.includes(id) && !earned.quizzes.includes(id)) {
           throw new Error('이 팩은 이미 사용했거나 아직 받을 수 없습니다.');
         }
-        const selected = packFor(dataset,Math.random,option?.position);
+        const selected = saved.pointPacks?.[id] || packFor(dataset,Math.random,option?.position);
+        if (saved.pointPacks) delete saved.pointPacks[id];
         const {owned,duplicates} = applyPack(club.owned,selected);
         club.owned = owned;
         club.tickets += duplicates - (option?.position ? 4 : 0);
@@ -245,6 +335,11 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
         if (!seasonFinished(previous,results,now)) throw new Error('남은 경기를 모두 마쳐 주세요.');
         const {club} = saved;
         const played = standings(previous,results,now).find(row=>row.id==='local').p;
+        if (economy && played) {
+          updateEconomy(saved,now);
+          const seeds=standings(previous,results,now).map(team=>team.id);
+          walletEntry(saved.wallet,previous.id,now,'season','시즌 마감 보상',seasonPoints({...previous,seeds},null,'local'));
+        }
         const ids=saved.rewardsFrom ? matchRewardIds(previous,results,now,'local',saved.rewardsFrom) :
           MILESTONES.filter(count=>played>=count).map(count=>'g-'+previous.id+'-'+count);
         for (const id of ids) {

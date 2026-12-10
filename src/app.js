@@ -1,11 +1,11 @@
 import {cards,dataset,loadCardDetails,needsCardDetails} from './card-data.js';
 import {availableCards,cardSeason} from './catalog.js';
 import {
-  autoLineup, createStarter, defaultLineup, editFormation, ENGINE_VERSION, LIVE_MS, matchState, ODDS, POSITION_NAMES, seasonFinished, slots, standings, swapStarters, validateLineup
+  autoLineup, broadcastStart, createStarter, defaultLineup, detailedAutoLineup, editFormation, expandedEngine, LIVE_MS, matchState, ODDS, POSITION_NAMES, seasonFinished, slots, standings, swapStarters, validateLineup
 } from './game.js';
 import {MENTALITIES,PASS_STYLES,TEAM_INSTRUCTIONS,teamInstructions} from './coaching.js';
 import {cellName,cellSlot,FORMATIONS,legalCells,LEGACY_FORMATIONS,lineupSlots,moveLineupSlot,rolesAt} from './formation.js';
-import {bracketRounds,nextSeasonOpening,playoffName} from './league.js';
+import {bracketRounds,nextSeasonOpening,playoffName,seasonTitleWinners} from './league.js';
 import {createLocalStore, packOptions} from './local.js';
 import {createOnlineStore, onlineEnabled} from './online.js';
 import {createViewer} from './viewer.js';
@@ -20,13 +20,16 @@ import {openPackShop} from './pack-shop.js';
 import {playerLeaders} from './player-leaders.js';
 import {unopenedRewards} from './earned-rewards.js';
 import {QUIZ_TOPICS,quizDay,quizQuestion,quizRewardId} from './daily-quiz.js';
+import {condition} from './economy.js';
+import {detailPosition,positionFit,POSITION_DETAIL} from './player-positions.js';
+import {createEconomyView} from './economy-view.js';
 
 const root = document.getElementById('touchline');
 const q = selector => root.querySelector(selector);
 const qa = selector => [...root.querySelectorAll(selector)];
 const clubs = new Map(dataset.clubs.map(club=>[club.id,club.nameKo]));
 const store = onlineEnabled ? createOnlineStore(dataset.cards,loadCardDetails) :
-  createLocalStore(dataset.cards,createStarter(availableCards()),{loadDetails:loadCardDetails,earnedRewards:true});
+  createLocalStore(dataset.cards,createStarter(availableCards()),{loadDetails:loadCardDetails,earnedRewards:true,economy:true});
 const qDate = new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',month:'short',day:'numeric'});
 const qTime = new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 const dateTime = ms=>qDate.format(ms)+' '+qTime.format(ms);
@@ -52,17 +55,28 @@ const ownRest = season => (season?.byeSlots || []).filter(rest=>rest.id===store.
 const gameWord = {scheduled:'예정',pending:'처리 대기',live:'경기 중',past:'종료',cancelled:'취소'};
 const roundName = fixture=>fixture.playoff ? '플레이오프 '+playoffName[fixture.playoff] : fixture.round+'라운드';
 const same = (a,b) => JSON.stringify(a)===JSON.stringify(b);
-const expandedTactics = () => !store.online || state.season?.engine===ENGINE_VERSION;
+const expandedTactics = () => !store.online || expandedEngine(state.season?.engine);
 const option = label=>'<option>'+escape(label)+'</option>';
 const seasonLabel=season=>String(season).replace(/^(\d{4})-(\d{2})$/,'$1–$2')+' 시즌';
 const tierBadge=tier=>'<span class="tl-pill tl-tier" data-tier="'+tier+'">'+tier+' 티어</span>';
 const clubButton=(id,name)=>'<button type="button" class="tl-text-btn" data-action="club-detail" data-id="'+escape(id)+'">'+escape(name)+'</button>';
+function titleBadge(teamId,currentWinners) {
+  const count=(state.titleCounts?.[teamId]||0)+Number(currentWinners.includes(teamId));
+  return count ? '<span class="tl-title-badge" role="img" aria-label="시즌 우승 '+count+'회" title="시즌 우승 '+count+'회">'+
+    (count<=4 ? '★'.repeat(count) : '★×'+count)+'</span>' : '';
+}
 q('#tl-odds').innerHTML=ODDS.map(([tier,chance])=>
   '<div class="tl-split">'+tierBadge(tier)+'<strong>'+chance+'%</strong></div>').join('');
 q('#tl-roster-league').innerHTML+=Object.entries(dataset.leagues).map(([value,name])=>
   '<option value="'+escape(value)+'">'+escape(name)+'</option>').join('');
 q('#tl-roster-season').innerHTML+=[...new Set(dataset.cards.map(cardSeason))].sort().reverse().map(season=>
   '<option value="'+escape(season)+'">'+escape(seasonLabel(season))+'</option>').join('');
+q('#tl-roster-position').innerHTML+='<optgroup label="세부 포지션">'+Object.entries(POSITION_DETAIL).filter(([key])=>key!=='GK')
+  .map(([key,name])=>'<option value="'+key+'">'+key+' · '+name+'</option>').join('')+'</optgroup>';
+const abilityOptions=Object.entries(dataset.ratingLabelsKo).map(([key,name])=>'<option value="'+key+'">'+name+'</option>').join('');
+q('#tl-roster-first').innerHTML=abilityOptions;
+q('#tl-roster-first').value='workRate';
+q('#tl-roster-second').innerHTML='<option value="">사용 안 함</option>'+abilityOptions;
 q('#tl-team-instructions').innerHTML=Object.entries(TEAM_INSTRUCTIONS).map(([key,setting])=>
   '<label class="tl-select">'+escape(setting.label)+' <select data-team-instruction="'+key+'">'+setting.choices.map(option).join('')+'</select></label>').join('');
 const viewer = createViewer(root,cards,store.clock,teamName,()=>{
@@ -72,6 +86,23 @@ const viewer = createViewer(root,cards,store.clock,teamName,()=>{
 });
 const matchFullscreen=createMatchFullscreen(root);
 const feedback = store.online ? createFeedbackBoard(root,store,{openDialog,closeDialog,escape}) : null;
+const economyView=createEconomyView({root,store,state,cards,ownCard,loadDetails:loadCardDetails,openDialog,closeDialog,perform,system,
+  escape,dateTime,seasonLabel,cardSeason,tierBadge,clubs,positionNames:POSITION_NAMES,protectedIds:contractProtection});
+let rosterLoadFailed=false, lastEconomyResult='';
+const progress=id=>condition(state.economy?.wallet,id);
+const traitLabel=card=>({'two-hearts':'두 개의 심장','quick-support':'빠른 지원'})[card.scouting?.trait] || '';
+const positionLabel=card=>card.scouting?.main || POSITION_NAMES[card.position];
+const strengthBadge=card=>state.economy && progress(card.id).level ? ' · '+progress(card.id).level+'강' : '';
+const contractLabel=id=>progress(id).remaining ? '계약 '+progress(id).remaining+'경기' : '계약 만료';
+function scoutingInfo(card) {
+  const data=card.scouting;
+  const name=traitLabel(card);
+  const notes=name ? ' · '+name+(data.trait==='two-hearts'?' · 공을 빼앗긴 직후 근처 상대를 먼저 압박':' · 가까운 동료의 패스를 지원') : '';
+  return '<span class="tl-quiet tl-scout-line">주발 '+(data?.foot || '미확인')+' · 주 포지션 '+(data?.main||'미확인')+
+    (data?.other?.length?' · 보조 '+data.other.join(', '):'')+
+    (data?.starts?' · 선발 '+data.starts+'경기 기준 추정':'')+notes+'</span>'+
+    (state.economy?'<span class="tl-quiet tl-scout-line">'+contractLabel(card.id)+strengthBadge(card)+'</span>':'');
+}
 
 function system(message='',done,max,persist=true) {
   clearTimeout(statusTimer);
@@ -117,6 +148,7 @@ function renderIdentity() {
   q('[data-view=feedback]').hidden=!feedback;
   if (!state.club) return;
   qa('[data-club]').forEach(el=>el.textContent=state.club.name);
+  q('#tl-club-titles').innerHTML=titleBadge(store.uid,seasonTitleWinners(state.season,state.results,store.clock()));
   qa('[data-owner]').forEach(el=>el.textContent='구단주 '+state.club.owner);
   qa('[data-initial]').forEach(el=>el.textContent=Array.from(state.club.name)[0]);
 }
@@ -179,11 +211,12 @@ function playerInfo(card, detailed=false) {
   const rows = attributes.map(([key,name]) => '<div class="tl-attr"><span>'+escape(name)+'</span><span class="tl-track" aria-hidden="true"><span class="tl-fill" style="width:'+
     card.attributes[key]*5+'%"></span></span><b>'+ability(card,key)+'</b></div>').join('');
   return '<div class="tl-profile"><b>'+escape(label(card))+'</b><span class="tl-overall tl-mono">'+card.overall+
-    '</span><span class="tl-quiet">'+escape(clubs.get(card.clubId))+' · '+card.tier+' 티어</span></div><div style="margin-top:7px">'+rows+'</div>';
+    '</span><span class="tl-quiet">'+escape(clubs.get(card.clubId))+' · '+card.tier+' 티어</span></div>'+scoutingInfo(card)+'<div style="margin-top:7px">'+rows+'</div>';
 }
 function ownCard(id) {
   const card=cards.get(id);
-  return card?.attributes ? improveCard(card,growthAt(completedHistory(workshop?.players[id])),dataset.overallWeights,dataset.overallProfileWeights) : card;
+  return card?.attributes ? improveCard(card,growthAt(completedHistory(workshop?.players[id])),dataset.overallWeights,dataset.overallProfileWeights,
+    state.economy?progress(id).level:0) : card;
 }
 const ability=(card,key)=>card.attributes[key]+(card.increases?.[key]?' (+'+card.increases[key]+')':'');
 function renderDestinations() {
@@ -258,10 +291,13 @@ function renderLineup() {
       '"'+(state.editingPositions && i>0?' draggable="true"':'')+' aria-pressed="'+(i===state.selected)+'" aria-label="'+
       escape((expanded?cellName(slot.cell):POSITION_NAMES[slot.pos])+' 자리 '+(player?.nameKo||playerName)+mismatch+
         (player?' · '+player.tier+' 티어':'')+(pinned?' · 고정됨':''))+'"><span class="tl-marker tl-mono">'+
-      (i+1)+'</span><span class="tl-token-label">'+escape(playerName)+(player?' '+player.tier:'')+(pinned?' 🔒':'')+'</span></button>';
+      (i+1)+'</span><span class="tl-token-label">'+escape(playerName)+(player?' '+player.tier+strengthBadge(player):'')+(pinned?' 🔒':'')+'</span></button>';
   }).join('');
   q('#tl-lineup-count').textContent=draft.ids.filter(Boolean).length+' / 11';
-  q('#tl-position-label').textContent=POSITION_NAMES[position]+(selected && selected.position!==position ? ' · 주 포지션 '+POSITION_NAMES[selected.position] : '');
+  const selectedSlot=formSlots[state.selected];
+  const fit=selected && positionFit(selected,selectedSlot);
+  q('#tl-position-label').textContent=detailPosition(selectedSlot)+' · '+POSITION_DETAIL[detailPosition(selectedSlot)]+
+    (fit?' · '+fit.label+(fit.label==='미확인'?'':' '+Math.round(fit.factor*100)+'%'):'');
   q('#tl-player-detail').innerHTML=selected ? playerInfo(selected)+
     '<div class="tl-chips tl-player-tools"><button type="button" class="tl-btn" data-action="swap-mode" aria-pressed="'+(swapFrom!==null)+'">'+
     (swapFrom===null?'자리 교환':'교환 취소')+'</button><button type="button" class="tl-btn" data-action="lock-player" aria-pressed="'+locked.has(selected.id)+'">'+
@@ -269,12 +305,13 @@ function renderLineup() {
   const reserve=club.owned.filter(id=>!draft.ids.includes(id)).map(ownCard).filter(Boolean);
   reserve.sort((a,b)=>Number(b.position===position)-Number(a.position===position));
   q('#tl-bench').innerHTML='<p class="tl-quiet">후보 '+reserve.length+'명</p>'+reserve.map(player=>{
-    const allowed=(position==='GK')===(player.position==='GK');
+    const allowed=(position==='GK')===(player.position==='GK') && (!state.economy || progress(player.id).remaining>0);
     return '<button type="button" class="tl-sub" data-action="swap" data-id="'+player.id+'"'+(allowed?'':' disabled')+
       '><em>'+POSITION_NAMES[player.position]+'</em><strong>'+escape(label(player))+'</strong><span class="tl-mono">'+player.overall+'</span></button>';
   }).join('');
   const submit=q('[data-action=submit]');
-  submit.disabled=state.waiting || state.saving || !validateLineup(draft,club.owned,cards) || (!state.dirty && !!state.submitted);
+  submit.disabled=state.waiting || state.saving || !validateLineup(draft,club.owned,cards) ||
+    (state.economy && draft.ids.some(id=>id && progress(id).remaining===0)) || (!state.dirty && !!state.submitted);
   submit.textContent=state.saving?'저장 중':!state.dirty && state.submitted?'제출 완료':'라인업 제출';
   const applied=state.inherited ? '이전 시즌 제출 유지' : state.submitted ? '마지막 제출 유지' : '';
   q('#tl-lineup-saved').textContent=(state.dirty ? '편집 중 · ' : '')+(applied ?
@@ -355,7 +392,7 @@ function cardTile(card) {
     '" aria-label="'+escape(card.nameKo+' · '+card.tier+' 티어 선수 카드')+'" aria-pressed="false">'+cardFront(card)+'</button>';
 }
 function cardFront(card) {
-  return '<span class="tl-split"><span>'+POSITION_NAMES[card.position]+'</span><span aria-label="종합능력치" class="tl-overall tl-mono">'+card.overall+
+  return '<span class="tl-split"><span>'+positionLabel(card)+strengthBadge(card)+'</span><span aria-label="종합능력치" class="tl-overall tl-mono">'+card.overall+
     '</span></span>'+portrait(card)+'<b>'+escape(label(card))+'</b><span class="tl-card-footer"><span class="tl-quiet">'+
     escape(seasonLabel(cardSeason(card)))+'</span>'+tierBadge(card.tier)+'</span>';
 }
@@ -367,7 +404,7 @@ function cardBack(card) {
   const agreement=state.contractsAt?'<span class="tl-quiet">계약 '+dateTime(contractEnd(state.club,card.id,state.contractsAt))+
     (contractEnd(state.club,card.id,state.contractsAt)<=store.clock()?' · 만료':'까지')+'</span>':'';
   return '<strong>'+escape(card.nameKo)+' · '+card.tier+' 티어</strong><span class="tl-quiet">'+
-    escape(clubs.get(card.clubId))+'</span>'+agreement+'<span class="tl-card-attributes">'+Object.keys(card.attributes).map(key=>
+    escape(clubs.get(card.clubId))+'</span>'+agreement+scoutingInfo(card)+'<span class="tl-card-attributes">'+Object.keys(card.attributes).map(key=>
       '<span><span>'+dataset.ratingLabelsKo[key]+'</span><b>'+ability(card,key)+'</b></span>').join('')+'</span>';
 }
 function comparePlayers() {
@@ -392,7 +429,9 @@ async function renderComparison() {
   }
   if (!node.isConnected || ids.some((id,i)=>q('#tl-compare-'+i)?.value!==id)) return;
   const selected=ids.map(ownCard);
-  const rows=[['포지션',card=>POSITION_NAMES[card.position]],['종합능력치',card=>card.overall],
+  const rows=[['포지션',card=>positionLabel(card)],['주발',card=>card.scouting?.foot||'미확인'],
+    ['보조 포지션',card=>card.scouting?.other?.join(', ')||'—'],['고유 특성',card=>traitLabel(card)||'—'],
+    ['종합능력치',card=>card.overall],
     ...Object.entries(dataset.ratingLabelsKo).filter(([key])=>selected.some(card=>key in card.attributes))
       .map(([key,name])=>[name,card=>key in card.attributes?ability(card,key):'—'])];
   q('#tl-comparison').innerHTML='<table class="tl-table tl-compare"><thead><tr><th scope="col">항목</th>'+selected.map(card=>
@@ -410,18 +449,31 @@ function renderRoster() {
   const filters=['position','tier','league','season'].map(key=>[key,q('#tl-roster-'+key).value]);
   const search=q('#tl-roster-search').value.trim().normalize('NFC');
   const sort=q('#tl-roster-sort').value;
+  const first=q('#tl-roster-first').value, secondary=q('#tl-roster-second');
+  if (secondary.value===first) secondary.value='';
+  [...secondary.options].forEach(option=>option.disabled=option.value===first);
+  const criteria=sort==='ability'?[first,secondary.value].filter(Boolean):[];
+  const rating=(card,key)=>card.attributes?.[key] ?? -1;
+  q('#tl-ability-sort').hidden=!criteria.length;
   const preferred={
     high:(a,b)=>b.overall-a.overall, low:(a,b)=>a.overall-b.overall,
     tier:(a,b)=>'SABC'.indexOf(a.tier)-'SABC'.indexOf(b.tier), name:()=>0,
+    ability:(a,b)=>rating(b,first)-rating(a,first) || (secondary.value ? rating(b,secondary.value)-rating(a,secondary.value) : 0),
   }[sort];
   const list=state.club.owned.map(ownCard).filter(p=>p && p.nameKo.normalize('NFC').includes(search) &&
-    filters.every(([key,value])=>!value || (key==='season'?cardSeason(p):p[key])===value));
-  list.sort((a,b)=>preferred(a,b)||a.nameKo.localeCompare(b.nameKo,'ko')||a.id.localeCompare(b.id));
-  const boostDetails=list.filter(card=>!card.attributes && Object.keys(workshop?.players[card.id]?.stamps||{}).length).map(card=>card.id);
-  if (boostDetails.length && !rosterScoreRequest) {
-    rosterScoreRequest=loadCardDetails(boostDetails).then(()=>{
+    filters.every(([key,value])=>!value || (key==='position' ? p.position===value || p.scouting?.main===value || p.scouting?.other?.includes(value) :
+      (key==='season'?cardSeason(p):p[key])===value)));
+  const boostDetails=list.filter(card=>!card.attributes && (criteria.length || Object.keys(workshop?.players[card.id]?.stamps||{}).length ||
+    (state.economy && progress(card.id).level))).map(card=>card.id);
+  list.sort((a,b)=>(criteria.length && boostDetails.length ? b.overall-a.overall : preferred(a,b))||
+    a.nameKo.localeCompare(b.nameKo,'ko')||a.id.localeCompare(b.id));
+  q('#tl-roster-load').textContent=boostDetails.length?(rosterLoadFailed?'능력치를 다시 불러와 주세요.':'능력치를 불러오는 중입니다.'):'';
+  q('[data-action=retry-sort]').hidden=!rosterLoadFailed;
+  if (boostDetails.length && !rosterScoreRequest && !rosterLoadFailed) {
+    rosterScoreRequest=loadCardDetails(boostDetails).catch(()=>{rosterLoadFailed=true;}).finally(()=>{
+      rosterScoreRequest=undefined;
       if (state.page==='roster') renderRoster();
-    },()=>system('훈련을 반영한 능력치를 불러오지 못했습니다.')).finally(()=>{ rosterScoreRequest=undefined; });
+    });
   }
   q('#tl-roster-count').textContent=list.length+'명 / 보유 '+state.club.owned.length+'명';
   qa('[data-action=roster-view]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.id===rosterView)));
@@ -429,15 +481,18 @@ function renderRoster() {
   const table=q('#tl-roster-list'), grid=q('#tl-roster-cards'), cardView=rosterView==='cards';
   grid.hidden=!cardView;
   table.hidden=cardView;
-  grid.innerHTML=cardView?(list.map(cardTile).join('')||empty):'';
+  const selectedSkills=card=>criteria.map(key=>dataset.ratingLabelsKo[key]+' '+(card.attributes?.[key]??'—')).join(' · ');
+  grid.innerHTML=cardView?(list.map(card=>criteria.length?'<div>'+cardTile(card)+'<p class="tl-quiet">'+selectedSkills(card)+'</p></div>':cardTile(card)).join('')||empty):'';
   table.innerHTML=cardView?'':list.length?'<table class="tl-table tl-player-list"><thead><tr>'+
-    ['이름','포지션','종합능력치','시즌','티어'].map(text=>'<th scope="col">'+text+'</th>').join('')+
+    ['이름','포지션','종합능력치','시즌','티어',...criteria.map(key=>dataset.ratingLabelsKo[key]+' ↓')].map(text=>'<th scope="col">'+text+'</th>').join('')+
     '</tr></thead><tbody>'+list.map(card=>'<tr data-player-row="'+escape(card.id)+'"><td><button type="button" class="tl-text-btn" data-action="roster-player" data-id="'+escape(card.id)+'">'+
-      escape(card.nameKo)+'</button></td><td>'+POSITION_NAMES[card.position]+'</td><td>'+card.overall+'</td><td>'+
-      escape(seasonLabel(cardSeason(card)))+'</td><td>'+tierBadge(card.tier)+'</td></tr>').join('')+'</tbody></table>':empty;
+      escape(card.nameKo)+strengthBadge(card)+'</button></td><td>'+positionLabel(card)+'</td><td>'+card.overall+'</td><td>'+
+      escape(seasonLabel(cardSeason(card)))+'</td><td>'+tierBadge(card.tier)+'</td>'+
+      criteria.map(key=>'<td>'+(card.attributes?.[key]??'—')+'</td>').join('')+'</tr>').join('')+'</tbody></table>':empty;
   q('[data-action=compare]').disabled=state.club.owned.length<2;
-  q('[data-action=contract]').disabled=!state.contractsAt;
-  q('#tl-contract-status').textContent=state.contractsAt?'시험 중인 선수 계약 · 각 카드 뒷면에서 만료일을 확인할 수 있습니다.':
+  q('[data-action=contract]').disabled=!state.contractsAt && !state.economy;
+  q('[data-action=money-sale]').hidden=!state.economy;
+  q('#tl-contract-status').textContent=state.economy?'선수 정보에서 남은 계약, 연장, 강화를 확인하세요.':state.contractsAt?'시험 중인 선수 계약 · 각 카드 뒷면에서 만료일을 확인할 수 있습니다.':
     '테스트 운영 중에는 모든 선수가 무기계약입니다.';
   q('#tl-photo-credits').innerHTML=cardView?photoCredits(list):'';
   if (cardView) watchPortraits(grid);
@@ -449,7 +504,8 @@ async function renderRosterPlayer(id) {
   const body=q('#tl-roster-detail');
   try { await loadCardDetails([id]); }
   catch { if (body.isConnected) body.textContent='능력치를 불러오지 못했습니다. 다시 열어 주세요.'; return; }
-  if (body.isConnected) body.innerHTML=playerInfo(ownCard(id),true);
+  if (body.isConnected) body.innerHTML=playerInfo(ownCard(id),true)+(state.economy?
+    '<button type="button" class="tl-btn tl-primary" data-action="money-card" data-id="'+escape(id)+'">계약·강화 관리</button>':'');
 }
 function contractDialog() {
   const players=state.club.owned.map(ownCard).filter(Boolean);
@@ -459,8 +515,9 @@ function contractDialog() {
     '<button type="button" class="tl-btn tl-primary" data-action="renew" disabled>확인하고 연장</button>');
   renderContractMaterials();
 }
-function contractProtection() {
-  return [...(state.club.lineupHead?.ids||state.submitted?.ids||state.draft.ids),...(workshop?.slots||[])];
+function contractProtection(includeLineup=true) {
+  const starters=includeLineup ? state.club.lineupHead?.ids || state.submitted?.ids || state.draft.ids : [];
+  return [...starters,...(workshop?.slots||[])];
 }
 function renderContractMaterials() {
   const protectedIds=contractProtection(), id=q('#tl-contract-target').value;
@@ -624,7 +681,7 @@ function renderPlayoffs(season,results,now) {
     return;
   }
   const rounds = bracketRounds(season.seeds,
-    Object.fromEntries(Object.entries(results).filter(([,result])=>result.kickoff+LIVE_MS<=now)));
+    Object.fromEntries(Object.entries(results).filter(([,result])=>broadcastStart(result,result)+LIVE_MS<=now)));
   const level = state.bracketLevel || season.playoff;
   const selected = rounds.find(round=>round.level===level) || rounds[0];
   const team = (id,seedFrom)=>id ? '<strong>'+escape(teamName(season,id))+'</strong><small class="tl-quiet">'+
@@ -694,11 +751,12 @@ function renderLeague() {
   const showLeaders = !!season && state.leagueTab==='leaders';
   const opensAt=archived ? null : nextSeasonOpening(season,results.p2m1);
   const waiting=archived ? [] : season?.waitingTeams || [];
+  const currentWinners=seasonTitleWinners(state.season,state.results,now);
   q('#tl-next-season').hidden=!opensAt && !waiting.length;
   q('#tl-next-season-time').hidden=!opensAt;
   q('#tl-next-season-time').textContent=opensAt>now ? '다음 시즌 첫 경기 · '+dateTime(opensAt) : '다음 시즌 첫 경기를 준비 중입니다.';
   q('#tl-waiting-teams').hidden=!waiting.length;
-  q('#tl-waiting-names').innerHTML=waiting.map(team=>'<li>'+clubButton(team.id,team.name)+'</li>').join('');
+  q('#tl-waiting-names').innerHTML=waiting.map(team=>'<li>'+clubButton(team.id,team.name)+titleBadge(team.id,currentWinners)+'</li>').join('');
   q('#tl-regular-format').hidden=season?.format!==3;
   q('#tl-league-tabs').hidden=!season;
   q('#tl-regular').hidden=showPlayoffs || showLeaders;
@@ -723,14 +781,13 @@ function renderLeague() {
     return;
   }
   const rows=standings(season,results,now);
-  const winners = season.champion ? [teamName(season,season.champion)] :
-    season.earlyClose || hasPlayoffs ? [] : rows.filter(r=>r.rank===1).map(r=>r.name);
+  const winners=(archived ? seasonTitleWinners(season,results,now) : currentWinners).map(id=>teamName(season,id));
   q('#tl-champions').hidden=!finished || (!winners.length && !season.earlyClose);
   if (finished) q('#tl-champions').textContent=season.earlyClose ? '시즌 조기 종료 · 마감 당시 순위' :
     '시즌 '+season.number+' 우승 · '+winners.join(' · ');
   q('#tl-table-round').textContent=finished?'시즌 종료':season.seeds?.length?'정규 순위 확정':'현재 리그 순위';
   q('#tl-standings').innerHTML=rows.map(row=>'<tr'+(row.id===store.uid?' class="tl-own"':'')+'><td>'+row.rank+'</td><td>'+(archived?escape(row.name):clubButton(row.id,row.name))+
-    '</td><td>'+row.p+'</td><td>'+row.w+'</td><td>'+row.d+'</td><td>'+row.l+'</td><td>'+row.pts+'</td></tr>').join('');
+    titleBadge(row.id,currentWinners)+'</td><td>'+row.p+'</td><td>'+row.w+'</td><td>'+row.d+'</td><td>'+row.l+'</td><td>'+row.pts+'</td></tr>').join('');
   const own=ownFixtures(season).filter(f=>!f.playoff);
   const rests=ownRest(season);
   const all=state.scheduleAll || (!own.length && !rests.length);
@@ -803,6 +860,7 @@ function draw() {
   else if (state.page==='roster') renderRoster();
   else if (state.page==='training') renderWorkshop();
   else if (state.page==='packs') renderPacks();
+  else if (state.page==='economy') economyView.draw();
   else if (state.page==='league') renderLeague();
   else if (state.page==='match') updateMatchPanel();
 }
@@ -877,6 +935,8 @@ function receive(update) {
   if (browserClub!==account) {
     browserClub=account;
     compareIds=[];
+    economyView.reset();
+    lastEconomyResult='';
     state.packTab='inventory';
     quizFeedback.clear();
     state.pack=undefined;
@@ -894,6 +954,13 @@ function receive(update) {
     });
   }
   q('[data-view=training]').hidden=!trainingUid;
+  q('[data-view=economy]').hidden=!state.club || !state.economy;
+  q('[data-action=money-pack]').hidden=!state.economy;
+  const trade=state.economy?.request;
+  if (trade?.id && trade.status!=='pending' && trade.id!==lastEconomyResult && state.club) {
+    lastEconomyResult=trade.id;
+    system(trade.message,undefined,undefined,false);
+  }
   feedback?.selectAccount(state.club ? store.uid : null);
   const key=store.uid+' / '+(state.season?.id||'');
   const owned=state.club?.owned||[];
@@ -940,6 +1007,10 @@ root.addEventListener('click',event=>{
     return;
   }
   const action=button.dataset.action;
+  if (action?.startsWith('money-')) {
+    economyView.click(action.slice(6),button.dataset.id);
+    return;
+  }
   if (action?.startsWith('feedback-')) {
     feedback?.click(button);
     return;
@@ -958,7 +1029,9 @@ root.addEventListener('click',event=>{
     case 'pack-shop': openPackShop(openDialog,q('#tl-dialog'),state.club.name); break;
     case 'auto-lineup': {
       swapFrom=null;
-      const lineup=autoLineup(state.draft,state.club.owned,{get:ownCard,has:id=>cards.has(id)},locked);
+      const eligible=state.club.owned.filter(id=>!state.economy || progress(id).remaining>0);
+      const choose=expandedTactics() ? detailedAutoLineup : autoLineup;
+      const lineup=choose(state.draft,eligible,{get:ownCard,has:id=>cards.has(id)},locked);
       const missing=lineupSlots(lineup).flatMap((slot,i)=>lineup.ids[i] ? [] : [POSITION_NAMES[slot.pos]]);
       changeDraft(lineup,missing.length ? '선수가 부족한 자리 · '+[...new Set(missing)].join(', ') :
         '자동 배치했습니다. 선발을 확인한 뒤 제출하세요.');
@@ -1038,7 +1111,13 @@ root.addEventListener('click',event=>{
     case 'roster-player': void renderRosterPlayer(id); break;
     case 'club-detail': void clubDetail(id); break;
     case 'refresh-club': void clubDetail(id,true); break;
-    case 'contract': contractDialog(); break;
+    case 'retry-sort': rosterLoadFailed=false; renderRoster(); break;
+    case 'contract':
+      if (state.economy) {
+        const id=state.club.owned.find(card=>progress(card).remaining<=10) || state.club.owned[0];
+        if (id) economyView.click('card',id);
+      } else contractDialog();
+      break;
     case 'renew': void perform(async()=>{
       const {id,materials,request}=contractRequest;
       await store.extendContract(id,materials,request);
@@ -1144,6 +1223,7 @@ root.addEventListener('click',event=>{
 root.addEventListener('submit',event=>{
   event.preventDefault();
   const form=event.target;
+  if (form.id==='tl-bid-form') void economyView.submit();
   if (form.id==='tl-feedback-form') feedback?.submit(form);
   if (form.id==='tl-register-form') void perform(()=>store.register(values(form)));
   if (form.id==='tl-training-form') void perform(async()=>{
@@ -1159,6 +1239,7 @@ root.addEventListener('submit',event=>{
 root.addEventListener('change',event=>{
   const id=event.target.id;
   const value=event.target.value;
+  if (id==='tl-sale-tier' || event.target.dataset.saleCard) economyView.input(event.target);
   if (id==='tl-formation-select') changeDraft(editFormation(state.draft,value,state.club.owned,cards));
   else if (id==='tl-tactic-select') changeDraft({...state.draft,tactic:value});
   else if (id==='tl-mentality-select') changeDraft({...state.draft,mentality:value});
@@ -1173,7 +1254,7 @@ root.addEventListener('change',event=>{
   else if (id.startsWith('tl-compare-')) void renderComparison();
   else if (id==='tl-training-player') { trainingPlayer=value; renderWorkshop(); q('#tl-training-player').focus(); }
   else if (id==='tl-training-skill') trainingSkill=value;
-  else if (id.startsWith('tl-roster-') && id!=='tl-roster-search') renderRoster();
+  else if (id.startsWith('tl-roster-') && id!=='tl-roster-search') { rosterLoadFailed=false; renderRoster(); }
   else if (id==='tl-contract-target') renderContractMaterials();
   else if (event.target.dataset.contractCard) updateContractQuote();
   else if (id==='tl-schedule-filter') { state.scheduleAll=value==='all'; renderLeague(); }
@@ -1182,7 +1263,8 @@ root.addEventListener('change',event=>{
     renderLeague();
   });
 });
-q('#tl-roster-search').addEventListener('input',renderRoster);
+q('#tl-roster-search').addEventListener('input',()=>{rosterLoadFailed=false; renderRoster();});
+root.addEventListener('input',event=>economyView.input(event.target));
 q('#tl-formation').addEventListener('dragstart',event=>{
   const token=event.target.closest('[data-action=pick][draggable=true]');
   if (!token || !state.editingPositions) return;
