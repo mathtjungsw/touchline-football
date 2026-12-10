@@ -184,7 +184,9 @@ function renderStart() {
   q('#tl-start-mode').textContent=store.online ? '온라인 리그' : '내 컴퓨터 · 연습 리그';
   q('#tl-start-title').textContent=state.loading ? '리그 불러오는 중' : state.needsLogin ? '구단에 로그인하세요' : '구단을 만들어 보세요';
   q('#tl-start-description').textContent=state.error ||
-    (state.needsLogin ? 'Google로 로그인하면 구단을 등록할 수 있습니다.' : '구단을 등록하면 포지션별 종합능력치가 낮은 C등급 선수 중 15명을 무작위로 받습니다.');
+    (state.needsLogin ? 'Google로 로그인하면 구단을 등록할 수 있습니다.' :
+      '구단을 등록하면 포지션별 종합능력치가 낮은 C등급 선수 중 15명을 무작위로 받습니다.'+
+      (state.firstLoginPackIds?.length?' 첫 로그인 카드팩 '+state.firstLoginPackIds.length+'개도 받습니다.':''));
   q('#tl-register-form').hidden=!!(state.loading || state.needsLogin || state.error);
   q('[data-action=login]').hidden=!state.needsLogin;
 }
@@ -806,7 +808,8 @@ function renderPacks() {
   q('#tl-point-status').textContent=status;
   const now=store.clock();
   const count=state.season && !state.rewardsFrom ? standings(state.season,state.results,now).find(team=>team.id===store.uid)?.p || 0 : 0;
-  const packs=packOptions(state.club,state.season,count,state.expansionPack,state.rewardsFrom,state.signupPacks!==false);
+  const packs=packOptions(state.club,state.season,count,state.expansionPack,state.rewardsFrom,state.signupPacks!==false,state.firstLoginPackIds);
+  const firstLoginPacks=packs.filter(pack=>pack.firstLogin);
   const latest=packs.findLast(pack=>pack.id.startsWith('shop-'));
   const openPurchase=q('[data-action=open-purchase]');
   openPurchase.hidden=!latest || !!state.club.pendingPack;
@@ -814,7 +817,8 @@ function renderPacks() {
   const earned=unopenedRewards(state.club,state.season,state.results,now,store.uid,state.rewardsFrom);
   const amount=(state.gifts||[]).reduce((sum,gift)=>sum+gift.remaining,0);
   const gift=state.gifts?.[0];
-  q('#tl-inventory').textContent='일반 팩 '+packs.filter(pack=>!pack.position).length+'개 · 선물 팩 '+amount+'개'+
+  q('#tl-inventory').textContent=(firstLoginPacks.length?'첫 로그인 보상 '+firstLoginPacks.length+'개 · ':'')+
+    '일반 팩 '+packs.filter(pack=>!pack.position && !pack.firstLogin).length+'개 · 선물 팩 '+amount+'개'+
     (state.rewardsFrom?' · 경기 보상 '+earned.matches.length+'개 · 퀴즈 보상 '+earned.quizzes.length+'개':'')+
     (earned.support.length?' · 구단 지원 '+earned.support.length+'개':'')+' · 교환권 '+state.club.tickets+'장';
   const quests=!!state.rewardsFrom && state.packTab==='quests';
@@ -838,11 +842,12 @@ function renderPacks() {
     q('#tl-pack-credits').innerHTML='';
     if (last) revealPackCards(matchMedia('(prefers-reduced-motion: reduce)').matches || last.resume);
   }
-  const rewardButtons=[['경기 보상 팩 열기',earned.matches],['퀴즈 보상 팩 열기',earned.quizzes],['시즌 '+(earned.support[0]?.split('-')[1]?.slice(1)||'')+' 구단 지원 팩 열기',earned.support]].filter(([,ids])=>ids.length)
+  const rewardButtons=[['첫 로그인 보상 팩 열기',firstLoginPacks.map(pack=>pack.id)],['경기 보상 팩 열기',earned.matches],
+    ['퀴즈 보상 팩 열기',earned.quizzes],['시즌 '+(earned.support[0]?.split('-')[1]?.slice(1)||'')+' 구단 지원 팩 열기',earned.support]].filter(([,ids])=>ids.length)
     .map(([label,ids])=>'<button type="button" class="tl-btn tl-primary" data-action="open-pack" data-id="'+escape(ids[0])+'">'+label+'</button>').join('');
   q('#tl-pack-actions').innerHTML=giftButton+(state.club.pendingPack ?
     '<button type="button" class="tl-btn tl-primary" data-action="open-pack" data-id="'+escape(state.club.pendingReward || state.club.pendingPack)+'">팩 지급 이어서 받기</button>' :
-    rewardButtons+packs.map(pack=>'<button type="button" class="tl-btn'+(pack.position?'':' tl-primary')+'" data-action="open-pack" data-id="'+pack.id+'">'+
+    rewardButtons+packs.filter(pack=>!pack.firstLogin).map(pack=>'<button type="button" class="tl-btn'+(pack.position?'':' tl-primary')+'" data-action="open-pack" data-id="'+pack.id+'">'+
       (pack.position?POSITION_NAMES[pack.position]+' 팩 교환':pack.label+' 열기')+'</button>').join(''));
   const revealing=!!q('#tl-pack-result .tl-pack-back');
   q('[data-action=skip-pack]').hidden=!revealing;

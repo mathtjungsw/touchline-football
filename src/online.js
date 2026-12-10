@@ -273,6 +273,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       seasonPrizesFrom:config?.seasonPrizesFrom||0,archivePrizes,contractsAt:contracts(),expansionPack:config?.expansionPack,
       rewardsFrom:config?.rewardsFrom || 0,
       packsPaused:config?.packsPaused===true,signupPacks:config?.signupPacks!==false,cardRelease:config?.catalogRelease===catalogRelease,
+      firstLoginPackIds:config?.firstLoginPackIds||[],
       titleCounts:config?.titleCounts || {},
       economy:season?.engine===POSITION_ENGINE_VERSION ? {wallet:economyWallet||blankWallet(),market:economyMarket,request:economyRequest,
         packStatus,purchasing:purchases.has(activeUid())} : null,

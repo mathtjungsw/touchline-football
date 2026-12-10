@@ -16,6 +16,7 @@ import {drawStarterSquad} from '../src/starter-squad.js';
 import {finishPendingPacks,tickEconomy} from './economy.mjs';
 import {activateCardRelease,stageCardRelease} from './card-release.mjs';
 import {resetOpeningSquads} from './opening-reset.mjs';
+import {activateFirstLoginPacks,prepareFirstLoginPacks} from './first-login-packs.mjs';
 
 const [, , command, ...argv] = process.argv;
 const args = Object.fromEntries(argv.map(arg => arg.slice(2).split(/=(.*)/s).slice(0,2)));
@@ -101,6 +102,7 @@ async function init() {
   for (const code of codes) {
     batch.create(db.doc('invites/'+code),{ownerUid:'',startingIds:drawStarterSquad(deck,random)});
     if(initial.get('signupPacks')!==false)batch.create(db.doc('invites/'+code+'/packs/welcome'),{kind:'welcome',cards:packFor(deck,random)});
+    if(initial.get('firstLoginPackIds')?.length)prepareFirstLoginPacks(batch,db.doc('invites/'+code),deck,random);
     prepareSeasonPacks(batch,code,initial.data()?.seasonId || 's1',format,deck,initial.data()?.rewardsFrom,initial.get('catalogRelease'));
   }
   await batch.commit();
@@ -527,6 +529,7 @@ try {
   else if(command==='stage-card-release')await stageCardRelease(db);
   else if(command==='activate-card-release')console.log(await activateCardRelease(db,random));
   else if(command==='reset-opening-squads')console.log(await resetOpeningSquads(db,args.reset,random));
+  else if(command==='activate-first-login-packs')console.log(await activateFirstLoginPacks(db,random));
   else if (command==='start') await startSeason();
   else if (command==='auto-start') await autoStartSeason();
   else if (command==='tick-economy') await tickEconomy(db,(await system.get()).data());

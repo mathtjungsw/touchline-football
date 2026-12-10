@@ -50,7 +50,7 @@ export async function activateCardRelease(db,random) {
       const profile=current.ownerUid ? (await tx.get(db.doc('clubs/'+current.ownerUid))).data() : null;
       const pending=profile?.pendingPack, used=new Set([...(profile?.receiptIds||[]),...(profile?.pastPacks||[])]);
       const opened=profile?.rewardOpened||0, sold=current.shopSold||0;
-      const packs=await tx.get(seat.ref.collection('packs').where('kind','in',['position','earned','points','reward']));
+      const packs=await tx.get(seat.ref.collection('packs').where('kind','in',['position','earned','points','reward','first-login']));
       let count=0;
       for(const pack of packs.docs){
         if(pack.id===pending || used.has(pack.id))continue;

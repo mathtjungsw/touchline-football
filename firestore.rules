@@ -5,6 +5,7 @@
 // Results use a fixed legacy move list or a bounded, numeric tactical action log.
 // Earned packs have an admin-written sequence. A club opens them in order and records the unique match or quiz key.
 // Quiz answers live in an admin-only system document. Clubs only append the key of a correct answer for the current KST day.
+// firstLoginPackIds lists the pre-sealed first-login packs on each invite. Pack receipts persist after opening.
 // Economy wallets and request status are club-private. A direct sale binds club, wallet,
 // training cleanup, request progress and an immutable per-batch ledger receipt.
 // A point-pack purchase advances the invite's admin-prepared stock, charges the wallet,
@@ -810,6 +811,7 @@ service cloud.firestore {
       }
       function canOpen(old,c,pack) {
         return (pack.kind=='welcome' && config().get('signupPacks',true)) ||
+          (pack.kind=='first-login' && c.pendingPack in config().get('firstLoginPackIds',[])) ||
           (pack.kind=='points' && c.pendingPack in old.pastPacks) ||
           (pack.kind=='expansion' && config().get('signupPacks',true) && c.pendingPack==config().get('expansionPack','')) ||
           (pack.kind=='reward' && (c.pendingPack in old.pastPacks ||

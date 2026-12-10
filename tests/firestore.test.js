@@ -21,10 +21,59 @@ import {buyPointPack} from '../src/point-packs.js';
 import {compactMatchResult,runPreparedMatch} from '../src/browser-match.js';
 import {availableCards,catalogRelease,dataset,expandedCardSeasons} from '../src/catalog.js';
 import {resetOpeningSquads} from '../tools/opening-reset.mjs';
+import {activateFirstLoginPacks,firstLoginPackIds} from '../tools/first-login-packs.mjs';
+import {packOptions} from '../src/local.js';
 
 const data=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8')).cards;
 const cards=new Map(data.map(card=>[card.id,card]));
 const owned=createStarter(data);
+
+test('first-login packs reach both registered and new clubs once, and stay sealed until opening',async()=>{
+  const projectId='demo-touchline-first-login';
+  process.env.FIRESTORE_EMULATOR_HOST='127.0.0.1:8280';
+  const env=await initializeTestEnvironment({projectId,firestore:{host:'127.0.0.1',port:8280,
+    rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')}});
+  const app=initializeApp({projectId},projectId), admin=adminFirestore(app);
+  const makeClub=invite=>({name:'테스트 구단',owner:'테스트 감독',nextName:'',nextOwner:'',invite,owned,
+    tickets:0,receiptIds:[],pastPacks:[],pendingPack:''});
+  try {
+    await env.clearFirestore();
+    const seed=admin.batch();
+    seed.set(admin.doc('system/league'),{seasonId:'s1',starterIds:owned,signupPacks:false,catalogRelease,cardSeasons:expandedCardSeasons});
+    seed.set(admin.doc('clubs/old'),makeClub('taken'));
+    seed.set(admin.doc('invites/taken'),{ownerUid:'old'});
+    seed.set(admin.doc('invites/available'),{ownerUid:''});
+    await seed.commit();
+    assert.deepEqual(await activateFirstLoginPacks(admin,()=>0.4),{existing:1,packsPerClub:5});
+    const newcomer=env.authenticatedContext('new').firestore();
+    const signUp=writeBatch(newcomer);
+    signUp.update(doc(newcomer,'invites','available'),{ownerUid:'new'});
+    signUp.set(doc(newcomer,'clubs','new'),{...makeClub('available'),createdAt:serverTimestamp()});
+    signUp.set(doc(newcomer,'system','roster'),{members:{new:{name:'테스트 구단',owner:'테스트 감독',at:serverTimestamp()}}});
+    await assertSucceeds(signUp.commit());
+    for(const [uid,user,seat] of [['old',env.authenticatedContext('old').firestore(),'taken'],['new',newcomer,'available']]){
+      const profile=doc(user,'clubs',uid), id=firstLoginPackIds[0], pack=doc(user,'invites',seat,'packs',id);
+      const options=club=>packOptions(club,null,0,'',0,false,firstLoginPackIds).map(row=>row.id);
+      let current=(await getDoc(profile)).data();
+      assert.deepEqual(options(current),firstLoginPackIds);
+      await assertFails(getDoc(pack));
+      await assertSucceeds(updateDoc(profile,{pendingPack:id}));
+      const cards=(await assertSucceeds(getDoc(pack))).get('cards');
+      const next=applyPack(current.owned,cards);
+      assert.equal(cards.length,3);
+      await assertSucceeds(updateDoc(profile,{owned:next.owned,tickets:next.duplicates,pendingPack:'',receiptIds:[id]}));
+      await assertFails(updateDoc(profile,{pendingPack:id}));
+      current=(await getDoc(profile)).data();
+      assert.deepEqual(options(current),firstLoginPackIds.slice(1));
+    }
+    assert.deepEqual(await activateFirstLoginPacks(admin,()=>0.8),{existing:2,alreadyActive:true});
+    assert.equal((await admin.doc('invites/taken').collection('packs').count().get()).data().count,5);
+  }finally{
+    await env.cleanup();
+    await admin.terminate();
+    await deleteApp(app);
+  }
+});
 
 test('opening reset replaces card progress atomically and allows a fresh quiz pack',async()=>{
   const projectId='demo-touchline-opening-reset', uid='club';

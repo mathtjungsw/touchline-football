@@ -15,10 +15,11 @@ const LEAGUE = [
   '동작 포레스트','마포 시티','노을 FC'
 ];
 
-export function packOptions(club, season, played, expansionPack='',rewardsFrom=0,signupPacks=true) {
+export function packOptions(club, season, played, expansionPack='',rewardsFrom=0,signupPacks=true,firstLoginPackIds=[]) {
   if (!club) return [];
   const used = new Set(club.receiptIds);
   const options = [];
+  for(const id of firstLoginPackIds)if(!used.has(id))options.push({id,firstLogin:true});
   if (signupPacks && !used.has('welcome')) options.push({id:'welcome',label:'가입 일반 팩'});
   if (signupPacks && expansionPack && !used.has(expansionPack)) options.push({id:expansionPack,label:'5개 리그 출시 팩'});
   for (const id of club.pastPacks || []) {

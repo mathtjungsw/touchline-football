@@ -4,6 +4,8 @@
 
 운영 설정 `system/league.packsPaused`가 참이면 카드팩 구매·개봉을 중지한다. `signupPacks: false`인 서버는 가입·출시 무료팩을 제공하지 않는다. 새 서버의 개막 전 초기화는 [시작 선수단 초기화와 카드팩 재개](DEVELOPMENT_PLAN.md#시작-선수단-초기화와-카드팩-재개)를 따른다.
 
+**첫 로그인 보상**은 기존 구단과 새 구단 모두 구단당 한 번, 카드 3장이 든 미개봉 팩 5개다. **카드팩 → 팩 보관함 → 첫 로그인 보상 팩 열기**에서 한 개씩 연다. 운영 배포 후 `npm run league -- activate-first-login-packs --project=gen-lang-client-0634266978`을 실행해 모든 참가 자리의 팩을 준비한다. 같은 명령을 다시 실행해도 추가로 지급하지 않는다.
+
 2013–14~2017–18 확장으로 유럽 5대 리그, 연속 8시즌의 카드 15,680장을 제공한다. 팩은 한 장당 S 1%, A 12%, B 36%, C 51%로 추첨한다. 수록된 한국인 선수의 모든 시즌 카드는 S등급이며 고유 특성이 있다. 선수 명단과 능력치는 시즌·리그별 파일에서 필요한 항목을 불러온다. [생성 자료와 이용 조건](data/PLAYER_CARDS_2013-18.md)
 
 운영 등록은 `npm run league -- stage-card-release --project=gen-lang-client-0634266978`을 사용한다. Pages와 Firestore 규칙을 배포한 뒤 `npm run league -- activate-card-release --project=gen-lang-client-0634266978`으로 새 검증표와 추첨 재고를 적용한다. 이미 확정한 카드팩과 제출 라인업을 이어 쓴다. 연결이 끊기면 같은 명령을 다시 실행할 수 있다.

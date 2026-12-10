@@ -71,6 +71,7 @@ export function resetOpeningSquads(db,resetId,random) {
       for(const id of new Set([...receiptIds,...outstanding,pendingPack])){
         const position=new RegExp('^p-'+config.seasonId+'-(GK|DF|MF|FW)-[0-9]+$').exec(id)?.[1];
         if(position)prepare.push([packs.doc(id),{kind:'position',seasonId:config.seasonId,position,cards:packFor(deck,random,position)}]);
+        if(config.firstLoginPackIds?.includes(id))prepare.push([packs.doc(id),{kind:'first-login',cards:packFor(deck,random)}]);
         if(/^shop-(?:stock-\d+|[a-f0-9-]{36})$/.test(id))mark(packs.doc(id));
       }
       const remaining=invite.get('shopRemaining')||0, sold=invite.get('shopSold')||0;
