@@ -50,7 +50,7 @@
         </div>
       </section>
       <section data-page="lineup" hidden>
-        <button class="tl-phone-only tl-next-strip" type="button" data-phone-page="league" id="tl-phone-fixture"></button>
+        <button class="tl-phone-only tl-next-strip" type="button" data-action="day-entry" id="tl-phone-fixture"></button><div id="tl-phone-meeting" class="tl-phone-only"></div>
         <div class="tl-pagehead">
           <div><p class="tl-context" id="tl-lineup-context"></p><h1>경기 준비</h1></div>
           <div class="tl-head-actions"><button class="tl-btn" type="button" data-action="auto-lineup">자동 라인업</button><button class="tl-btn tl-primary" type="button" data-action="submit">라인업 제출</button></div>
@@ -238,7 +238,7 @@
         <div class="tl-league" id="tl-regular">
           <section id="tl-phone-league-fixture" class="tl-phone-only tl-panel tl-fixture" aria-label="내 구단 경기"></section>
           <section class="tl-panel">
-            <div class="tl-panel-head"><h2>리그 순위</h2><span class="tl-quiet" id="tl-table-round">4라운드 종료</span></div>
+            <div class="tl-panel-head"><h2>리그 순위</h2><span class="tl-quiet" id="tl-table-round">4라운드 종료</span></div><p id="tl-seed-outlook" class="tl-quiet"></p>
             <p class="tl-quiet" id="tl-regular-format" hidden>개막 참가 구단은 상대마다 홈 2경기·원정 2경기를 치릅니다.</p>
             <table class="tl-table"><thead><tr><th>순위</th><th>구단</th><th>경기</th><th>승</th><th>무</th><th>패</th><th>승점</th></tr></thead><tbody id="tl-standings"></tbody></table>
           </section>
@@ -314,7 +314,7 @@
               <p class="tl-quiet" id="tl-match-note"></p>
             </div>
           </section>
-          <section class="tl-panel"><div class="tl-panel-head"><h2 id="tl-event-title">주요 장면</h2></div><div id="tl-highlights"></div></section>
+          <section class="tl-panel"><div class="tl-panel-head"><h2 id="tl-event-title">주요 장면</h2><label class="tl-select"><input type="checkbox" id="tl-strong-names"> 모든 이름 강조</label></div><div id="tl-highlights"></div></section>
         </div>
       </section>
       <section data-page="feedback" hidden>

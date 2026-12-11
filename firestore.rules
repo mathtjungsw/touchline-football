@@ -39,8 +39,23 @@ service cloud.firestore {
     function lease(sid,mid) { return /databases/$(db)/documents/seasons/$(sid)/leases/$(mid); }
     function result(sid,mid) { return /databases/$(db)/documents/seasons/$(sid)/results/$(mid); }
     function table(sid,uid) { return /databases/$(db)/documents/seasons/$(sid)/table/$(uid); }
+    function regularRow(s,uid) {
+      return s.get('tableFormat',1)==2 ? s.regularGames.get(uid,{'p':0,'lastMatch':''}) :
+        (exists(table(s.id,uid)) ? get(table(s.id,uid)).data : {'p':0,'lastMatch':''});
+    }
     function changes(keys) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys); }
     function card(id) { return /databases/$(db)/documents/catalog/$(id); }
+    function cardValidation(id) {
+      return id.matches('[^-]+-[0-9]{4}-[0-9]{2}-.+') ? editionCard(id) : get(card(id)).data;
+    }
+    function editionCard(id) {
+      let split=id.split('-');
+      let edition=split[1]+'-'+split[2];
+      let registry=/databases/$(db)/documents/cardRegistries/cards-2017-18/seasons/$(edition);
+      let buckets=exists(registry) ? get(registry).data.get('buckets',{}) : {};
+      let block=buckets.get(id[id.size()-1:id.size()],'');
+      return block=='' ? get(card(id)).data : get(/databases/$(db)/documents/cardRegistries/cards-2017-18/seasons/$(edition)/blocks/$(block)).data.cards[id];
+    }
     function grant(id) { return /databases/$(db)/documents/cardGrants/$(id); }
     function grantJob(id) { return /databases/$(db)/documents/cardGrantJobs/$(id); }
     function grantCatalog() { return get(/databases/$(db)/documents/system/cardTiers).data.cards.keys(); }
@@ -50,6 +65,8 @@ service cloud.firestore {
       return get(/databases/$(db)/documents/cardRegistries/$(version)/seasons/$(edition)).data.cards.get(id,'');
     }
     function gift(uid,id) { return /databases/$(db)/documents/clubs/$(uid)/gifts/$(id); }
+    function stock(uid,v) { return /databases/$(db)/documents/clubs/$(uid)/giftStock/$(v); }
+    function stockPack(uid,v,i) { return /databases/$(db)/documents/clubs/$(uid)/giftStock/$(v)/packs/$(i); }
     function giftPack(uid,id,index) { return /databases/$(db)/documents/clubs/$(uid)/gifts/$(id)/packs/$(index); }
     function wallet(uid) { return /databases/$(db)/documents/wallets/$(uid); }
     function economyRequest(uid) { return /databases/$(db)/documents/economyRequests/$(uid); }
@@ -342,7 +359,7 @@ service cloud.firestore {
     }
     function validSeasonPrizes(s,p) {
       let last=s.seeds.size()>0 ? s.seeds[s.seeds.size()-1] : '';
-      let games=last!='' && exists(table(s.id,last)) ? get(table(s.id,last)).data.p : 0;
+      let games=last!='' ? regularRow(s,last).p : 0;
       let eligible=s.founders.size()>=4 && last!='' && games>=2*(s.founders.size()-1);
       return prizeSeason(s) && p.keys().hasOnly(['awards','support']) &&
         p.awards is map && p.awards.keys().hasOnly(s.seeds) &&
@@ -383,7 +400,7 @@ service cloud.firestore {
         c.fixtures==[] && c.byMatch=={} && c.byeSlots==[] && c.founders==[] && c.roundFixtures==[] && c.activeIds==[] && c.seeds==[] &&
         c.carriedLineups is map && c.carriedLineups.size()<=8 && c.keys().hasOnly(['id','number','format','engine','seed','rolling',
           'openedAt','firstKickoff','nextAt','phase','published','founders','counts','fixtures','byMatch','byeSlots','regularEnd','pending',
-          'lastSavedMatch','roundFixtures','activeIds','seeds','playoff','champion','pairCounts','requiredPlayed','lineupEffectiveAt','carriedLineups','previousId']) &&
+          'lastSavedMatch','roundFixtures','activeIds','seeds','playoff','champion','pairCounts','requiredPlayed','lineupEffectiveAt','carriedLineups','previousId','movementVersion','tableFormat','regularGames']) && c.get('movementVersion',1) in [1,2] && (c.get('tableFormat',1) in [1,2]) && c.get('regularGames',{})=={} && (c.get('tableFormat',1)!=2 || c.regularGames=={}) &&
         getAfter(/databases/$(db)/documents/system/league).data.seasonId==sid;
     }
     function advanceDevicePointer(old,c){
@@ -561,7 +578,7 @@ service cloud.firestore {
     match /cardGrantJobs/{id} {
       function valid(j) {
         let quantity = j.get('quantity',1);
-        return id.matches('[A-Za-z0-9]{20}') && j.keys().hasOnly(['targets','reason','operator','at','quantity','kind','announce','catalogRelease']) &&
+        return id.matches('[A-Za-z0-9]{20}') && j.keys().hasOnly(['targets','reason','operator','at','quantity','kind','announce','catalogRelease','stockVersion']) && (!('stockVersion' in j) || (j.stockVersion=='cards-2017-18' && j.stockVersion==j.catalogRelease)) &&
           j.get('catalogRelease','')==config().get('catalogRelease','') &&
           (!('announce' in j) || j.announce==true) &&
           j.kind=='pack' && j.quantity is int && quantity>=1 && quantity<=1960 &&
@@ -576,13 +593,12 @@ service cloud.firestore {
     match /cardGrants/{id} {
       function confirmed(g) {
         let j = get(grantJob(g.job)).data;
-        let old = get(gift(g.uid,g.job)).data;
         let after = getAfter(gift(g.uid,g.job)).data;
         return g.keys().hasOnly(['job','uid','kind','quantity','reason','operator','at']) &&
           id==g.job+'_'+g.uid && g.uid in j.targets && g.operator==request.auth.uid &&
           j.operator==g.operator && g.reason==j.reason && g.at==request.time &&
           g.kind=='pack' && j.kind=='pack' && g.quantity==j.quantity &&
-          old.prepared<g.quantity && after.prepared==g.quantity && after.remaining==g.quantity;
+          (j.get('stockVersion','')!='' ? !exists(gift(g.uid,g.job)) : get(gift(g.uid,g.job)).data.prepared<g.quantity) && after.prepared==g.quantity && after.remaining==g.quantity;
       }
       allow read: if operator();
       allow create: if operator() && confirmed(request.resource.data);
@@ -664,7 +680,7 @@ service cloud.firestore {
           let times=old.stamps.get(skill,{});
           let next=c.stamps.get(skill,{});
           let key=['first','second','third'][times.size()];
-          return times.size()<3 && get(card(id)).data.attributes[skill]+times.size()<20 &&
+          return times.size()<3 && cardValidation(id).attributes[skill]+times.size()<20 &&
             c.stamps.diff(old.stamps).affectedKeys().hasOnly([skill]) &&
             next.diff(times).affectedKeys().hasOnly([key]) && next[key]==request.time;
         }
@@ -682,7 +698,7 @@ service cloud.firestore {
             next[skill]==prior.get(skill,0)+1;
         }
         function canStart(old,c) {
-          let p = get(card(id)).data;
+          let p = cardValidation(id);
           let after = getAfter(workshop(uid)).data;
           let times = c.stamps.get(c.skill,{});
           return old.started==null && c.started==request.time && c.stamps==old.stamps &&
@@ -774,7 +790,7 @@ service cloud.firestore {
         let key = c.lastGift;
         let prior = get(gift(uid,key.job)).data;
         let next = getAfter(gift(uid,key.job)).data;
-        let pack = get(giftPack(uid,key.job,string(key.index))).data;
+        let pack = prior.get('stockVersion','')!='' ? get(stockPack(uid,prior.stockVersion,string(prior.sequence))).data : get(giftPack(uid,key.job,string(key.index))).data;
         let owned = old.owned.toSet().union(pack.cards.toSet());
         return changes(['owned','tickets','lastGift']) && key.keys().hasOnly(['job','index']) &&
           prior.pending==true && prior.remaining>0 && prior.opened==key.index &&
@@ -802,7 +818,7 @@ service cloud.firestore {
       }
       function initial(c) {
         let assigned=get(seat(c.invite)).data;
-        return c.keys().hasOnly(['name','owner','nextName','nextOwner','invite','owned','tickets','receiptIds','pastPacks','pendingPack','createdAt','startingIds']) &&
+        return c.keys().hasOnly(['name','owner','nextName','nextOwner','invite','owned','tickets','receiptIds','pastPacks','pendingPack','createdAt','startingIds','rewardStockLow']) && c.get('rewardStockLow',true)==true &&
           names(c.name,c.owner) && c.nextName=='' && c.nextOwner=='' &&
           c.invite is string && c.owned==assigned.get('startingIds',config().starterIds) &&
           c.get('startingIds',[])==assigned.get('startingIds',[]) && c.tickets==0 && c.receiptIds==[] && c.pastPacks==[] &&
@@ -815,9 +831,9 @@ service cloud.firestore {
           (pack.kind=='points' && c.pendingPack in old.pastPacks) ||
           (pack.kind=='expansion' && config().get('signupPacks',true) && c.pendingPack==config().get('expansionPack','')) ||
           (pack.kind=='reward' && (c.pendingPack in old.pastPacks ||
-            (config().get('rewardsFrom',0)==0 && current(pack.seasonId) && get(table(pack.seasonId,uid)).data.p>=pack.milestone &&
+            (config().get('rewardsFrom',0)==0 && current(pack.seasonId) && regularRow(get(seasonDoc(pack.seasonId)).data,uid).p>=pack.milestone &&
               (pack.unlockAt>0 ? clockMs()>=pack.unlockAt :
-                clockMs()>=get(result(pack.seasonId,get(table(pack.seasonId,uid)).data.lastMatch)).data.kickoff+120000)))) ||
+                clockMs()>=get(result(pack.seasonId,regularRow(get(seasonDoc(pack.seasonId)).data,uid).lastMatch)).data.kickoff+120000)))) ||
           (pack.kind=='position' && current(pack.seasonId) && old.tickets>=4);
       }
       function openPack(old,c) {
@@ -865,7 +881,7 @@ service cloud.firestore {
         let owned = old.owned.toSet().union(pack.cards.toSet());
         return pack.kind=='earned' && pack.sequence==old.get('rewardOpened',0)+1 &&
           c.rewardOpened==pack.sequence && c.pendingPack=='' && c.pendingReward=='' && !(claim in old.receiptIds) &&
-          changes(['owned','tickets','pendingPack','pendingReward','receiptIds','rewardOpened']) &&
+          changes(['owned','tickets','pendingPack','pendingReward','receiptIds','rewardOpened','rewardStockLow']) && (!c.diff(old).affectedKeys().hasAny(['rewardStockLow']) || (c.rewardStockLow==true && old.get('earnedThrough',0)-c.rewardOpened<=4)) &&
           c.receiptIds==old.receiptIds.concat([claim]) && c.owned.toSet()==owned && c.owned.size()==owned.size() &&
           c.tickets==old.tickets+3-(owned.size()-old.owned.size());
       }
@@ -902,6 +918,25 @@ service cloud.firestore {
       allow update: if own(uid) && contractsEnabled() && (renew(resource.data,request.resource.data) || lineupHead(request.resource.data));
 
       // Sealed packs are stored separately so an owner can read only the pack being opened.
+      match /giftStock/{version} {
+        allow get: if own(uid);
+        allow create: if own(uid) && version=='cards-2017-18' && request.resource.data=={'used':0,'through':0,'pendingJob':'','refill':true};
+        function reserve(old,c){
+          let g=getAfter(gift(uid,c.pendingJob)).data;
+          return old.pendingJob=='' && c.used==old.used+1 && c.used<=old.through &&
+            c.refill==(old.refill || old.through-c.used<=4) && changes(['used','pendingJob','refill']) &&
+            g.stockVersion==version && g.pending && g.sequence==c.used && !get(gift(uid,c.pendingJob)).data.pending;
+        }
+        allow update: if own(uid) && packsOpen() && (
+          (changes(['refill']) && request.resource.data.refill && resource.data.used>=resource.data.through) ||
+          (request.resource.data.pendingJob!='' && reserve(resource.data,request.resource.data)) ||
+          (resource.data.pendingJob!='' && changes(['pendingJob']) && request.resource.data.pendingJob=='' &&
+            !getAfter(gift(uid,resource.data.pendingJob)).data.pending));
+        match /packs/{number}{
+          allow get: if own(uid) && packsOpen() && get(stock(uid,version)).data.pendingJob!='' &&
+            number==string(get(stock(uid,version)).data.used);
+        }
+      }
       match /gifts/{job} {
         function authorized(j) {
           let spec = get(grantJob(job)).data;
@@ -935,11 +970,21 @@ service cloud.firestore {
             proof.job==job && proof.index==old.opened;
         }
         allow read: if own(uid) || operator();
-        allow create: if operator() && initial(request.resource.data);
+        function entitlement(c){
+          return c.keys().hasOnly(['quantity','prepared','remaining','opened','pending','stockVersion','at']) &&
+            c.stockVersion==get(grantJob(job)).data.stockVersion && c.quantity==c.prepared && c.remaining==c.quantity &&
+            c.opened==0 && !c.pending && c.at==request.time && authorized(c) && exists(club(uid)) &&
+            getAfter(grant(job+'_'+uid)).data.at==request.time;
+        }
+        allow create: if operator() && (('stockVersion' in request.resource.data) ? entitlement(request.resource.data) : initial(request.resource.data));
         allow update: if operator() && prepare(resource.data,request.resource.data);
-        allow update: if own(uid) && resource.data.remaining>0 && changes(['pending']) && packsOpen() &&
+        allow update: if own(uid) && resource.data.remaining>0 && (resource.data.get('stockVersion','')=='' ? changes(['pending']) :
+          changes(['pending','sequence']) && getAfter(stock(uid,resource.data.stockVersion)).data.pendingJob==job &&
+          getAfter(stock(uid,resource.data.stockVersion)).data.used==request.resource.data.sequence &&
+          get(stock(uid,resource.data.stockVersion)).data.used+1==request.resource.data.sequence) && packsOpen() &&
           resource.data.pending==false && request.resource.data.pending==true;
-        allow update: if own(uid) && packsOpen() && finishOpen(resource.data,request.resource.data);
+        allow update: if own(uid) && packsOpen() && finishOpen(resource.data,request.resource.data) &&
+          (resource.data.get('stockVersion','')=='' || getAfter(stock(uid,resource.data.stockVersion)).data.pendingJob=='');
 
         match /packs/{index} {
           function seal(p) {
@@ -1181,9 +1226,19 @@ service cloud.firestore {
           changes(['published','nextAt','fixtures','roundFixtures','byMatch','pending','phase','seeds','playoff','activeIds']) &&
           scheduleShape(c,old,at) && keys==bracketKeys(level,count).toSet();
       }
+      function validRegularRow(c,old,team,mid){
+        return c.regularGames[team]=={'p':old.regularGames.get(team,{'p':0}).p+1,'lastMatch':mid};
+      }
+      function regularDelta(c,old,mid){
+        let f=old.byMatch[mid];
+        return old.get('tableFormat',1)==2 && f.get('playoff',0)==0 ?
+          c.regularGames.diff(old.regularGames).affectedKeys().hasOnly([f.home,f.away]) &&
+          validRegularRow(c,old,f.home,mid) && validRegularRow(c,old,f.away,mid) :
+          c.get('regularGames',{})==old.get('regularGames',{});
+      }
       function trackResult(c,old) {
         let mid = c.lastSavedMatch;
-        return changes(['pending','lastSavedMatch','scoreIds']) && old.pending>0 && c.pending==old.pending-1 &&
+        return changes(['pending','lastSavedMatch','scoreIds','regularGames']) && regularDelta(c,old,mid) && old.pending>0 && c.pending==old.pending-1 &&
           (c.get('scoreIds',[])==old.get('scoreIds',[]) || (c.scoreIds==old.get('scoreIds',[]).concat([mid]) &&
             getAfter(/databases/$(db)/documents/seasons/$(sid)/scores/$(mid)).data.settledAt==request.time)) &&
           mid in old.byMatch && !exists(result(sid,mid)) && getAfter(result(sid,mid)).data.settledAt==request.time;
@@ -1323,7 +1378,7 @@ service cloud.firestore {
           return member() && deviceOn() && !config().get('deviceGamesPaused',false) && current(sid) && c.device==1 && c.engine=='5' && c.generation==l.generation &&
             l.uid==request.auth.uid && c.tab==l.tab && l.get('mid',mid)==mid && l.until>=clockMs() && c.settledAt==request.time &&
             c.keys().hasOnly(['home','away','kickoff','homeLineup','awayLineup','engine','homeGoals','awayGoals','shots','homePossession',
-              'events','moves','settledAt','tab','kicks','lineupPolicy','growth','enhancements','versions','device','generation','loans','sequence','broadcastAt','stats']) &&
+              'events','moves','settledAt','tab','kicks','lineupPolicy','growth','enhancements','versions','device','generation','loans','sequence','broadcastAt','stats','movementVersion']) &&
             (!('stats' in c) || (c.stats is list && c.stats.size()<=80)) &&
             c.home==f.home && c.away==f.away && c.kickoff==f.kickoff && f.kickoff<=clockMs() &&
             c.broadcastAt>=f.kickoff && c.broadcastAt<=clockMs()+3000 && (c.broadcastAt==f.kickoff || c.broadcastAt<=f.kickoff+600000) &&
@@ -1344,10 +1399,10 @@ service cloud.firestore {
         function counted(c,f) {
           let season = get(seasonDoc(sid)).data;
           let after = getAfter(seasonDoc(sid)).data;
-          return season.get('closedAt',0)==0 && c.engine==engineAt(season,f.kickoff) &&
+          return season.get('closedAt',0)==0 && c.get('movementVersion',1)==season.get('movementVersion',1) && c.engine==engineAt(season,f.kickoff) &&
             c.get('lineupPolicy',0)==lineupVersion(season,f.kickoff) &&
             (!(season.get('format',1) in [2,3]) || (after.lastSavedMatch==mid && after.pending==season.pending-1)) &&
-            (f.get('playoff',0)>0 || (getAfter(table(sid,f.home)).data.lastMatch==mid &&
+            (f.get('playoff',0)>0 || season.get('tableFormat',1)==2 || (getAfter(table(sid,f.home)).data.lastMatch==mid &&
               getAfter(table(sid,f.away)).data.lastMatch==mid));
         }
         function validReplay(c) {

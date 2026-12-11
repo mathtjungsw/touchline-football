@@ -682,4 +682,23 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 #touchline[data-phone] #tl-pack-result:has([data-tier=S]){grid-template-columns:repeat(3,minmax(0,1fr))}
 #touchline[data-phone] #tl-pack-result .tl-pack-slot:has([data-tier=S]){grid-column:1/-1;width:min(66%,250px);justify-self:center}
 #touchline[data-phone] #tl-pack-result .tl-pack-slot:has([data-tier=S]) .tl-player-card{border:2px solid #e6c06b;background:linear-gradient(150deg,#493d29,#1d251e 75%);box-shadow:0 0 18px #d5a33e55}
+#touchline[data-phone] #tl-phone-fixture{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:3px 8px;align-items:center;border-radius:10px;padding:9px 12px;min-height:43px;white-space:normal;color:#fff;background:linear-gradient(95deg,#0a211bf5,#16352fcb 64%,#142e2870),url('./matchday.webp') center 58%/cover}
+#touchline[data-phone] #tl-phone-fixture .tl-entry-info{grid-column:1/-1;font-size:10px;letter-spacing:.05em;color:#caeeaa}
+#touchline[data-phone] #tl-phone-fixture strong{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 8px;font-size:16px}
+#touchline[data-phone] #tl-phone-fixture strong span{font-size:12px;font-weight:500}
+#touchline[data-phone] #tl-phone-fixture b{font-size:11px;color:#d7f4b1;text-align:right}
+#touchline[data-phone] #tl-phone-meeting{order:0;display:flex;align-items:center;flex-wrap:wrap;gap:2px 8px;padding:0 12px;color:var(--muted);font-size:11px}
+#tl-phone-meeting:empty{display:none!important}
+#touchline #tl-phone-meeting .tl-btn{min-height:27px;font-size:11px;padding:2px 6px}
+#touchline[data-phone] .tl-formation-panel{scroll-padding-bottom:calc(16px + env(safe-area-inset-bottom,0px))}
+#touchline[data-phone] #tl-formation{margin-bottom:12px}
+#touchline .tl-moment{display:block;width:100%;padding:10px 12px;text-align:left;border-left:3px solid #9bc87a}
+#touchline .tl-pack-compare{width:100%;min-height:36px;white-space:normal;font-size:12px;margin-top:4px}
+#touchline .tl-compare-pair{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}
+#touchline .tl-compare-pair>div{display:grid;justify-items:center;gap:4px;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px}
+#touchline .tl-compare-pair .tl-card-art{width:min(100%,84px);height:60px}
+#touchline #tl-compare-slot,#touchline #tl-pack-source{max-width:100%;min-width:12em}
+#touchline .tl-compare-pair>div{border-top:3px solid var(--tier,var(--line))}
+#touchline .tl-slot-comparison{width:100%;margin-bottom:12px;text-align:center;font-size:13px;border-collapse:collapse}
+#touchline .tl-slot-comparison :is(th,td){padding:6px 3px;border-bottom:1px solid var(--line)}
 @media(max-height:540px){#touchline[data-phone]{--dock:calc(47px + env(safe-area-inset-bottom,0px))}#touchline[data-phone] #tl-phone-nav svg{width:16px;height:16px}}

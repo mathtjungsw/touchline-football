@@ -1,5 +1,12 @@
 import {broadcastStart,FORMATION_ENGINE_VERSION,LIVE_MS,makeSeason,randomFrom,seasonFinished,standings} from './game.js';
 
+export function regularResultUpdate(season,fixture){
+  if(season.tableFormat!==2 || fixture.playoff)return {};
+  const regularGames={...season.regularGames};
+  for(const uid of [fixture.home,fixture.away])regularGames[uid]={p:(regularGames[uid]?.p||0)+1,lastMatch:fixture.id};
+  return {regularGames};
+}
+
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const SEOUL = 9 * HOUR;

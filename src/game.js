@@ -391,7 +391,7 @@ export function simulateMatch(season,fixture,homeLineup,awayLineup,cards,growth,
   if (engine!==LEGACY_ENGINE_VERSION) {
     const lineups=[homeLineup,awayLineup];
     const positions=lineups.map(lineup=>expandedEngine(engine) ? lineupSlots(lineup) : slots(lineup.formation));
-    return simulateTactical(fixture,lineups,positions,cards,rand,MATCH_SECONDS,engine,growth,enhancements);
+    return simulateTactical(fixture,lineups,positions,cards,rand,MATCH_SECONDS,engine,growth,enhancements,season.movementVersion);
   }
   const teams = [unit(homeLineup,cards),unit(awayLineup,cards)];
   const counts = [0,0];

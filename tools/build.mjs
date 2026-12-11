@@ -31,7 +31,22 @@ const compactCatalog=datasets=>({
     build.onLoad({filter:/scouting\.json$/},()=>({contents:'{}',loader:'json'}));
     build.onLoad({filter:/players-\d{4}-\d{2}\.json$/},({path})=>{
       const data=byFile.get(basename(path));
-      if (data) return {contents:JSON.stringify(data),loader:'json'};
+      if(!data)return;
+      if(datasets===practiceData)return {contents:JSON.stringify(data),loader:'json'};
+      const {cards,...header}=data,groups=[],full=[];
+      const rows=cards.map(card=>{
+        if(Object.keys(card).length>3){full.push(card);return '!';}
+        const split=card.id.lastIndexOf('-')+1;
+        const group=[card.id.slice(0,split),card.league,card.position];
+        let index=groups.findIndex(g=>g[0]===group[0] && g[1]===group[1] && g[2]===group[2]);
+        if(index<0){index=groups.length;groups.push(group);}
+        return index.toString(36)+'.'+card.id.slice(split);
+      });
+      const contents='const groups='+JSON.stringify(groups)+',full='+JSON.stringify(full)+';let next=0;'+
+        'const cards='+JSON.stringify(rows.join(','))+'.split(",").map(row=>{if(row==="!")return full[next++];'+
+        'const at=row.indexOf("."),[prefix,league,position]=groups[parseInt(row.slice(0,at),36)];return {id:prefix+row.slice(at+1),league,position};});'+
+        'export default {...'+JSON.stringify(header)+',cards};';
+      return {contents,loader:'js'};
     });
   },
 });
@@ -50,10 +65,16 @@ const gameHtml=output=>base
   .replace('<link rel="stylesheet" href="./src/style.css">',()=>'<style>\n'+css+'\n</style>')
   .replace('<script type="module" src="./src/app.js"></script>',
     ()=>'<script>\n'+output.outputFiles[0].text.replaceAll('device-worker.js',workerName).replace(/<\/script/gi,'<\\/script')+'\n</script>');
-const html=gameHtml(bundle);
+const onlineCode=bundle.outputFiles[0].text.replaceAll('device-worker.js',workerName);
+const appName='touchline-'+createHash('sha256').update(onlineCode).digest('hex').slice(0,16)+'.js';
+const cssName='touchline-'+createHash('sha256').update(css).digest('hex').slice(0,16)+'.css';
+const html=base.replace('./src/style.css','./'+cssName).replace('./src/app.js','./'+appName);
 await mkdir(new URL('dist/admin/',root),{recursive:true});
 const adminPage=await readFile(new URL('admin/index.html',root),'utf8');
 await Promise.all([
+  writeFile(new URL('dist/'+appName,root),onlineCode),
+  writeFile(new URL('dist/'+cssName,root),css),
+  cp(new URL('public/matchday.webp',root),new URL('dist/matchday.webp',root)),
   writeFile(new URL('dist/'+workerName,root),matchWorker.outputFiles[0].text),
   ...['icons','manifest.webmanifest','offline.html'].map(name=>cp(new URL('public/'+name,root),new URL('dist/'+name,root),{recursive:true})),
   writeFile(new URL('dist/sw.js',root),(await readFile(new URL('public/sw.js',root),'utf8')).replace('__BUILD__',createHash('sha256').update(html).digest('hex').slice(0,16))),

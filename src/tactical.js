@@ -20,7 +20,7 @@ const foot = (side,[x,y])=>[clamp(x+(side ? -.014 : .014),0,1),y];
 const plant = (side,[x,y])=>[x+(side ? .014 : -.014),y];
 const rating = (player,key)=>player.skills?.[key] ?? 10;
 
-function pitch(lineups,formations,cards,engine,growth,enhancements) {
+function pitch(lineups,formations,cards,engine,growth,enhancements,movementVersion) {
   const advanced=engine==='5';
   const bySide=[0,1].map(side=>boostedCards(cards,growth?.[side],advanced?enhancements?.[side]:null));
   const players = formations.flatMap((slots,side)=>slots.map((slot,index)=>{
@@ -33,7 +33,7 @@ function pitch(lineups,formations,cards,engine,growth,enhancements) {
   const coaching=engine==='3' || engine==='4' || advanced ? lineups.map(lineup=>({style:PASS_STYLES[lineup.tactic],
     mentality:MENTALITIES[lineup.mentality || '균형']})) : null;
   const instructions=engine==='4' || advanced ? lineups.map(teamInstructions) : null;
-  return {players,lineups,teams:[players.slice(0,11),players.slice(11)],coaching,instructions};
+  return {players,lineups,movementVersion,teams:[players.slice(0,11),players.slice(11)],coaching,instructions};
 }
 
 function kickoffPlayer(field,side) {
@@ -218,6 +218,21 @@ function coachedTargets(field,state,ball,side,attacking,at) {
       x+=sameWing ? .045+Math.max(0,drift)*.085 : -.02+drift*.035;
       y+=Math.sign(lane)*.04;
     }
+    if(field.movementVersion===2 && attacking && advance(player)){
+      if(state.owner===side*11){
+        if(wing && player.pos==='DF')y=mix(y,player.width<.5?.08:.92,.72);
+        if(player.pos==='MF')x+=.055*player.fit;
+      } else if(tactic==='측면' && wing){
+        const outside=player.pos==='DF';
+        y=mix(y,outside?(lane<0?.065:.935):.5,outside?.57:.16);
+        x+=(outside?.067:.04)*player.fit;
+      } else if(tactic==='점유' && link>=0){
+        y+=Math.sign(lane||drift)*.05;
+        x+=link%2?.035:-.035;
+      } else if((tactic==='다이렉트' || tactic==='역습') && player.pos==='MF' && run<0){
+        x+=clamp(ballDepth+.09-x,0,.10);
+      }
+    }
     if (attacking && centralBack(player)) {
       x=Math.min(x,.40+ballDepth*.17+mentality.line*.6+stagger);
     }
@@ -285,7 +300,7 @@ function apply(field,state,action) {
   const players=field.players.map((player,index)=>moveToward(player,state.players[index],
     avoidCrowding(player,targets[index],targets,index,field.coaching),at-state.at,at));
   if (owner!==null) players[owner]=plant(activeSide,point);
-  return {at,players,ball:point,owner,kind,turnAt,pressTrait:field.pressTrait};
+  return {at,players,ball:point,owner,kind,turnAt,lastKeeper:target===side*11 && actor!==target?at:state.lastKeeper,pressTrait:field.pressTrait};
 }
 
 function risk(field,state,actor,recipient,point,random) {
@@ -355,8 +370,13 @@ function nextAction(field,state,at,random,allowShot) {
   }
   const desired=teamTargets(field,state,teamPoint(side,clamp(d+.15,.1,.9),state.ball[1]),side,true,at);
   const wide=Math.abs(state.ball[1]-.5)>.23;
+  const outlet=field.movementVersion===2 && actor.pos==='DF' && Math.abs(actor.width-.5)<.27 && d<.47 &&
+    pressure<.17 && at-(state.lastKeeper??-1000)>145 &&
+    !field.teams[side].some(p=>p.pos==='MF' && depth(side,state.players[p.index])-d>.025 &&
+      distance(state.players[p.index],state.ball)<.29 &&
+      opponents.every(o=>distance(state.players[o.index],state.players[p.index])>.115));
   const options=field.teams[side].flatMap((recipient,index)=>{
-    if (recipient.index===actor.index || recipient.pos==='GK') return [];
+    if (recipient.index===actor.index || (recipient.pos==='GK' && !outlet)) return [];
     const lead=moveToward(recipient,state.players[recipient.index],desired[index],seconds,at);
     const point=foot(side,lead);
     const advance=depth(side,point)-d;
@@ -378,7 +398,8 @@ function nextAction(field,state,at,random,allowShot) {
       direction=advance*(style.advance+Number(counter)*.92+mentality.line*1.65)+widthBonus-
         Math.abs(length-style.range)*style.rangeWeight;
     }
-    const value=preference+space*.9+direction+variety+random()*.26;
+    const recycling=recipient.pos==='GK'? .63+(rating(recipient,'distribution')+rating(actor,'decisions')+rating(actor,'passing'))*.008 : 0;
+    const value=preference+space*.9+direction+variety+recycling+random()*.26;
     return [{recipient,kind,point,value}];
   }).sort((a,b)=>b.value-a.value);
   const option=options[0];
@@ -418,8 +439,8 @@ export function* tacticalActions(result,seconds) {
   }
 }
 
-export function simulateTactical(fixture,lineups,formations,cards,random,seconds,engine,growth,enhancements) {
-  const field=pitch(lineups,formations,cards,engine,growth,enhancements);
+export function simulateTactical(fixture,lineups,formations,cards,random,seconds,engine,growth,enhancements,movementVersion) {
+  const field=pitch(lineups,formations,cards,engine,growth,enhancements,movementVersion);
   let state=initial(field);
   const plays=[];
   const events=[];
@@ -446,7 +467,7 @@ export function simulateTactical(fixture,lineups,formations,cards,random,seconds
     state=apply(field,state,action);
   }
   return {home:fixture.home,away:fixture.away,kickoff:fixture.kickoff,homeLineup:lineups[0],awayLineup:lineups[1],
-    engine,homeGoals:goals[0],awayGoals:goals[1],shots,homePossession:Math.round(homeTime*100/seconds),
+    engine,...(movementVersion===2?{movementVersion}:{}),homeGoals:goals[0],awayGoals:goals[1],shots,homePossession:Math.round(homeTime*100/seconds),
     events,moves:plays.join(';'),...(growth?.some(side=>Object.keys(side).length)?{growth}:{}),
     ...(enhancements?.some(side=>Object.keys(side).length)?{enhancements}:{})};
 }
@@ -468,11 +489,11 @@ function routeFrame(field,from,to,action) {
     ball=teamPoint(side,.956,clamp(from.ball[1],.40,.60));
     players[action.target]=plant(1-side,ball);
   }
-  return {at,players,ball};
+  return {at,players,ball,owner:from.owner};
 }
 
 export function tacticalScene(result,formations,cards,seconds) {
-  const field=pitch([result.homeLineup,result.awayLineup],formations,cards,result.engine,result.growth,result.enhancements);
+  const field=pitch([result.homeLineup,result.awayLineup],formations,cards,result.engine,result.growth,result.enhancements,result.movementVersion);
   let state=initial(field);
   const frames=[state];
   const calls=[];
@@ -491,7 +512,7 @@ export function tacticalScene(result,formations,cards,seconds) {
       if (action.kind==='intercept') calls.push({at:start,kind:'pass',actor:action.actor});
       calls.push({at:action.at,kind:action.kind,actor:action.target});
     } else if (action.kind!=='restart') {
-      calls.push({at:start,kind:action.kind,actor:action.actor});
+      calls.push({at:start,until:action.at,kind:action.kind,actor:action.actor,...(['pass','through','cross','switch','corner'].includes(action.kind)?{target:action.target}:{})});
     }
     const next=apply(field,state,action);
     if (Number.isInteger(next.pressTrait)) calls.push({at:next.at,kind:'traitPress',actor:next.pressTrait});

@@ -263,7 +263,7 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
               .map(id=>[id,condition(saved.wallet,id).level])):{});
             wearContracts(saved.wallet,lineup.ids,loans);
           }
-          const result=simulateMatch({...season,engine:ENGINE_VERSION},fixture,...lineups,cards,undefined,enhancements);
+          const result=simulateMatch({...season,engine:ENGINE_VERSION,movementVersion:2},fixture,...lineups,cards,undefined,enhancements);
           results[fixture.id]=result;
           if (economy && ids.includes('local')) {
             (saved.pointCredits ||= []).push({id:season.id+'-'+fixture.id,fixture,points:matchPoints(result,'local')});

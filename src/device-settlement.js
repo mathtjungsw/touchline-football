@@ -1,6 +1,7 @@
 import {collection,doc,getDocFromServer,getDocsFromServer,limit,orderBy,query,runTransaction,serverTimestamp,Timestamp,updateDoc,where} from 'firebase/firestore';
 import {blankWallet,condition,matchPoints,walletEntry,wearContracts} from './economy.js';
 import {gameSide,matchReceipt} from './device-game.js';
+import {regularResultUpdate} from './league.js';
 import {lineupPolicy} from './game.js';
 import {runPreparedMatch} from './browser-match.js';
 import {contributions} from './player-leaders.js';
@@ -16,7 +17,7 @@ export function writeMatchProjection(db,tx,uid,owned,wallet) {
 }
 
 async function calculate(active,fixture,input,cards) {
-  const season={id:active.id,seed:active.seed,engine:active.engine,cardChangeAt:active.cardChangeAt};
+  const season={id:active.id,seed:active.seed,engine:active.engine,movementVersion:active.movementVersion,cardChangeAt:active.cardChangeAt};
   const keys=[...new Set([...input.home.lineup.ids,...input.away.lineup.ids])];
   if(typeof Worker==='undefined') return runPreparedMatch(season,fixture,input,cards);
   const worker=new Worker(new URL('device-worker.js',document.baseURI),{type:'module'});
@@ -103,7 +104,7 @@ async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLi
   const calculated=await calculate(active,fixture,input,cards);
   await extend();
   return runTransaction(db,async tx=>{
-    const tabs=fixture.playoff?[]:teams.map(id=>doc(root,'table',id));
+    const tabs=fixture.playoff || active.tableFormat===2?[]:teams.map(id=>doc(root,'table',id));
     const [saved,current,held,home,away,...table]=await Promise.all([tx.get(ref),tx.get(root),tx.get(lock),
       ...teams.map(id=>tx.get(book(db,id))),...tabs.map(t=>tx.get(t))]);
     if(saved.exists())return true;
@@ -125,7 +126,7 @@ async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLi
       tx.set(ledger(db,id,row.seq),row);
     });
     tabs.forEach((t,i)=>tx.set(t,{p:(table[i].data()?.p||0)+1,lastMatch:fixture.id}));
-    tx.update(root,{pending:s.pending-1,lastSavedMatch:fixture.id,scoreIds:[...(s.scoreIds||[]),fixture.id]});
+    tx.update(root,{...regularResultUpdate(s,fixture),pending:s.pending-1,lastSavedMatch:fixture.id,scoreIds:[...(s.scoreIds||[]),fixture.id]});
     return true;
   });
 }

@@ -10,11 +10,13 @@ import {
 import {addSeasonTitles,decemberResumeAt,matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,planRegularRound,playoffResult,regularGameResumeAt,regularSlot,roundDrawTime,seasonCompletedAt,seasonMembers,seasonTitleWinners} from '../src/league.js';
 import {availableCards,cardSeasons,dataset,originalSeason} from '../src/catalog.js';
 import {matchRewardIds} from '../src/earned-rewards.js';
-import {activateRewards,refillEarnedPacks,refillPointPacks,stageRewards} from './rewards.mjs';
+import {quizDay} from '../src/daily-quiz.js';
+import {activateRewards,refillGiftStock,refillEarnedPacks,refillPointPacks,stageRewards} from './rewards.mjs';
 import {enableDeviceGames} from './device-games.mjs';
 import {drawStarterSquad} from '../src/starter-squad.js';
 import {finishPendingPacks,tickEconomy} from './economy.mjs';
-import {activateCardRelease,stageCardRelease} from './card-release.mjs';
+import {activateCardRelease,stageCardRelease,stageSeasonRegistry} from './card-release.mjs';
+import {finishMatchdayRollout} from './matchday-rollout.mjs';
 import {resetOpeningSquads} from './opening-reset.mjs';
 import {activateFirstLoginPacks,prepareFirstLoginPacks} from './first-login-packs.mjs';
 
@@ -192,6 +194,10 @@ async function startSeason(expectedSeasonId) {
       lineupEffectiveAt:firstKickoff,carriedLineups:await carrySubmissions(tx,people,previous?.number || 0,previous,firstKickoff)};
     const economySeason=current.economySeason || (argv.includes('--economy') ? season.number : 0);
     if (economySeason && season.number>=economySeason) season.engine='5';
+    if(current.deviceGames && season.engine==='5'){
+      if(current.nextTableFormat!==1)Object.assign(season,{tableFormat:2,regularGames:{}});
+      if(current.nextMovementVersion!==1)season.movementVersion=2;
+    }
     const archivedTitles=current.titleCounts || await pastTitleCounts(tx,previous?.number || 1,now);
     const titleCounts=addSeasonTitles({...archivedTitles},
       finished ? seasonTitleWinners(previous,complete,now) : []);
@@ -206,12 +212,14 @@ async function startSeason(expectedSeasonId) {
       });
       const byeSlots=previous.byeSlots || (previous.rests || []).map((id,i)=>({id,round:i+1,kickoff:roundKickoff(previous.firstKickoff,i)}));
       for (const [id,match] of missing) tx.create(previousDoc.ref.collection('results').doc(id),match);
+      const closedCounts={};
       for (const [id,count] of regularPlayed) {
         const lastMatch = previous.fixtures.findLast(f=>!f.playoff && complete[f.id] && (f.home===id || f.away===id)).id;
-        tx.set(previousDoc.ref.collection('table').doc(id),{p:count,lastMatch});
+        if(previous.tableFormat===2)closedCounts[id]={p:count,lastMatch};
+        else tx.set(previousDoc.ref.collection('table').doc(id),{p:count,lastMatch});
       }
       const fixtures = previous.fixtures.map(f=>complete[f.id] ? f : {...f,cancelled:true});
-      tx.update(previousDoc.ref,{teams,byeSlots,fixtures,closedAt:openedAt,earlyClose:!finished,
+      tx.update(previousDoc.ref,{...(previous.tableFormat===2?{regularGames:closedCounts}:{}),teams,byeSlots,fixtures,closedAt:openedAt,earlyClose:!finished,
         ...(expectedSeasonId ? {phase:'finished',champion:matchWinner(results.p2m1)} : {})});
     }
     tx.create(db.doc('seasons/'+season.id),season);
@@ -266,16 +274,20 @@ async function autoStartSeason() {
   const config=await system.get();
   if(config.get('openingDrawSeason') && config.get('openingDrawSeason')===config.get('seasonId'))await publishOpeningDraw(config.data());
   await publishResumedRound(config.data());
+  let rolled=false;
   try {
     await tickEconomy(db,config.data());
-    await rollCompletedSeason(config.data());
+    rolled=await rollCompletedSeason(config.data());
   } finally {
-    const current=(await system.get()).data();
+    const current=rolled?(await system.get()).data():config.data();
     if(!current?.catalogMaintenance){
       if(current?.deviceGames)await prepareDeviceExchanges(current);
-      if(current?.browserPacks)await refillPointPacks(db,current,random);
-      if(current?.rewardsFrom)await refillEarnedPacks(db,system,current,random)
-        .catch(error=>console.warn('보상 팩 보충 실패:',error.message));
+      if(current?.browserPacks)await refillPointPacks(db,current,random,current.rewardStockDay!==quizDay(Date.now()));
+      if(current && !await finishMatchdayRollout(db,system,current,random)){
+        if(current.rewardsFrom)await refillEarnedPacks(db,system,current,random)
+          .catch(error=>console.warn('보상 팩 보충 실패:',error.message));
+        if(current.catalogRelease)await refillGiftStock(db,current,random);
+      }
     }
   }
 }
@@ -334,6 +346,7 @@ async function rollCompletedSeason(config,{waitForBroadcast=true,quiet=false}={}
     await tickEconomy(db,config);
   }
   await startSeason(id);
+  return true;
 }
 
 async function watchEconomy() {
@@ -469,15 +482,11 @@ async function stageCardExpansion() {
   const data=selectedCardSeason();
   const current=(await system.get()).data();
   if (!current) throw new Error('기존 리그 설정이 없습니다.');
-  for (let i=0;i<data.cards.length;i+=350) {
-    const batch=db.batch();
-    for (const c of data.cards.slice(i,i+350)) {
-      batch.set(db.doc('catalog/'+c.id),{tier:c.tier,position:c.position,attributes:c.attributes});
-    }
-    await batch.commit();
-  }
+  await stageSeasonRegistry(db,data);
   const batch=db.batch();
-  batch.set(tiersRef,{cards:Object.fromEntries(data.cards.map(c=>[c.id,c.tier]))},{merge:true});
+  const known=(await tiersRef.get()).data()?.cards||{};
+  const changed=data.cards.filter(c=>known[c.id]!==c.tier);
+  if(changed.length)batch.set(tiersRef,{cards:Object.fromEntries(changed.map(c=>[c.id,c.tier]))},{merge:true});
   if (data.season===originalSeason) {
     const seats=await db.collection('invites').get();
     const expanded=data.cards.filter(c=>c.league!=='ENG-PL');

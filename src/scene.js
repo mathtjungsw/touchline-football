@@ -105,6 +105,8 @@ export function sceneAt(scene,second) {
   return {
     ball:halfway(start.ball,end.ball,ratio),
     players:start.players.map((point,index)=>halfway(point,end.players[index],ratio)),
+    owner:end.at===time && Number.isInteger(end.owner)?end.owner:call?.until>time?call.actor:(Number.isInteger(start.owner)?start.owner:undefined),
+    target:call?.at<time && call.until>time ? call.target : undefined,
     call:call && time-call.at<145 ? call : null,
   };
 }

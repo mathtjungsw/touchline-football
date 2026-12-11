@@ -7,6 +7,8 @@ import {growthAt} from '../src/training.js';
 import {compactMatchResult,runPreparedMatch} from '../src/browser-match.js';
 import {applyEconomyRequest,blankWallet,condition,contractLineupFor,madeMarket,matchPoints,PACK_PRICE,SALE_BATCH,SALE_LIMIT,SALE_PRICE,seasonPoints,settleMarket,walletEntry,wearContracts} from '../src/economy.js';
 
+import {regularResultUpdate} from '../src/league.js';
+
 const cards=new Map(dataset.cards.map(card=>[card.id,card]));
 const oldCards=new Map(dataset.cards.map(card=>[card.id,card.legacyTier ?
   {...card,tier:card.legacyTier,scouting:{...card.scouting,trait:card.legacyTrait}} : card]));
@@ -46,17 +48,18 @@ async function officialMatch(db,seasonRef,job,config,now) {
     const pinned=wantBrowser ? (await tx.get(inputRef)).data() : undefined;
     const candidate=pinned ? (await tx.get(candidateRef)).data() : undefined;
     if (pinned && !candidate && pinned.deadline>now) return pinned.deadline;
+    const separateCounts=!fixture.playoff && season.tableFormat!==2;
     const ids=[fixture.home,fixture.away];
     const side=await Promise.all(ids.map(async (uid,i)=>{
       const stat=seasonRef.collection('table').doc(uid);
       if (pinned) {
-        const [wallet,table]=await Promise.all([tx.get(projectWallet(db,uid)),fixture.playoff?null:tx.get(stat)]);
+        const [wallet,table]=await Promise.all([tx.get(projectWallet(db,uid)),separateCounts?tx.get(stat):null]);
         return {...(i===0?pinned.home:pinned.away),account:wallet.data()||blankWallet(),wallet,table,stat};
       }
       const entries=seasonRef.collection('lineups').doc(uid).collection('entries')
         .where('at','<',Timestamp.fromMillis(fixture.kickoff)).orderBy('at','desc').limit(1);
       const [submitted,profile,wallet,table]=await Promise.all([tx.get(entries),tx.get(clubRef(db,uid)),
-        tx.get(projectWallet(db,uid)),fixture.playoff?null:tx.get(stat)]);
+        tx.get(projectWallet(db,uid)),separateCounts?tx.get(stat):null]);
       const owned=profile.data().owned;
       const list=submitted.docs[0]?.data().lineup || carriedLineup(season,uid,fixture.kickoff)?.lineup ||
         defaultLineup(profile.data().startingIds||config.starterIds,cards);
@@ -93,7 +96,7 @@ async function officialMatch(db,seasonRef,job,config,now) {
       if (team.table) tx.set(team.stat,{p:(team.table.data()?.p||0)+1,lastMatch:fixture.id});
     });
     tx.create(seasonRef.collection('credits').doc(fixture.id),{ready:broadcastAt+LIVE_MS});
-    tx.update(seasonRef,{pending:season.pending-1,lastSavedMatch:fixture.id});
+    tx.update(seasonRef,{...regularResultUpdate(season,fixture),pending:season.pending-1,lastSavedMatch:fixture.id});
     if (pinned) tx.delete(inputRef);
     if (candidate) tx.delete(candidateRef);
     tx.delete(job.ref);
@@ -285,8 +288,10 @@ export async function tickEconomy(db,config,now=Date.now()) {
   const seasonRef=db.doc('seasons/'+config.seasonId);
   const season=(await seasonRef.get()).data();
   if (season?.engine!==POSITION_ENGINE_VERSION || season.closedAt) return;
+  let marketDue=true;
   if(config.deviceGames){
     const market=(await db.doc('system/faMarket').get()).data();
+    marketDue=market ? market.closesAt<=now : now>=(config.economyOpenedAt||season.firstKickoff)+48*3600000;
     if(market?.closesAt<=now){
       const participants=(await db.doc('system/roster').get()).data()?.members||{};
       for(const uid of Object.keys(participants))await catchUpWallet(db,uid,now);
@@ -309,6 +314,6 @@ export async function tickEconomy(db,config,now=Date.now()) {
     if(config.deviceGames)await catchUpWallet(db,job.id,now);
     for (let batch=0;batch<8;batch++) if (!await playerRequest(db,job,seasonRef,config,now)) break;
   }
-  await marketTick(db,config,season,now);
+  if(marketDue)await marketTick(db,config,season,now);
   return retryAt;
 }

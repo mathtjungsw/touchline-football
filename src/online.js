@@ -12,13 +12,13 @@ import {
   applyPack,carriedLineup,defaultLineup,expandedEngine,fixtureEngine,LEGACY_ENGINE_VERSION,lineupPolicy,matchState,nextMatchSlot,ONLINE_ROUNDS,planOnlineRound,POSITION_ENGINE_VERSION,roundKickoff,simulateMatch,validateLineup,
 } from './game.js';
 import {LEGACY_FORMATIONS} from './formation.js';
-import {nextSeasonOpening,seasonCompletedAt,advancePlayoff,phaseDue,planRegularRound,playoffResult,regularGameResumeAt,regularSlot,roundDrawTime,seasonMembers} from './league.js';
+import {regularResultUpdate,nextSeasonOpening,seasonCompletedAt,advancePlayoff,phaseDue,planRegularRound,playoffResult,regularGameResumeAt,regularSlot,roundDrawTime,seasonMembers} from './league.js';
 import { emulatorProject, firebaseConfig } from './firebase-settings.js';
 import {catalogRelease} from './catalog.js';
 import {onlineWorkshop} from './workshop-store.js';
 import {contractEnd,contractLineup,quoteRenewal} from './contracts.js';
 import {openGiftPack} from './gift-packs.js';
-import {isEarnedReward,rewardDeckId} from './earned-rewards.js';
+import {earnedStockWaiting,isEarnedReward,rewardDeckId} from './earned-rewards.js';
 import {acknowledgeGrantNotices,readGrantNotices} from './card-grant-notices.js';
 import {quizDay,quizQuestion,quizRewardId} from './daily-quiz.js';
 import {blankWallet,condition} from './economy.js';
@@ -66,7 +66,22 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
   let profile, config, season, submitted, listener, subscriptions = [], seasonSubscriptions = [];
   let boundSeasonId = '';
   let members = {}, rosterStop, enrollment, rosterReady = false;
-  let gifts=[];
+  let gifts=[],view='start',marketStop,giftStop;
+  function watchDetails(){
+    const uid=activeUid();
+    const market=uid && profile && config?.economySeason && (view==='economy' || Object.keys(economyWallet?.bids||{}).length || economyRequest?.kind==='bid' && economyRequest.status==='pending');
+    const inventory=uid && profile && view==='packs';
+    if(!market){marketStop?.();marketStop=undefined;}
+    else if(!marketStop)marketStop=onSnapshot(doc(db,'system','faMarket'),snap=>{
+      if(activeUid()!==uid)return;economyMarket=snap.data();publish();
+    },failed);
+    if(!inventory){giftStop?.();giftStop=undefined;}
+    else if(!giftStop)giftStop=onSnapshot(query(collection(db,'clubs',uid,'gifts'),where('remaining','>',0)),snap=>{
+      if(activeUid()!==uid)return;
+      gifts=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>Number(b.pending)-Number(a.pending) ||
+        (a.at?.toMillis()||0)-(b.at?.toMillis()||0) || a.id.localeCompare(b.id));publish();
+    },failed);
+  }
   let economyWallet, economyMarket, economyRequest, economyBound=false;
   let directWork,creditWork,bookStop,bookSeq=0,bookReady=false,creditRetry=0;
   const scope=()=> 'touchline:v2/'+web.projectId+'/'+activeUid();
@@ -402,6 +417,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     return clockWork;
   }
   function bindUser(user) {
+    marketStop?.();giftStop?.();marketStop=giftStop=undefined;
     subscriptions.forEach(stop=>stop());
     subscriptions = [];
     unsubscribeSeason();
@@ -436,16 +452,16 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       }
       if (!profile || !config?.economySeason || economyBound) return;
       economyBound=true;
-      subscriptions.push(onSnapshot(doc(db,'wallets',user.uid),snap=>{economyWallet=snap.data(); publish();resumeDirectSale();},failed));
+      subscriptions.push(onSnapshot(doc(db,'wallets',user.uid),snap=>{economyWallet=snap.data();watchDetails(); publish();resumeDirectSale();},failed));
       subscriptions.push(onSnapshot(doc(db,'economyRequests',user.uid),snap=>{
-        economyRequest=snap.data();
+        economyRequest=snap.data();watchDetails();
         publish();
         resumeDirectSale();
       },failed));
-      subscriptions.push(onSnapshot(doc(db,'system','faMarket'),snap=>{economyMarket=snap.data(); publish();},failed));
+      watchDetails();
     };
     subscriptions.push(onSnapshot(clubRef(),snap=>{
-      profile = snap.data();
+      profile = snap.data();watchDetails();
       recoverPurchase();
       watchEconomy();
       syncRosterSubscription();
@@ -454,21 +470,14 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       ready();
     },failed));
     subscriptions.push(onSnapshot(configRef,snap=>{
-      config = snap.data();
+      config = snap.data();watchDetails();
       watchEconomy();
       syncSeasonSubscription();
       if (!config) error = '아직 서버에 리그 설정이 없습니다.';
       configRead = true;
       ready();
     },failed));
-    subscriptions.push(onSnapshot(query(collection(db,'clubs',user.uid,'gifts'),where('remaining','>',0)),snap=>{
-      if (activeUid()!==user.uid) return;
-      gifts=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>
-        Number(b.pending)-Number(a.pending) || a.at.toMillis()-b.at.toMillis() || a.id.localeCompare(b.id));
-      publish();
-    },err=>{
-      console.warn('선물 팩 목록을 불러오지 못했습니다.',err.code);
-    }));
+    watchDetails();
     syncClock().catch(()=>{});
   }
   async function lineupEntryAt(active,team,cutoff) {
@@ -566,7 +575,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     const match = playoffResult(simulateMatch(active,fixture,home,away,cards,growth),fixture);
     return runTransaction(db,async tx=>{
       const seasonRef = doc(db,'seasons',id);
-      const tableRefs = fixture.playoff ? [] : [ref(id,'table',fixture.home),ref(id,'table',fixture.away)];
+      const tableRefs = fixture.playoff || active.tableFormat===2 ? [] : [ref(id,'table',fixture.home),ref(id,'table',fixture.away)];
       const [old,lease,current,...table] = await Promise.all([tx.get(resultRef),tx.get(leaseRef),
         active.format>=2 ? tx.get(seasonRef) : null,...tableRefs.map(r=>tx.get(r))]);
       if (old.exists()) return true;
@@ -574,7 +583,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       if (!held || held.tab!==tab || held.until<=now()) return false;
       tx.set(resultRef,{...match,...lineupPolicy(active,fixture.kickoff),settledAt:serverTimestamp(),tab});
       tableRefs.forEach((record,index)=>tx.set(record,{p:(table[index].data()?.p||0)+1,lastMatch:fixture.id}));
-      if (current) tx.update(seasonRef,{pending:current.data().pending-1,lastSavedMatch:fixture.id});
+      if (current) tx.update(seasonRef,{...regularResultUpdate(current.data(),fixture),pending:current.data().pending-1,lastSavedMatch:fixture.id});
       return true;
     });
   }
@@ -618,6 +627,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
         return {invite:snap.invite,deckId:snap.pendingPack};
       }
       const sequence=(snap.rewardOpened || 0)+1;
+      if(earnedStockWaiting(snap,id))throw Error('보상 팩을 준비하고 있습니다. 다음 보충 후 같은 보상을 열 수 있습니다.');
       const deckId=earned ? rewardDeckId(sequence) : id;
       tx.update(profileRef,{pendingPack:deckId,tickets:snap.tickets-(id.startsWith('p-')?4:0),
         ...(earned?{pendingReward:id}:{})});
@@ -642,11 +652,12 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       const {owned,duplicates} = applyPack(snap.owned,pack.cards);
       if(config?.deviceGames && owned.length!==snap.owned.length) writeMatchProjection(db,tx,uid,owned,(await tx.get(doc(db,'wallets',uid))).data());
       tx.update(profileRef,{owned,tickets:snap.tickets+duplicates,pendingPack:'',receiptIds:[...snap.receiptIds,id],
-        ...(earned?{pendingReward:'',rewardOpened:pack.sequence}:{})});
+        ...(earned?{pendingReward:'',rewardOpened:pack.sequence,...(snap.earnedThrough-pack.sequence<=4?{rewardStockLow:true}:{})}:{})});
       return {cards:pack.cards,duplicates};
     });
   }
   return {
+    setView(page){view=page;watchDetails();},
     resumeDirectSale,
     readGrantNotices:()=>timeout(readGrantNotices(db,activeUid())),
     acknowledgeGrantNotices:notice=>timeout(acknowledgeGrantNotices(db,activeUid(),notice)),
@@ -768,7 +779,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
             if(config.deviceGames) writeMatchProjection(db,tx,uid,owned,null);
             tx.update(candidate.ref,{ownerUid:uid});
             tx.set(profileRef,{
-              name,owner,nextName:'',nextOwner:'',invite:candidate.id,owned,...starterInfo,tickets:0,
+              name,owner,nextName:'',nextOwner:'',invite:candidate.id,owned,...starterInfo,tickets:0,rewardStockLow:true,
               receiptIds:[],pastPacks:[],pendingPack:'',createdAt:serverTimestamp(),
             });
             tx.set(rosterRef,{members:{[uid]:{name,owner,at:serverTimestamp(),...starterInfo}}},{merge:true});
@@ -822,9 +833,24 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       if (!profile || !config || !seasonConfirmed || !resultsReady) return;
       if (!scheduleDue() && (season?.pending===0 || !season?.fixtures.some(f=>!f.cancelled && !resultMap[f.id] && f.kickoff<=now()))) return;
       const uid=activeUid(),sid=activeId();
-      return withLocalTurn(scope()+'/settle',tab,(owns,share)=>this.settleOwned((done,total,phase)=>{
+      const cooldownKey=scope()+'/settlement-quota';
+      return withLocalTurn(scope()+'/settle',tab,async (owns,share)=>{
+        const cooldown=readLocal(cooldownKey);
+        if(cooldown?.until>Date.now())return {cooldown:true,until:now()+cooldown.until-Date.now(),progress:cooldown.progress};
+        let progress;
+        try{const result=await this.settleOwned((done,total,phase)=>{
+        progress={done,total};
         share?.(done,total);onProgress(done,total,phase);
-      },()=>owns() && activeUid()===uid && activeId()===sid),
+      },()=>owns() && activeUid()===uid && activeId()===sid);
+        if(cooldown)writeLocal(cooldownKey,null);
+        return result;
+        }catch(error){
+          if(error.code!=='resource-exhausted' && !/quota exceeded/i.test(error.message||''))throw error;
+          const delay=Math.min(900000,2*(cooldown?.delay||30000));
+          writeLocal(cooldownKey,{until:Date.now()+delay,delay,progress});
+          return {cooldown:true,until:now()+delay,progress};
+        }
+      },
         (wait,progress)=>{onProgress(progress?.done||0,progress?.total||Math.max(1,season?.pending||0),'other');
           return {waiting:true,until:now()+Math.max(50,wait)};});
     },
@@ -834,7 +860,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
         const current=season,final=resultMap.p2m1,teams=currentTeams(current,members),entryAt=nextSeasonOpening(current,final);
         const prizes=config.seasonPrizesFrom && current.number>=config.seasonPrizesFrom &&
           current.fixtures.every(f=>f.cancelled || resultMap[f.id]) ? seasonPrizes(current,resultMap,now()) : undefined;
-        await rollDeviceSeason({db,season:current,final,teams,now,prizes,carry:async()=>{
+        await rollDeviceSeason({db,season:current,final,teams,now,prizes,tableFormat:config.nextTableFormat,movementVersion:config.nextMovementVersion,carry:async()=>{
           const carried=await Promise.all(teamsFor(members,Infinity).map(async team=>{
             const chosen=await lineupEntryAt(current,team,entryAt);
             return chosen.source==='default' ? null : [team.id,{at:chosen.at,lineup:chosen.lineup}];

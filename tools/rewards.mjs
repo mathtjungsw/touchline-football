@@ -1,10 +1,12 @@
+import {readFile} from 'node:fs/promises';
+import {gunzipSync} from 'node:zlib';
 import {packFor,LEGACY_ODDS,ODDS,LIVE_MS,MILESTONES} from '../src/game.js';
 import {availableCards} from '../src/catalog.js';
 import {QUIZ_CYCLE,QUIZ_TOPICS,quizDay} from '../src/daily-quiz.js';
 import {rewardDeckId} from '../src/earned-rewards.js';
 
-const STOCK=128;
-const LOW_STOCK=64;
+const STOCK=12;
+const LOW_STOCK=4;
 const odds=config=>config.catalogRelease?ODDS:LEGACY_ODDS;
 const drawDeck=config=>{
   const deck=availableCards(config);
@@ -13,9 +15,9 @@ const drawDeck=config=>{
 
 export async function refillPointPacks(db,config,random,initial=false) {
   const seats=db.collection('invites');
-  const snapshot=await (initial ? seats : seats.where('shopRemaining','<=',4)).select('shopRemaining').get();
+  const snapshot=await (initial ? seats.where('ownerUid','!=','') : seats.where('shopRemaining','<=',4)).select('shopRemaining','ownerUid').get();
   const deck=drawDeck(config);
-  for (const {ref} of snapshot.docs) {
+  for (const {ref} of snapshot.docs.filter(s=>s.get('ownerUid'))) {
     await db.runTransaction(async tx=>{
       const seat=(await tx.get(ref)).data();
       const remaining=seat.shopRemaining??0, sold=seat.shopSold??0;
@@ -30,24 +32,52 @@ export async function refillPointPacks(db,config,random,initial=false) {
 
 export async function refillEarnedPacks(db,system,config,random,force=false) {
   const day=quizDay(Date.now());
-  if (!force && (!config.rewardsFrom || config.rewardStockDay===day)) return;
-  const deck=drawDeck(config);
-  const invites=await db.collection('invites').get();
-  for (const invite of invites.docs) {
+  if (!force && !config.rewardsFrom) return;
+  const sweep=force || config.rewardStockDay!==day;
+  const clubs=db.collection('clubs');
+  const profiles=await (sweep?clubs:clubs.where('rewardStockLow','==',true)).select('invite').get();
+  let deck;
+  for(const profile of profiles.docs){
+    const ref=db.doc('invites/'+profile.get('invite'));
     await db.runTransaction(async tx=>{
-      const seat=(await tx.get(invite.ref)).data();
-      const profile=seat.ownerUid ? (await tx.get(db.doc('clubs/'+seat.ownerUid))).data() : null;
-      const used=profile?.rewardOpened || 0;
-      const through=seat.rewardThrough || 0;
-      if (through-used>=LOW_STOCK) return;
-      const target=used+STOCK;
-      for (let sequence=through+1;sequence<=target;sequence++) {
-        tx.create(invite.ref.collection('packs').doc(rewardDeckId(sequence)),{kind:'earned',sequence,cards:packFor(deck,random,'',odds(config))});
+      const [club,seat]=await Promise.all([tx.get(profile.ref),tx.get(ref)]);
+      if(!club.exists || seat.get('ownerUid')!==profile.id)return;
+      if(config.catalogRelease==='cards-2017-18' && (sweep || !club.get('earnedThrough'))){
+        const stock=profile.ref.collection('giftStock').doc(config.catalogRelease);
+        if(!(await tx.get(stock)).exists)tx.create(stock,{used:0,through:0,pendingJob:'',refill:true});
       }
-      tx.update(invite.ref,{rewardThrough:target});
+      const used=club.get('rewardOpened')||0,through=seat.get('rewardThrough')||0;
+      const target=through-used<=LOW_STOCK?used+STOCK:through;
+      for(let sequence=through+1;sequence<=target;sequence++){
+        deck??=drawDeck(config);
+        tx.create(ref.collection('packs').doc(rewardDeckId(sequence)),{kind:'earned',sequence,cards:packFor(deck,random,'',odds(config))});
+      }
+      if(target!==through)tx.update(ref,{rewardThrough:target});
+      if(club.get('earnedThrough')!==target || club.get('rewardStockLow')!==false)
+        tx.update(profile.ref,{rewardStockLow:false,earnedThrough:target});
     });
   }
-  await system.update({rewardStockDay:day});
+  if(config.rewardStockDay!==day)await system.update({rewardStockDay:day});
+}
+
+export async function refillGiftStock(db,config,random){
+  const requests=await db.collectionGroup('giftStock').where('refill','==',true).limit(32).get();
+  let recipe,deck;
+  for(const request of requests.docs){
+    if(request.id!=='cards-2017-18')continue;
+    if(!recipe){
+      recipe=JSON.parse(gunzipSync(await readFile(new URL('../data/gift-pool-cards-2017-18.json.gz',import.meta.url))));
+      deck=Object.entries(recipe.tiers).flatMap(([tier,ids])=>ids.map(id=>({tier,id})));
+    }
+    await db.runTransaction(async tx=>{
+      const cursor=(await tx.get(request.ref)).data();
+      if(!cursor?.refill)return;
+      const through=Math.max(cursor.through,cursor.used+STOCK);
+      for(let i=cursor.through+1;i<=through;i++)
+        tx.create(request.ref.collection('packs').doc(String(i)),{cards:packFor(deck,random,'',recipe.odds)});
+      tx.update(request.ref,{through,refill:false});
+    });
+  }
 }
 
 export async function stageRewards(db,system,random) {

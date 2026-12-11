@@ -1,4 +1,5 @@
 import {LIVE_MS, liveSeconds, MATCH_SECONDS, matchState, scoreAt} from './game.js';
+import {matchReview} from './matchday.js';
 import {buildScene,sceneAt} from './scene.js';
 
 const SPEEDS = [1,2,4];
@@ -53,7 +54,7 @@ const CALL = {
   traitPress:'선수가 두 개의 심장으로 첫 압박에 합류합니다.',
 };
 
-export function createViewer(root, cards, clock, nameOf, onEnded) {
+export function createViewer(root, cards, clock, nameOf, onEnded, myTeam=()=>null) {
   const q = selector => root.querySelector(selector);
   const canvas = q('#tl-match-canvas');
   const stage=q('#tl-match-stage');
@@ -91,6 +92,15 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
     return overlayLayout;
   }
 
+  let strongNames=false,review;
+  try{strongNames=localStorage.getItem('tl:match:names')==='all';}catch{}
+  const nameToggle=q('#tl-strong-names');
+  nameToggle.checked=strongNames;
+  nameToggle.addEventListener('change',()=>{
+    strongNames=nameToggle.checked;
+    try{localStorage.setItem('tl:match:names',strongNames?'all':'focus');}catch{}
+    if(scene && active())paint(sceneAt(scene,position));
+  });
   function paint(snapshot) {
     if (!width || !height || !result) return;
     const pixels = Math.min(window.devicePixelRatio || 1,2);
@@ -147,7 +157,18 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
     }
     const size=Math.max(6,Math.min(10,width*.016));
     const locations = snapshot.players.map(([px,py])=>({x:x(px),y:y(py)}));
+    const focus=[snapshot.owner,snapshot.target].filter(Number.isInteger);
+    if(Number.isInteger(snapshot.target)){
+      const to=locations[snapshot.target];
+      ctx.save();ctx.setLineDash([4,4]);ctx.strokeStyle='#efffaacc';
+      ctx.beginPath();ctx.moveTo(ball.x,ball.y);ctx.lineTo(ball.x+(to.x-ball.x)*.55,ball.y+(to.y-ball.y)*.55);
+      ctx.stroke();ctx.restore();
+    }
     for (const [index,point] of locations.entries()) {
+        if(focus.includes(index)){
+          ctx.save();ctx.strokeStyle=index===snapshot.target?'#fff':'#e5ff5c';ctx.lineWidth=2;
+          ctx.beginPath();ctx.arc(point.x,point.y,size+3,0,Math.PI*2);ctx.stroke();ctx.restore();
+        }
         const {x:cx,y:cy}=point;
         const side = index<11 ? 0 : 1;
         ctx.beginPath();
@@ -162,7 +183,8 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
         ctx.textBaseline='middle';
         ctx.fillText(String(index%11+1),cx,cy+.3);
     }
-    drawLabels(locations,ball,size,overlayBoxes);
+    drawLabels(locations,ball,size,overlayBoxes,focus);
+    ctx.beginPath();ctx.arc(ball.x,ball.y,Math.max(4,size*.43)+1.8,0,Math.PI*2);ctx.fillStyle='#13251d';ctx.fill();
     ctx.beginPath();
     ctx.arc(ball.x,ball.y,Math.max(3,size*.43),0,Math.PI*2);
     ctx.fillStyle='#fffdf2';
@@ -171,7 +193,7 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
     ctx.stroke();
   }
 
-  function drawLabels(locations,ball,radius,overlayBoxes) {
+  function drawLabels(locations,ball,radius,overlayBoxes,focus) {
     const font = width<490 ? 9 : 11;
     ctx.font='700 '+font+'px system-ui';
     ctx.textAlign='center';
@@ -187,17 +209,22 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
         return {name:fullNames[index],text,w:ctx.measureText(text).width+5};
       });
     }
-    playerTargets = locations.map((point,index)=>{
+    const order=[...new Set([...focus,...locations.keys()])];
+    const labels=order.map(index=>{
+      const point=locations[index];
       const {name,text,w}=nameLabels[index];
       const h = font+3;
       const best=placeMatchLabel(point,{w,h},radius,{width,height},occupied,overlayBoxes);
       occupied.push(best);
+      return {point,label:best,name,text,index,radius,number:index%11+1,side:index<11 ? '홈' : '원정'};
+    });
+    playerTargets=labels.reverse();
+    for(const {label:best,text,index} of playerTargets){
       ctx.fillStyle='#0d261cea';
       ctx.fillRect(best.x,best.y,best.w,best.h);
-      ctx.fillStyle=index<11 ? '#d5f6a8' : '#ffc3a5';
+      ctx.fillStyle=strongNames || focus.includes(index) ? '#ffffff' : index<11 ? '#b8d39e' : '#ddb8a3';
       ctx.fillText(text,best.x+best.w/2,best.y+best.h/2);
-      return {point,label:best,name,radius,number:index%11+1,side:index<11 ? '홈' : '원정'};
-    });
+    }
   }
 
   function renderEvents(second) {
@@ -207,13 +234,33 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
     lastEvents=key;
     const list = q('#tl-highlights');
     list.replaceChildren();
-    if (!available.length) {
+    if (!available.length && mode!=='past') {
       const text = document.createElement('p');
       text.className='tl-empty tl-quiet';
       text.textContent='아직 주요 장면이 없습니다.';
       list.append(text);
       return;
     }
+    if(mode==='past'){
+      const side=myTeam()===fixture.away?1:0;
+      review??=matchReview(result,side);
+      const makeLink=(title,moment)=>{
+        const b=document.createElement('button');b.type='button';b.className='tl-highlight tl-moment';
+        b.dataset.action='moment';b.dataset.at=moment.at;b.dataset.start=moment.start;
+        b.textContent=minuteLabel(moment.at)+'　'+title+'　재생 ›';list.append(b);
+      };
+      review.moments.forEach(m=>makeLink(m.title,m));
+      if(result.kicks){const p=document.createElement('p');p.textContent='승부차기 '+result.kicks.join(' – ');list.append(p);}
+      const recap=document.createElement('p'), note=review.observation, club=nameOf(season,side===0?fixture.home:fixture.away);
+      recap.textContent='수석코치 복기 · '+club+'　'+(note?note.title+' '+note.count+'회. '+(note.count>=2?note.tip:''): '기록된 슈팅 '+review.shots+'회.');
+      list.append(recap);
+      if(!review.moments.length){const empty=document.createElement('p');empty.className='tl-quiet';empty.textContent='기록된 결정적 장면이 없습니다.';list.append(empty);}
+      if(note)makeLink('분석 장면 확인',note);
+      if(!available.length)return;
+      const details=document.createElement('details'),summary=document.createElement('summary');
+      summary.textContent='전체 경기 기록 '+available.length+'개';details.append(summary);list.append(details);
+    }
+    const targetList=mode==='past'?list.querySelector('details'):list;
     available.forEach((event,index)=>{
       const row = document.createElement(mode==='past' ? 'button' : 'div');
       row.className='tl-highlight'+(mode==='past' ? '' : ' tl-event-static');
@@ -233,7 +280,7 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
         (event.playerId ? ' · '+(cards.get(event.playerId)?.nameKo || '선수') : '');
       detail.append(title,meta);
       row.append(time,detail);
-      list.append(row);
+      targetList.append(row);
     });
   }
   function clearGoal() {
@@ -278,7 +325,7 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
     const snapshot = sceneAt(scene,second);
     const call = snapshot.call;
     const message = second>=MATCH_SECONDS ? '경기가 끝났습니다.' : call ?
-      (cards.get(scene.ids[call.actor])?.nameKo || '')+(cards.has(scene.ids[call.actor]) ? ' ' : '')+CALL[call.kind] :
+      (cards.get(scene.ids[call.actor])?.nameKo || '')+(Number.isInteger(call.target)?' → '+(cards.get(scene.ids[call.target])?.nameKo||'선수')+' · ':'')+(cards.has(scene.ids[call.actor]) ? ' ' : '')+CALL[call.kind] :
       '선수들이 공을 전개하고 있습니다.';
     const key = message+':'+(call?.at ?? '');
     if (key!==lastCall) {
@@ -291,7 +338,7 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
   function controls() {
     q('#tl-history-controls').hidden=mode!=='past';
     q('#tl-match-note').textContent = mode==='live' ? '모두 같은 경기 시간으로 관전 중' : '경기 하이라이트';
-    q('#tl-event-title').textContent = mode==='live' ? '경기 기록' : '주요 장면';
+    q('#tl-event-title').textContent = mode==='live' ? '경기 기록' : '결정적 장면';
     q('[data-action=play]').textContent = playing ? '일시정지' : position>=MATCH_SECONDS ? '처음부터 재생' : '재생';
     q('[data-action=speed]').textContent = speed+'×';
   }
@@ -370,7 +417,7 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
       }
       q('#tl-matchgrid').hidden=false;
       if (differentResult || !scene) {
-        scene=buildScene(result,cards);
+        scene=buildScene(result,cards);review=undefined;lastEvents='';
         nameLabels=null;
         q('#tl-match-player').hidden=true;
       }
@@ -388,6 +435,11 @@ export function createViewer(root, cards, clock, nameOf, onEnded) {
       redraw(position);
       schedule();
       return true;
+    },
+    moment(at,start){
+      if(mode!=='past' || !Number.isFinite(at) || !Number.isFinite(start))return;
+      highlight=-1;position=Math.max(0,start);stopAt=Math.min(MATCH_SECONDS,at+65);
+      playing=true;lastTick=0;clearGoal();controls();redraw(position);schedule();
     },
     play() {
       if (mode!=='past') return;

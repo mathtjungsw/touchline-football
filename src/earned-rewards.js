@@ -4,6 +4,11 @@ export const isMatchReward=id=>/^m-s\d+-[rp]\d+m\d+$/.test(id);
 export const isQuizReward=id=>/^q-\d+-[0-4]$/.test(id);
 export const isSupportReward=id=>/^b-s\d+-[12]$/.test(id);
 export const isEarnedReward=id=>isMatchReward(id) || isQuizReward(id) || isSupportReward(id);
+export function earnedStockWaiting(profile,id){
+  if(!isEarnedReward(id) || profile.pendingReward===id)return false;
+  const through=profile.earnedThrough ?? (profile.rewardStockLow?0:undefined);
+  return through!==undefined && (profile.rewardOpened||0)>=through;
+}
 export const rewardDeckId=sequence=>'earned-'+sequence;
 
 export function matchRewardIds(season,results,now,clubId,rewardsFrom) {

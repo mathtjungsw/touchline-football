@@ -11,7 +11,7 @@ self.addEventListener('fetch',event=>{
   if(req.mode==='navigate' && ['', 'index.html','practice.html'].includes(local)){
     event.respondWith(fetch(req).catch(async()=>await caches.match(offline)||Response.error()));return;
   }
-  if(!/^(cards\/[^/]+\/[^/]+\.json|portraits\/|icons\/|device-worker-[a-f0-9]+\.js$|pack-shop\.webp$)/.test(local))return;
+  if(!/^(cards\/[^/]+\/[^/]+\.json|portraits\/|icons\/|touchline-[a-f0-9]+\.(js|css)$|matchday\.webp$|device-worker-[a-f0-9]+\.js$|pack-shop\.webp$)/.test(local))return;
   event.respondWith((async()=>{
     const cache=await caches.open(cacheName),old=await cache.match(req);
     if(old)return old;
