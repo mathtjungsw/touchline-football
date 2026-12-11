@@ -10,8 +10,7 @@ import {
 import {addSeasonTitles,decemberPreparationAt,decemberResumeAt,matchWinner,needsDecemberUpgrade,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,planRegularRound,playoffResult,regularGameResumeAt,regularSlot,roundDrawTime,seasonCompletedAt,seasonMembers,seasonTitleWinners} from '../src/league.js';
 import {availableCards,cardSeasons,dataset,originalSeason} from '../src/catalog.js';
 import {matchRewardIds} from '../src/earned-rewards.js';
-import {quizDay} from '../src/daily-quiz.js';
-import {activateRewards,prepareOutstandingGiftPacks,refillGiftStock,refillEarnedPacks,refillPointPacks,stageRewards} from './rewards.mjs';
+import {activateRewards,prepareOutstandingGiftPacks,refillGiftStock,refillEarnedPacks,stageRewards} from './rewards.mjs';
 import {enableDeviceGames} from './device-games.mjs';
 import {drawStarterSquad} from '../src/starter-squad.js';
 import {finishPendingPacks,tickEconomy} from './economy.mjs';
@@ -109,7 +108,6 @@ async function init() {
   }
   await batch.commit();
   if (initial.data()?.rewardsFrom) await refillEarnedPacks(db,system,initial.data(),random,true);
-  if (initial.data()?.browserPacks) await refillPointPacks(db,initial.data(),random,true);
   console.log('등록할 수 있는 참가 자리 '+count+'개를 준비했습니다.');
 }
 
@@ -282,7 +280,6 @@ async function autoStartSeason() {
     const current=rolled?(await system.get()).data():config.data();
     if(!current?.catalogMaintenance){
       if(current?.deviceGames)await prepareDeviceExchanges(current);
-      if(current?.browserPacks)await refillPointPacks(db,current,random,current.rewardStockDay!==quizDay(Date.now()));
       if(current && !await finishMatchdayRollout(db,system,current,random)){
         if(current.rewardsFrom)await refillEarnedPacks(db,system,current,random)
           .catch(error=>console.warn('보상 팩 보충 실패:',error.message));
@@ -592,7 +589,6 @@ try {
   else if (command==='browser-packs') {
     const config=(await system.get()).data();
     if (!argv.includes('--disable')) {
-      await refillPointPacks(db,config,random,true);
       await finishPendingPacks(db,config);
     }
     await system.update({browserPacks:!argv.includes('--disable')});

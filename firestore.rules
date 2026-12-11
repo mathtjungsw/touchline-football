@@ -77,11 +77,9 @@ service cloud.firestore {
       return !exists(ref) && getAfter(ref).data.kind=='pack' && getAfter(ref).data.committed==request.time;
     }
     function pointClub(uid,old,c) {
-      let seatAfter = getAfter(seat(old.invite)).data;
-      let pack = 'shop-stock-'+string(seatAfter.shopSold);
+      let receipt = getAfter(saleReceipt(uid,c.lastShopId)).data;
       return c.lastShopId is string && c.lastShopId.matches('[a-f0-9-]{36}') &&
-        pointReceipt(uid,c.lastShopId) && c.pastPacks==old.pastPacks.concat([pack]) &&
-        getAfter(saleReceipt(uid,c.lastShopId)).data.pack==pack;
+        pointReceipt(uid,c.lastShopId) && c.pastPacks==old.pastPacks.concat([receipt.pack]);
     }
     function pointWallet(uid,old,c) {
       let id = getAfter(club(uid)).data.lastShopId;
@@ -92,19 +90,28 @@ service cloud.firestore {
       return pointReceipt(uid,id) && old.bids.keys().hasOnly(['1','2']) && available>=0 &&
         c.balance==old.balance-40 && r.available==available && c.ledger==[summary].concat(prior);
     }
+    function legacyPointSource(invite,r) {
+      let stock = get(seat(invite)).data;
+      let pack = 'shop-stock-'+string(stock.shopSold+1);
+      return r.pack==pack && deck(invite,pack).kind=='points' &&
+        getAfter(seat(invite)).data.shopSold==stock.shopSold+1;
+    }
+    function pointSource(invite,id,r) {
+      let sealed = /databases/$(db)/documents/invites/$(invite)/packs/$(r.pack);
+      return r.pack=='shop-'+id ? !exists(sealed) && getAfter(sealed).data.kind=='points' : legacyPointSource(invite,r);
+    }
     function validPackPurchase(uid,id,r) {
       let profile = get(club(uid)).data;
-      let stock = get(seat(profile.invite)).data;
-      let pack = 'shop-stock-'+string(stock.shopSold+1);
-      return config().get('browserPacks',false) && get(seasonDoc(config().seasonId)).data.engine=='5' &&
+      let cfg = config();
+      let now = clockMs();
+      return cfg.get('browserPacks',false) && get(seasonDoc(cfg.seasonId)).data.engine=='5' &&
         (!exists(economyRequest(uid)) || get(economyRequest(uid)).data.status!='pending') &&
         r.keys().hasOnly(['kind','id','label','at','delta','available','pack','committed']) &&
         id.matches('[a-f0-9-]{36}') && r.id==id && r.kind=='pack' && r.label=='일반 카드팩 1개 구매' &&
         r.delta==-40 && r.available is int && r.available>=0 && r.committed==request.time &&
-        r.at is int && r.at>=clockMs()-30000 && r.at<=clockMs()+5000 &&
-        r.pack==pack && deck(profile.invite,pack).kind=='points' &&
+        r.at is int && r.at>=now-30000 && r.at<=now+5000 &&
+        pointSource(profile.invite,id,r) &&
         getAfter(club(uid)).data.lastShopId==id && profile.get('lastShopId','')!=id &&
-        getAfter(seat(profile.invite)).data.shopSold==stock.shopSold+1 &&
         getAfter(wallet(uid)).data.balance==get(wallet(uid)).data.balance-40;
     }
     function saleProof(uid) {
@@ -781,8 +788,18 @@ service cloud.firestore {
         request.resource.data.ownerUid==request.auth.uid && !exists(club(request.auth.uid)) &&
         getAfter(club(request.auth.uid)).data.invite==code;
       match /packs/{id} {
+        function purchasedPack(p,u) {
+          let purchase = getAfter(club(u)).data.lastShopId;
+          let release = config().get('catalogRelease','');
+          return get(club(u)).data.invite==code && id=='shop-'+purchase &&
+            p.keys().hasOnly(['kind','cards']) && p.kind=='points' && p.cards is list && p.cards.size()==3 &&
+            pointReceipt(u,purchase) && getAfter(saleReceipt(u,purchase)).data.pack==id &&
+            (release=='' ? p.cards.hasOnly(grantCatalog()) :
+              releaseTier(release,p.cards[0])!='' && releaseTier(release,p.cards[1])!='' && releaseTier(release,p.cards[2])!='');
+        }
         allow get: if member() && packsOpen() && get(club(request.auth.uid)).data.invite==code &&
           get(club(request.auth.uid)).data.pendingPack==id;
+        allow create: if member() && packsOpen() && purchasedPack(request.resource.data,request.auth.uid);
       }
     }
     match /clubs/{uid} {

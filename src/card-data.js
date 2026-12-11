@@ -3,6 +3,7 @@ import {cardSeason,cardSeasons,catalogRelease,dataset} from './catalog.js';
 export {dataset};
 export const cards=new Map(dataset.cards.map(card=>[card.id,card]));
 const requests=new Map();
+const drawPools=new Map();
 const seasons=new Map(cardSeasons.map(season=>[season.season,season]));
 let releaseActive=true;
 let assetBase;
@@ -66,13 +67,23 @@ export async function loadCardSummaries(ids) {
     })));
 }
 
-export async function loadPackPool(config) {
+export function loadPackPool(config) {
   const enabled=config?.cardSeasons || [cardSeasons[0].season];
-  const lists=await Promise.all(cardSeasons.filter(season=>enabled.includes(season.season)).map(season=>
-    season.detailVersion ? readAsset('cards/'+season.detailVersion+'/draw.json') : Promise.resolve(season.cards)));
-  const pool=lists.flat();
-  return config?.catalogRelease===catalogRelease ? pool :
-    pool.map(card=>card.legacyTier ? {...card,tier:card.legacyTier} : card);
+  const current=config?.catalogRelease===catalogRelease;
+  const key=JSON.stringify([enabled,current]);
+  if(!drawPools.has(key)){
+    const load=Promise.all(cardSeasons.filter(season=>enabled.includes(season.season)).map(season=>
+      season.detailVersion ? readAsset('cards/'+season.detailVersion+'/draw.json') : season.cards))
+      .then(lists=>{
+        const pool=lists.flat();
+        return current ? pool : pool.map(card=>card.legacyTier ? {...card,tier:card.legacyTier} : card);
+      }).catch(error=>{
+        drawPools.delete(key);
+        throw error;
+      });
+    drawPools.set(key,load);
+  }
+  return drawPools.get(key);
 }
 
 export function needsCardDetails(ids) {

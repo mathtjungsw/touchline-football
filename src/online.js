@@ -9,12 +9,13 @@ import {
   Timestamp, updateDoc, where,
 } from 'firebase/firestore';
 import {
-  applyPack,carriedLineup,defaultLineup,expandedEngine,fixtureEngine,LEGACY_ENGINE_VERSION,lineupPolicy,matchState,nextMatchSlot,ONLINE_ROUNDS,planOnlineRound,POSITION_ENGINE_VERSION,roundKickoff,simulateMatch,validateLineup,
+  applyPack,carriedLineup,defaultLineup,expandedEngine,fixtureEngine,LEGACY_ENGINE_VERSION,lineupPolicy,matchState,nextMatchSlot,ONLINE_ROUNDS,planOnlineRound,POSITION_ENGINE_VERSION,roundKickoff,simulateMatch,validateLineup,packFor,ODDS,LEGACY_ODDS,
 } from './game.js';
 import {LEGACY_FORMATIONS} from './formation.js';
 import {decemberPreparationAt,decemberUpgrade,needsDecemberUpgrade,regularResultUpdate,nextSeasonOpening,seasonCompletedAt,advancePlayoff,phaseDue,planRegularRound,playoffResult,regularGameResumeAt,regularSlot,roundDrawTime,seasonMembers} from './league.js';
 import { emulatorProject, firebaseConfig } from './firebase-settings.js';
 import {catalogRelease} from './catalog.js';
+import {loadPackPool} from './card-data.js';
 import {onlineWorkshop} from './workshop-store.js';
 import {contractEnd,contractLineup,quoteRenewal} from './contracts.js';
 import {openGiftPack} from './gift-packs.js';
@@ -133,7 +134,18 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     if (!id) { id=crypto.randomUUID(); localStorage.setItem(key,id); }
     const work=(async()=>{
       try {
-        const pack=await buyPointPack(db,uid,id,now);
+        if(!clockReady || performance.now()-syncAt>TIME_VALID_MS)await syncClock();
+        const settings=config;
+        const odds=settings.catalogRelease?ODDS:LEGACY_ODDS;
+        const random=()=>crypto.getRandomValues(new Uint32Array(1))[0]/0x1_0000_0000;
+        const pack=await buyPointPack(db,uid,id,{
+          clock:now,
+          draw:async()=>{
+            const pool=await loadPackPool(settings);
+            if(activeUid()!==uid)throw Error('구단이 변경됐습니다.');
+            return packFor(pool,random,'',odds);
+          },
+        });
         if (localStorage.getItem(key)===id) localStorage.removeItem(key);
         if (uid===activeUid()) packStatus='미개봉 팩 1개를 받았습니다.';
         return pack;

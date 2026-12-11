@@ -74,8 +74,6 @@ export function resetOpeningSquads(db,resetId,random) {
         if(config.firstLoginPackIds?.includes(id))prepare.push([packs.doc(id),{kind:'first-login',cards:packFor(deck,random)}]);
         if(/^shop-(?:stock-\d+|[a-f0-9-]{36})$/.test(id))mark(packs.doc(id));
       }
-      const remaining=invite.get('shopRemaining')||0, sold=invite.get('shopSold')||0;
-      for(let i=remaining+1;i<=12;i++)prepare.push([packs.doc('shop-stock-'+(sold+i)),{kind:'points',cards:packFor(deck,random)}]);
     }
     if(remove.size+prepare.length+states.length*5+3>500)throw Error('초기화할 기록이 한 번에 처리할 수 있는 범위를 넘었습니다.');
     for(const ref of remove.values())tx.delete(ref);
@@ -89,7 +87,7 @@ export function resetOpeningSquads(db,resetId,random) {
       tx.set(club.ref,{name,owner,nextName,nextOwner,invite,createdAt,startingIds,owned:startingIds,
         tickets:0,receiptIds:[],pastPacks:[],pendingPack:'',squadResetId:resetId,
         lineupHead:{season:config.seasonId,entry:entry.id,ids:lineup.ids}});
-      tx.update(invites.get(invite).ref,{startingIds,shopRemaining:12});
+      tx.update(invites.get(invite).ref,{startingIds});
       members[uid]={...members[uid],startingIds};
       versionFor(tx,db,uid,startingIds,null);
     }

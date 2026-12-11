@@ -14,23 +14,6 @@ const drawDeck=config=>{
   return config.catalogRelease?deck:deck.map(card=>card.legacyTier?{...card,tier:card.legacyTier}:card);
 };
 
-export async function refillPointPacks(db,config,random,initial=false) {
-  const seats=db.collection('invites');
-  const snapshot=await (initial ? seats.where('ownerUid','!=','') : seats.where('shopRemaining','<=',4)).select('shopRemaining','ownerUid').get();
-  const deck=drawDeck(config);
-  for (const {ref} of snapshot.docs.filter(s=>s.get('ownerUid'))) {
-    await db.runTransaction(async tx=>{
-      const seat=(await tx.get(ref)).data();
-      const remaining=seat.shopRemaining??0, sold=seat.shopSold??0;
-      if (remaining>4) return;
-      for (let i=remaining+1;i<=12;i++) {
-        tx.create(ref.collection('packs').doc('shop-stock-'+(sold+i)),{kind:'points',cards:packFor(deck,random,'',odds(config))});
-      }
-      tx.update(ref,{shopRemaining:12,shopSold:sold});
-    });
-  }
-}
-
 export async function refillEarnedPacks(db,system,config,random,force=false) {
   const day=quizDay(Date.now());
   if (!force && !config.rewardsFrom) return;
