@@ -1382,23 +1382,26 @@ service cloud.firestore {
       }
       match /results/{mid} {
         function directSide(c,uid,index){
-          let h=getAfter(book(uid)).data;
-          return h.sid==sid && h.mid==mid && h.seq==c.sequence[index];
+          return getAfter(book(uid)).data=={'sid':sid,'mid':mid,'seq':c.sequence[index]};
         }
         function validDevice(c,f){
           let l=get(deviceLock(sid)).data;
-          return member() && deviceOn() && !config().get('deviceGamesPaused',false) && current(sid) && c.device==1 && c.engine=='5' && c.generation==l.generation &&
-            l.uid==request.auth.uid && c.tab==l.tab && l.get('mid',mid)==mid && l.until>=clockMs() && c.settledAt==request.time &&
+          let cfg=config();
+          let at=clockMs();
+          let kickoff=f.kickoff;
+          return member() && cfg.get('deviceGames',false) && !cfg.get('deviceGamesPaused',false) && cfg.seasonId==sid &&
+            c.engine=='5' && c.generation==l.generation && l.uid==request.auth.uid && c.tab==l.tab && l.get('mid',mid)==mid &&
+            l.until>=at && c.settledAt==request.time &&
             c.keys().hasOnly(['home','away','kickoff','homeLineup','awayLineup','engine','homeGoals','awayGoals','shots','homePossession',
               'events','moves','settledAt','tab','kicks','lineupPolicy','growth','enhancements','versions','device','generation','loans','sequence','broadcastAt','stats','movementVersion']) &&
             (!('stats' in c) || (c.stats is list && c.stats.size()<=80)) &&
-            c.home==f.home && c.away==f.away && c.kickoff==f.kickoff && f.kickoff<=clockMs() &&
-            c.broadcastAt>=f.kickoff && c.broadcastAt<=clockMs()+3000 && (c.broadcastAt==f.kickoff || c.broadcastAt<=f.kickoff+600000) &&
+            c.home==f.home && c.away==f.away && c.kickoff==kickoff && kickoff<=at &&
+            c.broadcastAt>=kickoff && c.broadcastAt<=at+3000 && c.broadcastAt<=kickoff+600000 &&
             c.homeGoals is int && c.homeGoals>=0 && c.homeGoals<=40 && c.awayGoals is int && c.awayGoals>=0 && c.awayGoals<=40 &&
             c.moves is string && c.moves.size()<=12000 && c.events is list && c.events.size()<=40 &&
             c.homePossession is int && c.homePossession>=0 && c.homePossession<=100 && c.shots is list && c.shots.size()==2 &&
             c.versions is list && c.versions.size()==2 && c.sequence is list && c.sequence.size()==2 &&
-            c.loans.home is list && c.loans.away is list && replayLineup(c.homeLineup) && replayLineup(c.awayLineup) &&
+            c.loans.home is list && c.loans.away is list && replayLineup(c.homeLineup,false) && replayLineup(c.awayLineup,false) &&
             validShootout(c,f) && counted(c,f) && directSide(c,c.home,0) && directSide(c,c.away,1);
         }
         allow create: if request.resource.data.get('device',0)==1 && validDevice(request.resource.data,matchFixture(sid,mid));
@@ -1437,22 +1440,25 @@ service cloud.firestore {
               c.kickoff>=config().get('trainingEffectiveAt',9000000000000))) &&
             (c.engine!='3' || (lineupShape(c.homeLineup) && lineupShape(c.awayLineup) &&
               lineupFields(c.homeLineup,false) && lineupFields(c.awayLineup,false))) &&
-            (c.engine!='4' || (replayLineup(c.homeLineup) && replayLineup(c.awayLineup))) &&
+            (c.engine!='4' || (replayLineup(c.homeLineup,true) && replayLineup(c.awayLineup,true))) &&
             validShootout(c,f) && counted(c,f);
         }
-        function replayLineup(l) {
+        // Detailed tactical settings are checked on lineup submission. The replay renderer
+        // normalizes them, so device results only need bounded shapes for those fields.
+        function replayLineup(l,strict) {
           return lineupShape(l) && l.keys().hasOnly(['formation','tactic','ids','mentality','cells','roles','instructions']) &&
             l.formation in ['4-4-2','4-3-3','4-2-3-1','3-5-2','3-4-3','4-1-4-1','4-4-2 다이아몬드','5-3-2','5-4-1'] &&
             l.ids.join(',').size()<=600 &&
-            (!('cells' in l) || (l.cells is list && l.cells.size()==11 && l.cells.toSet().size()==11 && l.cells[0]==35 &&
-              l.cells.join(',').matches('35(,([0-9]|[12][0-9]|3[0-4])){10}'))) &&
-            (!('roles' in l) || replayRoles(l.roles)) &&
-            (!('instructions' in l) || (l.instructions is map && l.instructions.keys().hasOnly(['transition','width','pressure','tempo','corner']) &&
-              l.instructions.values().hasOnly(['공격 성향 따름','즉시 압박','대형 복귀','좁게','보통','넓게','전방','중원','우리 진영',
-                '느리게','빠르게','짧게','가까운 골대','먼 골대'])));
+            (!('cells' in l) || (l.cells is list && l.cells.size()==11 && (!strict ||
+              (l.cells.toSet().size()==11 && l.cells[0]==35 && l.cells.join(',').matches('35(,([0-9]|[12][0-9]|3[0-4])){10}'))))) &&
+            (!('roles' in l) || (strict ? replayRoles(l.roles) : l.roles is list && l.roles.size()==11)) &&
+            (!('instructions' in l) || (l.instructions is map &&
+              (strict ? l.instructions.keys().hasOnly(['transition','width','pressure','tempo','corner']) &&
+                l.instructions.values().hasOnly(['공격 성향 따름','즉시 압박','대형 복귀','좁게','보통','넓게','전방','중원','우리 진영',
+                '느리게','빠르게','짧게','가까운 골대','먼 골대']) : l.instructions.size()<=5)));
         }
         allow read: if member();
-        allow create: if member() && current(sid) &&
+        allow create: if request.resource.data.get('device',0)!=1 && member() && current(sid) &&
           settled(request.resource.data,matchFixture(sid,mid),get(lease(sid,mid)).data);
       }
       match /table/{uid} {

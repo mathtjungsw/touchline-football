@@ -155,7 +155,10 @@ test('regular settlement writes compact counts and replaying the commit cannot c
   const env=await makeEnv();
   try{
     await env.clearFirestore();
-    const data=cardSeasons[0].cards,cards=new Map(data.map(c=>[c.id,c])),starters=createStarter(data),lineup=defaultLineup(starters,cards);
+    const data=cardSeasons[0].cards,cards=new Map(data.map(c=>[c.id,c])),starters=createStarter(data);
+    const lineup={...defaultLineup(starters,cards),cells:[35,28,30,32,34,15,17,19,21,2,4],
+      roles:Array(11).fill('기본'),
+      instructions:{transition:'즉시 압박',width:'넓게',pressure:'전방',tempo:'빠르게',corner:'짧게'}};
     const start=Date.now()-240000,fixture={id:'r1m1',round:1,home:'a',away:'b',kickoff:start};
     const active={...newOnlineSeason(1,start,start),engine:'5',movementVersion:2,tableFormat:2,regularGames:{},pending:1,fixtures:[fixture],byMatch:{r1m1:fixture}};
     const db=env.authenticatedContext('a').firestore();
@@ -168,12 +171,15 @@ test('regular settlement writes compact counts and replaying the commit cannot c
       b.set(doc(adm,'system/league'),{deviceGames:true,seasonId:'s1',starterIds:starters});b.set(doc(adm,'seasons/s1'),active);
       await b.commit();
     });
-    const params={active,fixture,db,uid:'a',tab:'test',now:Date.now,cards,starters,loadDetails:async()=>{},growth:async()=>({}),findLineup:async()=>lineup,observed:Date.now()};
+    const params={active,fixture,db,uid:'a',tab:'test',now:Date.now,cards,starters,loadDetails:async()=>{},growth:async()=>({}),findLineup:async()=>lineup,observed:start+30000};
     assert.ok(await settleDeviceGame(params));assert.ok(await settleDeviceGame(params));
     const s=(await getDoc(doc(db,'seasons/s1'))).data();
     assert.deepEqual(s.regularGames,{a:{p:1,lastMatch:'r1m1'},b:{p:1,lastMatch:'r1m1'}});
     assert.equal((await getDoc(doc(db,'seasons/s1/table/a'))).exists(),false);
-    assert.equal((await getDoc(doc(db,'seasons/s1/results/r1m1'))).get('movementVersion'),2);
+    const saved=(await getDoc(doc(db,'seasons/s1/results/r1m1'))).data();
+    assert.equal(saved.movementVersion,2);
+    assert.deepEqual(saved.homeLineup.roles,lineup.roles);
+    assert.deepEqual(saved.awayLineup.instructions,lineup.instructions);
     await assertFails(updateDoc(doc(db,'seasons/s1'),{regularGames:{}}));
   }finally{await env.cleanup();}
 });
