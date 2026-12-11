@@ -12,7 +12,7 @@ import {
   applyPack,carriedLineup,defaultLineup,expandedEngine,fixtureEngine,LEGACY_ENGINE_VERSION,lineupPolicy,matchState,nextMatchSlot,ONLINE_ROUNDS,planOnlineRound,POSITION_ENGINE_VERSION,roundKickoff,simulateMatch,validateLineup,
 } from './game.js';
 import {LEGACY_FORMATIONS} from './formation.js';
-import {regularResultUpdate,nextSeasonOpening,seasonCompletedAt,advancePlayoff,phaseDue,planRegularRound,playoffResult,regularGameResumeAt,regularSlot,roundDrawTime,seasonMembers} from './league.js';
+import {decemberPreparationAt,decemberUpgrade,needsDecemberUpgrade,regularResultUpdate,nextSeasonOpening,seasonCompletedAt,advancePlayoff,phaseDue,planRegularRound,playoffResult,regularGameResumeAt,regularSlot,roundDrawTime,seasonMembers} from './league.js';
 import { emulatorProject, firebaseConfig } from './firebase-settings.js';
 import {catalogRelease} from './catalog.js';
 import {onlineWorkshop} from './workshop-store.js';
@@ -225,6 +225,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     if (!season) return canOpen();
     if(canRoll())return true;
     if (season.closedAt) return false;
+    if (now()>=decemberPreparationAt && needsDecemberUpgrade(season)) return true;
     if (season.format>=2) return (season.phase==='regular' && !season.regularEnd && roundDrawTime(season,regularSlot(season,members))<=now()) ||
       (phaseDue(season,now()) && season.fixtures.every(game=>game.cancelled || matchState(game,resultMap[game.id],now())==='past'));
     return season.rolling && season.published<season.rounds && season.nextAt<=now();
@@ -511,7 +512,9 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
         if (currentSeason.closedAt) return null;
         const time = now();
         let change;
-        if (currentSeason.phase==='regular' && !currentSeason.regularEnd && roundDrawTime(currentSeason,regularSlot(currentSeason,registered))<=time) {
+        if(time>=decemberPreparationAt && needsDecemberUpgrade(currentSeason)){
+          change=decemberUpgrade(currentSeason);
+        } else if (currentSeason.phase==='regular' && !currentSeason.regularEnd && roundDrawTime(currentSeason,regularSlot(currentSeason,registered))<=time) {
           change=planRegularRound(currentSeason,registered);
         } else if (phaseDue(currentSeason,time)) {
           change=advancePlayoff(currentSeason,currentTeams(currentSeason,registered),resultMap,time);

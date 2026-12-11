@@ -12,7 +12,8 @@ const DAY = 24 * HOUR;
 const SEOUL = 9 * HOUR;
 const HOME_AWAY_LIMIT = 2;
 export const playoffName = {8:'8강',4:'준결승',2:'결승'};
-export const decemberResumeAt=Date.parse('2026-12-11T17:00:00+09:00');
+export const decemberPreparationAt=Date.parse('2026-12-11T17:00:00+09:00');
+export const decemberResumeAt=Date.parse('2026-12-11T18:00:00+09:00');
 const decemberPauseAt=Date.parse('2026-12-11T10:00:00+09:00');
 const decemberOpening=Date.parse('2026-12-11T08:00:00+09:00');
 
@@ -67,7 +68,27 @@ export function memberTime(member) {
 
 export function regularGameResumeAt(season) {
   return season?.id==='s1' && season.firstKickoff===decemberOpening && season.phase==='regular' &&
-    season.nextAt>=decemberPauseAt && season.nextAt<decemberResumeAt ? decemberResumeAt : 0;
+    season.nextAt>=decemberPauseAt && season.nextAt<=decemberResumeAt ? decemberResumeAt : 0;
+}
+
+export function needsDecemberUpgrade(s){
+  return !!regularGameResumeAt(s) && !s.closedAt && s.engine==='5' && s.published===2 &&
+    (s.movementVersion!==2 || s.tableFormat!==2);
+}
+
+export function decemberUpgrade(s){
+  if(!needsDecemberUpgrade(s))return null;
+  const ids=s.scoreIds||[];
+  if(s.pending!==0 || ids.length!==s.fixtures.length || new Set(ids).size!==ids.length)
+    throw Error('확정된 오전 경기 기록을 확인해 주세요.');
+  const regularGames={};
+  for(const mid of ids){
+    const f=s.byMatch[mid];
+    if(!f || f.id!==mid || f.cancelled || f.playoff || f.kickoff>=decemberPauseAt)
+      throw Error('오전 경기 대진과 확정 기록이 다릅니다.');
+    for(const uid of [f.home,f.away])regularGames[uid]={p:(regularGames[uid]?.p||0)+1,lastMatch:mid};
+  }
+  return {nextAt:decemberResumeAt,tableFormat:2,movementVersion:2,regularGames};
 }
 
 export function regularSlot(season,members) {

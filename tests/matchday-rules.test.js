@@ -13,14 +13,14 @@ import {stageCardRelease,stageSeasonRegistry} from '../tools/card-release.mjs';
 import {refillEarnedPacks,refillGiftStock} from '../tools/rewards.mjs';
 import {cardSeasons,catalogRelease} from '../src/catalog.js';
 import {defaultLineup,createStarter} from '../src/game.js';
-import {newOnlineSeason} from '../src/league.js';
+import {decemberPreparationAt,decemberResumeAt,decemberUpgrade,newOnlineSeason,planRegularRound} from '../src/league.js';
 import {settleDeviceGame} from '../src/device-settlement.js';
-import {finishMatchdayRollout} from '../tools/matchday-rollout.mjs';
-import {decemberResumeAt} from '../src/league.js';
+import {finishMatchdayRollout,prepareDecemberSeason} from '../tools/matchday-rollout.mjs';
 
 const projectId='demo-touchline-matchday';
 process.env.FIRESTORE_EMULATOR_HOST='127.0.0.1:8280';
-const makeEnv=()=>initializeTestEnvironment({projectId,firestore:{host:'127.0.0.1',port:8280,rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')}});
+const productionRules=readFileSync(new URL('../firestore.rules',import.meta.url),'utf8');
+const makeEnv=(rules=productionRules)=>initializeTestEnvironment({projectId,firestore:{host:'127.0.0.1',port:8280,rules}});
 test('catalog resumes, gifts reserve privately and reward replenishment only visits an active seat',async()=>{
   const env=await makeEnv(),app=initializeApp({projectId},'matchday-pack'),admin=getFirestore(app);
   try{
@@ -62,11 +62,65 @@ test('catalog resumes, gifts reserve privately and reward replenishment only vis
     await assertFails(updateDoc(doc(db,gift.path),{opened:5,remaining:5}));
     assert.ok(await stageCardRelease(admin)>0);
     assert.equal(await stageCardRelease(admin),0);
-    assert.equal(await finishMatchdayRollout(admin,settings,config,Math.random,decemberResumeAt-1),false);
-    assert.equal(await finishMatchdayRollout(admin,settings,config,Math.random,decemberResumeAt),true);
+    assert.equal(await finishMatchdayRollout(admin,settings,config,Math.random,decemberPreparationAt-1),false);
+    assert.equal(await finishMatchdayRollout(admin,settings,config,Math.random,decemberPreparationAt),true);
     const ready=(await settings.get()).data();
     assert.equal(ready.matchdayStockV1,true);
     assert.equal(await finishMatchdayRollout(admin,settings,ready,Math.random,decemberResumeAt+60000),false);
+  }finally{await env.cleanup();await deleteApp(app);}
+});
+test('December cutover verifies all seven legacy rows and schedules the next match at 18:00 with movement version two',async()=>{
+  const rules=productionRules.replace('function clockMs() { return request.time.toMillis(); }','function clockMs() { return request.auth.token.testClock; }');
+  assert.notEqual(rules,productionRules);
+  const env=await makeEnv(rules),app=initializeApp({projectId},'december-season'),admin=getFirestore(app);
+  try{
+    await env.clearFirestore();
+    const opening=Date.parse('2026-12-11T08:00:00+09:00');
+    const members=Object.fromEntries(Array.from('abcdefg',(uid,i)=>[uid,{at:Timestamp.fromMillis(opening+(i<5?-1:1)*60000)}]));
+    let season={...newOnlineSeason(1,opening-3600000,opening),engine:'5'};
+    for(let i=0;i<2;i++)season={...season,...planRegularRound(season,members),pending:0};
+    season.scoreIds=season.fixtures.map(f=>f.id);
+    const patch=decemberUpgrade(season),rows=patch.regularGames;
+    assert.equal(Object.keys(rows).length,7);
+    assert.equal(Object.values(rows).reduce((n,row)=>n+row.p,0),10);
+    assert.throws(()=>decemberUpgrade({...season,pending:1}));
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const adm=ctx.firestore(),b=writeBatch(adm);
+      b.set(doc(adm,'system/league'),{seasonId:'s1',deviceGames:true});
+      b.set(doc(adm,'system/roster'),{members});b.set(doc(adm,'clubs/a'),{name:'a'});
+      b.set(doc(adm,'seasons/s1'),season);
+      for(const [uid,row] of Object.entries(rows))b.set(doc(adm,'seasons/s1/table/'+uid),row);
+      await b.commit();
+    });
+    const db=env.authenticatedContext('a',{testClock:decemberPreparationAt}).firestore(),ref=doc(db,'seasons/s1');
+    const changed=structuredClone(rows);changed.g.p++;
+    await assertFails(updateDoc(ref,{...patch,regularGames:changed}));
+    await assertFails(updateDoc(ref,{...patch,nextAt:decemberPreparationAt}));
+    await assertFails(updateDoc(ref,{...patch,fixtures:[]}));
+    await updateDoc(ref,patch);
+    const saved=(await getDoc(ref)).data(),next=planRegularRound(saved,members);
+    assert.deepEqual(saved.scoreIds,season.scoreIds);assert.deepEqual(saved.fixtures,season.fixtures);
+    assert.equal(saved.movementVersion,2);assert.equal(saved.tableFormat,2);
+    assert.equal(decemberUpgrade(saved),null);
+    assert.ok(next.roundFixtures.every(f=>f.kickoff===decemberResumeAt));
+    const seasonRef=admin.doc('seasons/s1');
+    await seasonRef.set(season);
+    assert.equal(await prepareDecemberSeason(admin,seasonRef),true);
+    assert.equal(await prepareDecemberSeason(admin,seasonRef),false);
+    assert.deepEqual((await seasonRef.get()).get('regularGames'),rows);
+    function publishRound(client){
+      const batch=writeBatch(client);
+      for(const f of next.roundFixtures)batch.set(doc(client,'seasons/s1/fixtures/'+f.id),f);
+      batch.update(doc(client,'seasons/s1'),next);
+      return batch.commit();
+    }
+    await assertFails(publishRound(db));
+    const kickoffClient=env.authenticatedContext('b',{testClock:decemberResumeAt}).firestore();
+    await env.withSecurityRulesDisabled(ctx=>setDoc(doc(ctx.firestore(),'clubs/b'),{name:'b'}));
+    await publishRound(kickoffClient);
+    const published=(await seasonRef.get()).data();
+    assert.equal(published.nextAt,decemberResumeAt+3600000);
+    assert.equal(published.published,3);
   }finally{await env.cleanup();await deleteApp(app);}
 });
 test('regular settlement writes compact counts and replaying the commit cannot consume a second match',async()=>{

@@ -7,7 +7,7 @@ import {
   carriedLineup,createStarter,defaultLineup,FORMATION_ENGINE_VERSION,EXCHANGES_PER_POSITION,LEGACY_ODDS,ODDS,lineupPolicy,LIVE_MS,MILESTONES,packFor,
   POSITIONS,roundKickoff,seasonFinished,simulateMatch,validateLineup,
 } from '../src/game.js';
-import {addSeasonTitles,decemberResumeAt,matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,planRegularRound,playoffResult,regularGameResumeAt,regularSlot,roundDrawTime,seasonCompletedAt,seasonMembers,seasonTitleWinners} from '../src/league.js';
+import {addSeasonTitles,decemberPreparationAt,decemberResumeAt,matchWinner,needsDecemberUpgrade,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,planRegularRound,playoffResult,regularGameResumeAt,regularSlot,roundDrawTime,seasonCompletedAt,seasonMembers,seasonTitleWinners} from '../src/league.js';
 import {availableCards,cardSeasons,dataset,originalSeason} from '../src/catalog.js';
 import {matchRewardIds} from '../src/earned-rewards.js';
 import {quizDay} from '../src/daily-quiz.js';
@@ -16,7 +16,7 @@ import {enableDeviceGames} from './device-games.mjs';
 import {drawStarterSquad} from '../src/starter-squad.js';
 import {finishPendingPacks,tickEconomy} from './economy.mjs';
 import {activateCardRelease,stageCardRelease,stageSeasonRegistry} from './card-release.mjs';
-import {finishMatchdayRollout} from './matchday-rollout.mjs';
+import {finishMatchdayRollout,prepareDecemberSeason} from './matchday-rollout.mjs';
 import {resetOpeningSquads} from './opening-reset.mjs';
 import {activateFirstLoginPacks,prepareFirstLoginPacks} from './first-login-packs.mjs';
 
@@ -294,12 +294,15 @@ async function autoStartSeason() {
 
 async function publishResumedRound(config) {
   const now=Date.now();
-  if(config.seasonId!=='s1' || now<decemberResumeAt || now>=decemberResumeAt+24*3600000)return;
+  if(config.seasonId!=='s1' || now<decemberPreparationAt || now>=decemberResumeAt+24*3600000)return;
   const ref=db.doc('seasons/'+config.seasonId);
-  if(!regularGameResumeAt((await ref.get()).data()))return;
+  const snapshot=(await ref.get()).data();
+  if(!regularGameResumeAt(snapshot))return;
+  if(needsDecemberUpgrade(snapshot))await prepareDecemberSeason(db,ref);
+  if(now<decemberResumeAt)return;
   await db.runTransaction(async tx=>{
     const active=(await tx.get(ref)).data();
-    if(!regularGameResumeAt(active) || active.closedAt)return;
+    if(!regularGameResumeAt(active) || active.closedAt || needsDecemberUpgrade(active))return;
     const members=(await tx.get(db.doc('system/roster'))).get('members')||{};
     const change=planRegularRound(active,members);
     if(!change)return;

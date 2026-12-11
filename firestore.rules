@@ -1144,16 +1144,34 @@ service cloud.firestore {
           (n<5 || completeCount(ids[4],counts)) && (n<6 || completeCount(ids[5],counts)) &&
           (n<7 || completeCount(ids[6],counts)) && (n<8 || completeCount(ids[7],counts));
       }
-      // 2026-12-11 KST: move season 1's first pending round after the quota break to 17:00.
+      // Season 1 resumes at 18:00 KST. Its completed morning fixtures stay immutable.
       function scheduledRegularAt(old) {
         let at = old.nextAt;
-        return sid=='s1' && old.firstKickoff==1796943600000 && at>=1796950800000 && at<1796976000000 ? 1796976000000 : at;
+        return sid=='s1' && old.firstKickoff==1796943600000 && at>=1796950800000 && at<1796979600000 ? 1796979600000 : at;
+      }
+      function decemberRow(games,uid){
+        return games[uid]==get(table(sid,uid)).data;
+      }
+      function validDecemberUpgrade(c,old){
+        let teams=old.counts.keys();
+        let games=c.regularGames;
+        return sid=='s1' && old.firstKickoff==1796943600000 && old.engine=='5' &&
+          old.phase=='regular' && old.published==2 && old.pending==0 && old.scoreIds.size()==old.fixtures.size() &&
+          old.get('tableFormat',1)==1 && c.tableFormat==2 && c.movementVersion==2 &&
+          old.nextAt>=1796950800000 && old.nextAt<=1796979600000 && c.nextAt==1796979600000 &&
+          changes(['nextAt','tableFormat','movementVersion','regularGames']) && games.keys().toSet()==teams.toSet() &&
+          teams.size()>=2 && teams.size()<=8 && decemberRow(games,teams[0]) && decemberRow(games,teams[1]) &&
+          (teams.size()<3 || decemberRow(games,teams[2])) && (teams.size()<4 || decemberRow(games,teams[3])) &&
+          (teams.size()<5 || decemberRow(games,teams[4])) && (teams.size()<6 || decemberRow(games,teams[5])) &&
+          (teams.size()<7 || decemberRow(games,teams[6])) && (teams.size()<8 || decemberRow(games,teams[7]));
       }
       function appendRegular(c,old) {
         let at = c.roundFixtures[0].kickoff;
         let members = get(roster()).data.members;
         let cutoff = regularCutoff(old,at);
         return old.phase=='regular' && old.regularEnd==0 && cutoff<=clockMs() &&
+          (sid!='s1' || old.firstKickoff!=1796943600000 || at!=1796979600000 || old.engine!='5' ||
+            (old.get('tableFormat',1)==2 && old.get('movementVersion',1)==2)) &&
           (old.published==0 ? at>=scheduledRegularAt(old) : at==scheduledRegularAt(old)) &&
           changes(['published','nextAt','fixtures','roundFixtures','byMatch','pending','founders','counts','byeSlots',
             'regularEnd','activeIds','pairCounts','requiredPlayed']) &&
@@ -1249,7 +1267,7 @@ service cloud.firestore {
       }
       function onlineSeasonUpdate(c,old) {
         return old.get('closedAt',0)==0 && old.get('closingAt',0)==0 &&
-          (c.published==old.published ?
+          (c.get('tableFormat',1)!=old.get('tableFormat',1) ? validDecemberUpgrade(c,old) : c.published==old.published ?
             (c.phase=='finished' ? endPlayoff(c,old) : trackResult(c,old)) :
             (c.playoff==0 ? appendRegular(c,old) : appendPlayoff(c,old)));
       }

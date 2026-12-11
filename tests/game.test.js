@@ -28,9 +28,9 @@ const data=dataset.cards;
 const cards=new Map(data.map(card=>[card.id,card]));
 const starter=createStarter(data);
 
-test('December 11 break moves the next regular round to 17:00 without changing past games',()=>{
+test('December 11 resumes at 18:00, ends at 22:00 and continues at 08:00 the next morning',()=>{
   const opening=Date.parse('2026-12-11T08:00:00+09:00');
-  const resume=Date.parse('2026-12-11T17:00:00+09:00');
+  const resume=Date.parse('2026-12-11T18:00:00+09:00');
   const members=Object.fromEntries(['a','b','c','d'].map(id=>[id,{at:{toMillis:()=>opening-3600000}}]));
   let active=newOnlineSeason(1,opening-3600000,opening);
   active={...active,...planRegularRound(active,members)};
@@ -45,6 +45,11 @@ test('December 11 break moves the next regular round to 17:00 without changing p
   assert.equal(resumed.nextAt,resume+3600000);
   assert.equal(regularGameResumeAt({...active,...resumed}),0);
   assert.equal(regularSlot({...active,id:'s2'},members),active.nextAt);
+  let slot=resume;
+  const evening=[];
+  for(let i=0;i<5;i++){evening.push(slot);slot=nextOnlineSlot(slot);}
+  assert.deepEqual(evening.map(at=>new Date(at+9*3600000).getUTCHours()),[18,19,20,21,22]);
+  assert.equal(slot,Date.parse('2026-12-12T08:00:00+09:00'));
 });
 
 test('opening draw freezes registered clubs half an hour before kickoff',()=>{
