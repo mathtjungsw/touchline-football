@@ -1099,12 +1099,17 @@ service cloud.firestore {
           (n<5 || completeCount(ids[4],counts)) && (n<6 || completeCount(ids[5],counts)) &&
           (n<7 || completeCount(ids[6],counts)) && (n<8 || completeCount(ids[7],counts));
       }
+      // 2026-12-11 KST: move season 1's first pending round after the quota break to 17:00.
+      function scheduledRegularAt(old) {
+        let at = old.nextAt;
+        return sid=='s1' && old.firstKickoff==1796943600000 && at>=1796950800000 && at<1796976000000 ? 1796976000000 : at;
+      }
       function appendRegular(c,old) {
         let at = c.roundFixtures[0].kickoff;
         let members = get(roster()).data.members;
         let cutoff = regularCutoff(old,at);
         return old.phase=='regular' && old.regularEnd==0 && cutoff<=clockMs() &&
-          (old.published==0 ? at>=old.nextAt : at==old.nextAt) &&
+          (old.published==0 ? at>=scheduledRegularAt(old) : at==scheduledRegularAt(old)) &&
           changes(['published','nextAt','fixtures','roundFixtures','byMatch','pending','founders','counts','byeSlots',
             'regularEnd','activeIds','pairCounts','requiredPlayed']) &&
           scheduleShape(c,old,at) && c.nextAt==at+onlineGap(at) &&

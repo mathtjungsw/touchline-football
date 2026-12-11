@@ -7,7 +7,7 @@ import {
   carriedLineup,createStarter,defaultLineup,FORMATION_ENGINE_VERSION,EXCHANGES_PER_POSITION,LEGACY_ODDS,ODDS,lineupPolicy,LIVE_MS,MILESTONES,packFor,
   POSITIONS,roundKickoff,seasonFinished,simulateMatch,validateLineup,
 } from '../src/game.js';
-import {addSeasonTitles,matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,planRegularRound,playoffResult,regularSlot,roundDrawTime,seasonCompletedAt,seasonMembers,seasonTitleWinners} from '../src/league.js';
+import {addSeasonTitles,decemberResumeAt,matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,planRegularRound,playoffResult,regularGameResumeAt,regularSlot,roundDrawTime,seasonCompletedAt,seasonMembers,seasonTitleWinners} from '../src/league.js';
 import {availableCards,cardSeasons,dataset,originalSeason} from '../src/catalog.js';
 import {matchRewardIds} from '../src/earned-rewards.js';
 import {activateRewards,refillEarnedPacks,refillPointPacks,stageRewards} from './rewards.mjs';
@@ -265,6 +265,7 @@ async function prepareDeviceExchanges(config) {
 async function autoStartSeason() {
   const config=await system.get();
   if(config.get('openingDrawSeason') && config.get('openingDrawSeason')===config.get('seasonId'))await publishOpeningDraw(config.data());
+  await publishResumedRound(config.data());
   try {
     await tickEconomy(db,config.data());
     await rollCompletedSeason(config.data());
@@ -277,6 +278,22 @@ async function autoStartSeason() {
         .catch(error=>console.warn('보상 팩 보충 실패:',error.message));
     }
   }
+}
+
+async function publishResumedRound(config) {
+  const now=Date.now();
+  if(config.seasonId!=='s1' || now<decemberResumeAt || now>=decemberResumeAt+24*3600000)return;
+  const ref=db.doc('seasons/'+config.seasonId);
+  if(!regularGameResumeAt((await ref.get()).data()))return;
+  await db.runTransaction(async tx=>{
+    const active=(await tx.get(ref)).data();
+    if(!regularGameResumeAt(active) || active.closedAt)return;
+    const members=(await tx.get(db.doc('system/roster'))).get('members')||{};
+    const change=planRegularRound(active,members);
+    if(!change)return;
+    for(const fixture of change.roundFixtures)tx.create(ref.collection('fixtures').doc(fixture.id),fixture);
+    tx.update(ref,change);
+  },{maxAttempts:2});
 }
 
 async function publishOpeningDraw(config) {

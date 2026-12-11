@@ -1049,6 +1049,9 @@ function renderLeague() {
   const results=state.archive?.results || state.results;
   const now=store.clock();
   const archived=!!state.archive;
+  const resumeAt=!archived && season?.resumeAt;
+  q('#tl-round-resume').hidden=!resumeAt;
+  if(resumeAt)q('#tl-round-resume').textContent='경기 일시 중단 · 다음 라운드 '+dateTime(resumeAt)+' 재개';
   const hasPlayoffs = season?.format>=2;
   const showPlayoffs = hasPlayoffs && state.leagueTab==='playoffs';
   const showLeaders = !!season && state.leagueTab==='leaders';

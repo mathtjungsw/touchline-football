@@ -12,7 +12,7 @@ import {
   applyPack,carriedLineup,defaultLineup,expandedEngine,fixtureEngine,LEGACY_ENGINE_VERSION,lineupPolicy,matchState,nextMatchSlot,ONLINE_ROUNDS,planOnlineRound,POSITION_ENGINE_VERSION,roundKickoff,simulateMatch,validateLineup,
 } from './game.js';
 import {LEGACY_FORMATIONS} from './formation.js';
-import {nextSeasonOpening,seasonCompletedAt,advancePlayoff,phaseDue,planRegularRound,playoffResult,regularSlot,roundDrawTime,seasonMembers} from './league.js';
+import {nextSeasonOpening,seasonCompletedAt,advancePlayoff,phaseDue,planRegularRound,playoffResult,regularGameResumeAt,regularSlot,roundDrawTime,seasonMembers} from './league.js';
 import { emulatorProject, firebaseConfig } from './firebase-settings.js';
 import {catalogRelease} from './catalog.js';
 import {onlineWorkshop} from './workshop-store.js';
@@ -237,7 +237,8 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       const admitted=new Set(teams.map(team=>team.id));
       const waitingTeams=Object.entries(members).filter(([id])=>!admitted.has(id))
         .map(([id,member])=>({id,name:namesFor(member).name}));
-      return {...season,teams,waitingTeams,nextAt:plannedRound?.roundFixtures[0].kickoff || season.nextAt,
+      const resumeAt=regularGameResumeAt(season);
+      return {...season,teams,waitingTeams,resumeAt,nextAt:plannedRound?.roundFixtures[0].kickoff || resumeAt || season.nextAt,
         fixtures:plannedRound?.fixtures || season.fixtures,byeSlots:plannedRound?.byeSlots || season.byeSlots};
     }
     const teams = teamsFor(members,roundKickoff(season.firstKickoff,season.rounds-1));

@@ -7,7 +7,7 @@ import {
   scoreAt, seasonFinished, simulateMatch, slots, standings, swapStarters, validateLineup,
 } from '../src/game.js';
 import {createLocalStore,packOptions} from '../src/local.js';
-import {roundDrawTime} from '../src/league.js';
+import {regularGameResumeAt,roundDrawTime} from '../src/league.js';
 import {addSeasonTitles,advancePlayoff,bracketRounds,matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,planRegularRound,playoffResult,regularSlot,seasonCompletedAt,seasonTitleWinners} from '../src/league.js';
 import {buildScene,sceneAt} from '../src/scene.js';
 import {FORMATIONS,legalCells,lineupSlots,moveLineupSlot,nearbyCells} from '../src/formation.js';
@@ -27,6 +27,25 @@ const dataset=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',imp
 const data=dataset.cards;
 const cards=new Map(data.map(card=>[card.id,card]));
 const starter=createStarter(data);
+
+test('December 11 break moves the next regular round to 17:00 without changing past games',()=>{
+  const opening=Date.parse('2026-12-11T08:00:00+09:00');
+  const resume=Date.parse('2026-12-11T17:00:00+09:00');
+  const members=Object.fromEntries(['a','b','c','d'].map(id=>[id,{at:{toMillis:()=>opening-3600000}}]));
+  let active=newOnlineSeason(1,opening-3600000,opening);
+  active={...active,...planRegularRound(active,members)};
+  active={...active,...planRegularRound(active,members),pending:0};
+  assert.equal(active.nextAt,Date.parse('2026-12-11T10:00:00+09:00'));
+  assert.equal(regularGameResumeAt(active),resume);
+  assert.equal(regularSlot(active,members),resume);
+  const resumed=planRegularRound(active,members);
+  assert.equal(resumed.published,3);
+  assert.deepEqual(resumed.fixtures.slice(0,active.fixtures.length),active.fixtures);
+  assert(resumed.roundFixtures.every(fixture=>fixture.kickoff===resume));
+  assert.equal(resumed.nextAt,resume+3600000);
+  assert.equal(regularGameResumeAt({...active,...resumed}),0);
+  assert.equal(regularSlot({...active,id:'s2'},members),active.nextAt);
+});
 
 test('opening draw freezes registered clubs half an hour before kickoff',()=>{
   const kickoff=Date.parse('2026-12-11T08:00:00+09:00'),cutoff=kickoff-1800000;

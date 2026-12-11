@@ -5,6 +5,9 @@ const DAY = 24 * HOUR;
 const SEOUL = 9 * HOUR;
 const HOME_AWAY_LIMIT = 2;
 export const playoffName = {8:'8강',4:'준결승',2:'결승'};
+export const decemberResumeAt=Date.parse('2026-12-11T17:00:00+09:00');
+const decemberPauseAt=Date.parse('2026-12-11T10:00:00+09:00');
+const decemberOpening=Date.parse('2026-12-11T08:00:00+09:00');
 
 export function seasonCompletedAt(season,finalResult) {
   const final=season?.byMatch?.p2m1;
@@ -55,11 +58,17 @@ export function memberTime(member) {
   return member.at.toMillis();
 }
 
+export function regularGameResumeAt(season) {
+  return season?.id==='s1' && season.firstKickoff===decemberOpening && season.phase==='regular' &&
+    season.nextAt>=decemberPauseAt && season.nextAt<decemberResumeAt ? decemberResumeAt : 0;
+}
+
 export function regularSlot(season,members) {
-  if (season.published) return season.nextAt;
+  const nextAt=Math.max(season.nextAt,regularGameResumeAt(season));
+  if (season.published) return nextAt;
   const times = Object.values(members).map(memberTime).sort((a,b)=>a-b);
   const lead=season.openingDrawAt ? season.firstKickoff-season.openingDrawAt : 0;
-  return times.length<2 ? Infinity : Math.max(season.nextAt,nextOnlineSlot(times[1]+lead));
+  return times.length<2 ? Infinity : Math.max(nextAt,nextOnlineSlot(times[1]+lead));
 }
 
 export function roundDrawTime(season,kickoff) {
