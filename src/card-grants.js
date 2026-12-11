@@ -32,6 +32,8 @@ export async function sendGiftPacks(db,job,uid,deck,onProgress=()=>{}) {
   const gift=doc(club,'gifts',job.id);
   const {quantity}=job;
   const odds=job.catalogRelease?ODDS:LEGACY_ODDS;
+  let chunk=job.catalogRelease?3:CHUNK;
+  const sealed=new Map();
   async function batchProgress(previous,write) {
     try { return await runTransaction(db,write); }
     catch (error) {
@@ -49,17 +51,26 @@ export async function sendGiftPacks(db,job,uid,deck,onProgress=()=>{}) {
     return 0;
   });
   while (prepared<quantity) {
-    prepared=await batchProgress(prepared,async tx=>{
+    const writePacks=()=>batchProgress(prepared,async tx=>{
       const data=(await tx.get(gift)).data();
-      const end=Math.min(data.prepared+(job.catalogRelease?3:CHUNK),quantity);
+      const end=Math.min(data.prepared+chunk,quantity);
       if (data.prepared>=end) return end;
       for (let index=data.prepared;index<end;index++) {
-        tx.set(doc(gift,'packs',String(index)),{index,cards:packFor(deck,random,'',odds)});
+        if(!sealed.has(index))sealed.set(index,packFor(deck,random,'',odds));
+        tx.set(doc(gift,'packs',String(index)),{index,cards:sealed.get(index)});
       }
       tx.update(gift,{prepared:end,remaining:end===quantity?quantity:0});
       if (end===quantity) tx.set(receipt,{job:job.id,uid,quantity,kind:'pack',reason:job.reason,operator:job.operator,at:serverTimestamp()});
       return end;
     });
+    try {
+      prepared=await writePacks();
+    } catch (error) {
+      if(!job.catalogRelease || chunk===1 || error.code!=='permission-denied')throw error;
+      // Packs drawn across many seasons can reach the rules' document access limit.
+      chunk=1;
+      prepared=await writePacks();
+    }
     onProgress(prepared,quantity);
   }
   return quantity;
