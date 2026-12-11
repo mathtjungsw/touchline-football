@@ -18,11 +18,19 @@ if (emulated) {
 const $=id=>document.getElementById(id);
 $('quantity').max=MAX_GIFT_PACKS;
 const grants=collection(db,'cardGrants');
-const errorText=error=>error.code==='permission-denied' || error.code==='auth/popup-blocked' ?
-  (error.code==='permission-denied'?'지급 권한을 확인해 주세요.':'로그인 창 팝업을 허용해 주세요.') : '연결을 확인하고 다시 시도해 주세요.';
+const errorText=error=>{
+  if(error.code==='resource-exhausted' || /quota exceeded/i.test(error.message||''))return 'Firebase 저장 한도에 도달했습니다. 한도가 초기화되면 이어서 지급할 수 있습니다.';
+  if(error.code==='permission-denied')return '지급 권한을 확인해 주세요.';
+  if(error.code==='auth/popup-blocked')return '로그인 창 팝업을 허용해 주세요.';
+  return '연결을 확인하고 다시 시도해 주세요.';
+};
 const setStatus=text=>{$('status').textContent=text;};
 let clubs={}, selected=new Set(), request, pending, auditCursor, paying=false;
 const storageKey=operator=>'touchline-pack-gifts:'+app.options.projectId+':'+operator;
+function clearPending(operator) {
+  pending=undefined;
+  try { localStorage.removeItem(storageKey(operator)); } catch {}
+}
 const clubLabel=uid=>clubs[uid]?.name||'구단';
 const cardName=id=>byId.get(id)?.nameKo||id;
 function showCardNames(item,cards) {
@@ -41,8 +49,8 @@ function selection() {
   $('all').disabled=paying || !!pending || !Object.keys(clubs).length;
   $('resume').hidden=!pending;
   $('resume').disabled=paying;
-  $('quantity').disabled=paying || !!pending;
-  $('notice').disabled=paying || !!pending;
+  $('quantity').disabled=paying;
+  $('notice').disabled=paying;
 }
 function filterClubs() {
   const term=$('club-search').value.trim().toLowerCase();
@@ -78,8 +86,13 @@ onAuthStateChanged(auth,async user=>{
     if (auth.currentUser?.uid!==user.uid) return;
     clubs=roster.data()?.members||{};
     try { pending=JSON.parse(localStorage.getItem(storageKey(user.uid)))||undefined; } catch {}
+    if (pending?.operator===user.uid && /^[A-Za-z0-9]{20}$/.test(pending.id)) {
+      const posted=await getDocFromServer(doc(db,'cardGrantNotices',pending.id)).catch(()=>null);
+      if (auth.currentUser?.uid!==user.uid) return;
+      if (posted?.exists()) clearPending(user.uid);
+    }
     $('workspace').hidden=false;
-    setStatus(pending?'처리 중인 지급을 이어갈 수 있습니다.':'');
+    setStatus(pending?'이전 요청(구단당 '+pending.quantity+'팩)을 먼저 이어서 지급하세요.':'');
     filterClubs();
   } catch (error) {
     setStatus(errorText(error));
@@ -131,7 +144,7 @@ $('grant-form').onsubmit=async event=>{
   }));
   $('confirm').showModal();
 };
-async function pay(job) {
+async function pay(job,resume=false) {
   if (paying || !job || job.operator!==auth.currentUser?.uid) return;
   pending=job;
   try { localStorage.setItem(storageKey(job.operator),JSON.stringify(job)); } catch {}
@@ -145,23 +158,39 @@ async function pay(job) {
     const config=(await getDocFromServer(doc(db,'system','league'))).data();
     if (auth.currentUser?.uid!==job.operator) return;
     const saved=await saveGrantJob(db,{...job,...(config?.catalogRelease===catalogRelease ? {catalogRelease} : {})});
+    if(resume && saved.announce){
+      try{
+        await publishGrantNotice(db,saved);
+        if (auth.currentUser?.uid!==job.operator) return;
+        clearPending(job.operator);
+        setStatus('총 '+(saved.quantity*saved.targets.length)+'팩 지급 · 전체 안내 등록 완료');
+        return;
+      }catch(error){
+        if(error.code!=='permission-denied')throw error;
+      }
+    }
     const cardSeasons=saved.catalogRelease ? config.cardSeasons : config.cardSeasons?.filter(season=>season<='2012-13');
     const deck=await loadPackPool({cardSeasons,catalogRelease:saved.catalogRelease});
-    for (const uid of saved.targets) {
-      if (auth.currentUser?.uid!==job.operator) return;
+    const items=saved.targets.map(uid=>{
       const item=document.createElement('li');
+      item.textContent=clubLabel(uid)+' · 준비 중';
+      return item;
+    });
+    $('job-entries').replaceChildren(...items);
+    await Promise.all(saved.targets.map(async (uid,index)=>{
+      const item=items[index];
       try {
         const packs=await sendGiftPacks(db,saved,uid,deck,(prepared,quantity)=>{
-          setStatus(clubLabel(uid)+' · 카드팩 '+prepared+'/'+quantity+'개 준비 중');
+          item.textContent=clubLabel(uid)+' · 카드팩 '+prepared+'/'+quantity+'개 준비 중';
         });
         total+=packs;
         completed++;
         item.textContent=clubLabel(uid)+' · 미개봉 카드팩 '+packs+'개 지급';
-      } catch {
-        item.textContent=clubLabel(uid)+' · 다시 시도 필요';
+      } catch (error) {
+        item.textContent=clubLabel(uid)+' · '+errorText(error);
       }
-      $('job-entries').append(item);
-    }
+    }));
+    if (auth.currentUser?.uid!==job.operator) return;
     const remaining=saved.targets.length-completed;
     const result='총 '+total+'팩 지급 · 완료 '+completed+'곳';
     if (remaining) {
@@ -169,15 +198,14 @@ async function pay(job) {
       return;
     }
     try { await publishGrantNotice(db,saved); }
-    catch {
-      setStatus(result+' · 안내 등록 대기. 이어서 지급을 누르면 안내 등록을 다시 시도합니다.');
+    catch (error) {
+      setStatus(result+' · 안내 등록 대기. '+errorText(error));
       return;
     }
     if (auth.currentUser?.uid!==job.operator) return;
     setStatus(result+(saved.announce?' · 전체 안내 등록 완료':''));
-    pending=undefined;
-    $('notice').value='';
-    try { localStorage.removeItem(storageKey(job.operator)); } catch {}
+    clearPending(job.operator);
+    if ($('notice').value.trim()===saved.reason) $('notice').value='';
   } catch (error) {
     setStatus(error.code?errorText(error):error.message);
   } finally {
@@ -186,7 +214,7 @@ async function pay(job) {
   }
 }
 $('send').onclick=()=>{ $('confirm').close(); void pay(request); };
-$('resume').onclick=()=>{ void pay(pending); };
+$('resume').onclick=()=>{ void pay(pending,true); };
 async function audit(older) {
   const page=20;
   try {

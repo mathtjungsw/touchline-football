@@ -53,6 +53,7 @@ let matchDetails;
 let replayRequest,loadedReplay,workshopRequest=0;
 let grantNoticeSession;
 let rosterView='cards', compareIds=[], shownPack, revealTimer, rosterScoreRequest, bracketView='tree', browserClub;
+let openingPack,packOpenError='';
 const quizFeedback=new Map();
 const label = card => card.nameKo;
 const short = card => card.nameKo.length<=8 ? card.nameKo : card.nameKo.split(' ').at(-1);
@@ -846,15 +847,48 @@ function renderPacks() {
     ['퀴즈 보상 팩 열기',earned.quizzes],['시즌 '+(earned.support[0]?.split('-')[1]?.slice(1)||'')+' 구단 지원 팩 열기',earned.support]].filter(([,ids])=>ids.length)
     .map(([label,ids])=>'<button type="button" class="tl-btn tl-primary" data-action="open-pack" data-id="'+escape(ids[0])+'">'+label+'</button>').join('');
   q('#tl-pack-actions').innerHTML=giftButton+(state.club.pendingPack ?
-    '<button type="button" class="tl-btn tl-primary" data-action="open-pack" data-id="'+escape(state.club.pendingReward || state.club.pendingPack)+'">팩 지급 이어서 받기</button>' :
+    '<button type="button" class="tl-btn tl-primary" data-action="open-pack" data-id="'+escape(state.club.pendingReward || state.club.pendingPack)+'">카드팩 이어서 열기</button>' :
     rewardButtons+packs.filter(pack=>!pack.firstLogin).map(pack=>'<button type="button" class="tl-btn'+(pack.position?'':' tl-primary')+'" data-action="open-pack" data-id="'+pack.id+'">'+
       (pack.position?POSITION_NAMES[pack.position]+' 팩 교환':pack.label+' 열기')+'</button>').join(''));
   const revealing=!!q('#tl-pack-result .tl-pack-back');
   q('[data-action=skip-pack]').hidden=!revealing;
-  qa('[data-action=open-pack],[data-action=open-gift],[data-action=open-purchase]').forEach(button=>{ button.disabled=revealing; });
-  q('#tl-pack-status').textContent=last ? revealing?'선수 카드를 공개하는 중입니다.':
+  qa('[data-action=open-pack],[data-action=open-gift],[data-action=open-purchase]').forEach(button=>{ button.disabled=revealing || !!openingPack; });
+  q('#tl-pack-status').textContent=openingPack?'카드팩을 여는 중입니다.':packOpenError || (last ? revealing?'선수 카드를 공개하는 중입니다.':
     last.alreadyRedeemed?'이미 지급된 카드팩입니다.':'새 선수 '+(last.cards.length-last.duplicates)+'명 · 교환권 '+last.duplicates+'장' :
-    gift?'관리자가 보낸 미개봉 카드팩입니다.':packs.length || rewardButtons || state.club.pendingPack?'':'받을 수 있는 팩이 없습니다.';
+    gift?'관리자가 보낸 미개봉 카드팩입니다.':packs.length || rewardButtons || state.club.pendingPack?'':'받을 수 있는 팩이 없습니다.');
+}
+async function openInventoryPack(action,id,index,resume) {
+  if(openingPack || state.busy)return;
+  const attempt={};
+  openingPack=attempt;
+  packOpenError='';
+  const gift=action==='open-gift';
+  renderPacks();
+  try {
+    const pack=await (gift?store.openGift(id,Number(index)):store.openPack(id));
+    await loadCardSummaries(pack.cards).catch(()=>{});
+    if(openingPack===attempt) {
+      const unloaded=needsCardSummaries(pack.cards);
+      state.pack=unloaded?undefined:{...pack,resume};
+      if(unloaded)packOpenError='선수단에 지급했습니다. 카드 그림과 이름을 불러오려면 선수단을 다시 열어 주세요.';
+    }
+  } catch (error) {
+    if(openingPack===attempt){
+      if(error.code==='resource-exhausted' || /quota exceeded/i.test(error.message||'')){
+        packOpenError='Firebase 저장 한도에 도달했습니다. 한도가 초기화되면 카드팩을 열 수 있습니다.';
+      }else{
+        packOpenError=error.code==='permission-denied'?'카드팩을 열지 못했습니다. 팩 보관함에서 다시 시도해 주세요.':error.message;
+      }
+    }
+  } finally {
+    if(openingPack===attempt){
+      openingPack=undefined;
+      if(state.page==='packs'){
+        renderPacks();
+        if(!packOpenError && state.pack && root.hasAttribute('data-phone'))q('#tl-pack-result').scrollIntoView({block:'center'});
+      }
+    }
+  }
 }
 function revealPackCards(all=false) {
   clearTimeout(revealTimer);
@@ -1343,6 +1377,8 @@ function receive(update) {
     lastEconomyResult='';
     state.packTab='inventory';
     quizFeedback.clear();
+    openingPack=undefined;
+    packOpenError='';
     state.pack=undefined;
     shownPack=undefined;
     clearTimeout(revealTimer);
@@ -1625,26 +1661,10 @@ root.addEventListener('click',event=>{
       renderPacks();
       if (!correct) q('[data-action=answer-quiz][data-id="'+topic+'"][data-index="'+Number(index)+'"]')?.focus();
     }); break;
-    case 'open-purchase': case 'open-pack': void perform(async()=>{
-      const resume=(state.club.pendingReward || state.club.pendingPack)===id;
-      const owner=store.uid;
-      const pack=await store.openPack(id);
-      await loadCardSummaries(pack.cards);
-      if (owner===store.uid) {
-        state.pack={...pack,resume};
-        renderPacks();
-        if (root.hasAttribute('data-phone')) q('#tl-pack-result').scrollIntoView({block:'center'});
-      }
-    }); break;
-    case 'open-gift': void perform(async()=>{
-      const owner=store.uid;
-      const pack=await store.openGift(id,Number(index));
-      await loadCardSummaries(pack.cards);
-      if (owner===store.uid) {
-        state.pack={...pack,resume:button.dataset.resume==='true'};
-        renderPacks();
-      }
-    }); break;
+    case 'open-purchase': case 'open-pack': case 'open-gift':
+      void openInventoryPack(action,id,index,action==='open-gift'?button.dataset.resume==='true':
+        (state.club.pendingReward || state.club.pendingPack)===id);
+      break;
     case 'skip-pack': revealPackCards(true); break;
     case 'advance': void perform(async()=>{
       const f=await store.nextKickoff();

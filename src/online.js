@@ -31,6 +31,7 @@ import {compactMatchResult,runPreparedMatch} from './browser-match.js';
 import {readLocal,writeLocal,resultStore,withLocalTurn} from './match-sync.js';
 
 const ACK_LIMIT = 12_000;
+const PACK_OPEN_LIMIT = 30_000;
 const LEASE_MS = 24_000;
 const TIME_VALID_MS = 600_000;
 const page = globalThis.location;
@@ -40,10 +41,10 @@ const emulator = isLocalHost && search.get('online')==='emulator';
 const practice = !page || page.protocol==='file:' || isLocalHost || search.get('practice')==='1';
 export const onlineEnabled = Boolean(emulator || (firebaseConfig && !practice));
 
-function timeout(promise) {
+function timeout(promise,wait=ACK_LIMIT) {
   let timer;
   const deadline = new Promise((_,reject) => {
-    timer = setTimeout(() => reject(new Error('연결 응답을 기다리는 중입니다. 잠시 뒤 다시 시도해 주세요.')),ACK_LIMIT);
+    timer = setTimeout(() => reject(new Error('연결 응답을 기다리는 중입니다. 잠시 뒤 다시 시도해 주세요.')),wait);
   });
   return Promise.race([promise,deadline]).finally(() => clearTimeout(timer));
 }
@@ -605,6 +606,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     candidates.add(fixture.id);
   }
   async function revealPack(id) {
+    const uid=activeUid();
     const profileRef = clubRef();
     const earned=isEarnedReward(id);
     const {invite,deckId}=await runTransaction(db,async tx=>{
@@ -633,10 +635,11 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     if (!pack) throw new Error('팩 내용을 불러오지 못했습니다. 개봉을 다시 눌러 주세요.');
     return runTransaction(db,async tx=>{
       const snap = (await tx.get(profileRef)).data();
+      if(activeUid()!==uid)throw new Error('구단이 변경되었습니다.');
       if (snap.receiptIds.includes(id)) return {cards:pack.cards,alreadyRedeemed:true};
       if (snap.pendingPack!==deckId || (snap.pendingReward || snap.pendingPack)!==id) throw new Error('팩 개봉 상태가 바뀌었습니다.');
       const {owned,duplicates} = applyPack(snap.owned,pack.cards);
-      if(config?.deviceGames && owned.length!==snap.owned.length) writeMatchProjection(db,tx,activeUid(),owned,(await tx.get(doc(db,'wallets',activeUid()))).data());
+      if(config?.deviceGames && owned.length!==snap.owned.length) writeMatchProjection(db,tx,uid,owned,(await tx.get(doc(db,'wallets',uid))).data());
       tx.update(profileRef,{owned,tickets:snap.tickets+duplicates,pendingPack:'',receiptIds:[...snap.receiptIds,id],
         ...(earned?{pendingReward:'',rewardOpened:pack.sequence}:{})});
       return {cards:pack.cards,duplicates};
@@ -897,14 +900,12 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     },
     async openPack(id) {
       if(config?.packsPaused || (config?.signupPacks===false && (id==='welcome' || id===config.expansionPack)))throw Error('현재 이 팩을 열 수 없습니다.');
-      await credits(true);
-      return timeout(revealPack(id));
+      return timeout(revealPack(id),PACK_OPEN_LIMIT);
     },
     async openGift(id,index) {
       if(config?.packsPaused)throw Error('카드팩 개봉이 일시 중지되었습니다.');
-      await credits(true);
       const uid=activeUid();
-      return timeout(openGiftPack(db,uid,id,index,()=>activeUid()===uid,config?.deviceGames));
+      return timeout(openGiftPack(db,uid,id,index,()=>activeUid()===uid,config?.deviceGames),PACK_OPEN_LIMIT);
     },
     replay:(sid,mid)=>recordFor(sid).replay(mid),
     async archive(id) {
