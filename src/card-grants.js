@@ -18,12 +18,10 @@ export function saveGrantJob(db,job) {
       if (saved.operator!==job.operator || saved.kind!=='pack') throw new Error('이 카드팩 지급 요청을 확인해 주세요.');
       return {id:job.id,operator:saved.operator,targets:saved.targets,reason:saved.reason,quantity:saved.quantity??1,
         ...(saved.catalogRelease ? {catalogRelease:saved.catalogRelease} : {}),
-        ...(saved.stockVersion ? {stockVersion:saved.stockVersion} : {}),
         ...(saved.announce ? {announce:true} : {})};
     }
     tx.set(path,{operator:job.operator,targets:job.targets,reason:job.reason,quantity:job.quantity,kind:'pack',at:serverTimestamp(),
       ...(job.catalogRelease ? {catalogRelease:job.catalogRelease} : {}),
-      ...(job.stockVersion ? {stockVersion:job.stockVersion} : {}),
       ...(job.announce ? {announce:true} : {})});
     return job;
   });
@@ -33,15 +31,6 @@ export async function sendGiftPacks(db,job,uid,deck,onProgress=()=>{}) {
   const receipt=doc(db,'cardGrants',job.id+'_'+uid), club=doc(db,'clubs',uid);
   const gift=doc(club,'gifts',job.id);
   const {quantity}=job;
-  if(job.stockVersion){
-    await runTransaction(db,async tx=>{
-      if((await tx.get(receipt)).exists())return;
-      tx.set(gift,{quantity,prepared:quantity,remaining:quantity,opened:0,pending:false,stockVersion:job.stockVersion,at:serverTimestamp()});
-      tx.set(receipt,{job:job.id,uid,quantity,kind:'pack',reason:job.reason,operator:job.operator,at:serverTimestamp()});
-    });
-    onProgress(quantity,quantity);
-    return quantity;
-  }
   const odds=job.catalogRelease?ODDS:LEGACY_ODDS;
   async function batchProgress(previous,write) {
     try { return await runTransaction(db,write); }

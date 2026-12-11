@@ -157,7 +157,7 @@ async function pay(job,resume=false) {
   try {
     const config=(await getDocFromServer(doc(db,'system','league'))).data();
     if (auth.currentUser?.uid!==job.operator) return;
-    const saved=await saveGrantJob(db,{...job,...(config?.catalogRelease===catalogRelease ? {catalogRelease,stockVersion:catalogRelease} : {})});
+    const saved=await saveGrantJob(db,{...job,...(config?.catalogRelease===catalogRelease ? {catalogRelease} : {})});
     if(resume && saved.announce){
       try{
         await publishGrantNotice(db,saved);
@@ -170,7 +170,7 @@ async function pay(job,resume=false) {
       }
     }
     const cardSeasons=saved.catalogRelease ? config.cardSeasons : config.cardSeasons?.filter(season=>season<='2012-13');
-    const deck=saved.stockVersion ? [] : await loadPackPool({cardSeasons,catalogRelease:saved.catalogRelease});
+    const deck=await loadPackPool({cardSeasons,catalogRelease:saved.catalogRelease});
     const items=saved.targets.map(uid=>{
       const item=document.createElement('li');
       item.textContent=clubLabel(uid)+' · 준비 중';

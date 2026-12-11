@@ -7,6 +7,7 @@ import {rewardDeckId} from '../src/earned-rewards.js';
 
 const STOCK=12;
 const LOW_STOCK=4;
+const LEGACY_GIFT_VERSION='cards-2017-18';
 const odds=config=>config.catalogRelease?ODDS:LEGACY_ODDS;
 const drawDeck=config=>{
   const deck=availableCards(config);
@@ -42,10 +43,6 @@ export async function refillEarnedPacks(db,system,config,random,force=false) {
     await db.runTransaction(async tx=>{
       const [club,seat]=await Promise.all([tx.get(profile.ref),tx.get(ref)]);
       if(!club.exists || seat.get('ownerUid')!==profile.id)return;
-      if(config.catalogRelease==='cards-2017-18' && (sweep || !club.get('earnedThrough'))){
-        const stock=profile.ref.collection('giftStock').doc(config.catalogRelease);
-        if(!(await tx.get(stock)).exists)tx.create(stock,{used:0,through:0,pendingJob:'',refill:true});
-      }
       const used=club.get('rewardOpened')||0,through=seat.get('rewardThrough')||0;
       const target=through-used<=LOW_STOCK?used+STOCK:through;
       for(let sequence=through+1;sequence<=target;sequence++){
@@ -60,24 +57,61 @@ export async function refillEarnedPacks(db,system,config,random,force=false) {
   if(config.rewardStockDay!==day)await system.update({rewardStockDay:day});
 }
 
+async function legacyGiftDraw(random){
+  const recipe=JSON.parse(gunzipSync(await readFile(new URL('../data/gift-pool-cards-2017-18.json.gz',import.meta.url))));
+  const deck=Object.entries(recipe.tiers).flatMap(([tier,ids])=>ids.map(id=>({tier,id})));
+  return ()=>packFor(deck,random,'',recipe.odds);
+}
+
+function writeGiftStock(tx,ref,cursor,through,draw){
+  for(let i=cursor.through+1;i<=through;i++){
+    tx.create(ref.collection('packs').doc(String(i)),{cards:draw()});
+  }
+  tx.set(ref,{...cursor,through,refill:false});
+}
+
 export async function refillGiftStock(db,config,random){
   const requests=await db.collectionGroup('giftStock').where('refill','==',true).limit(32).get();
-  let recipe,deck;
+  let draw;
   for(const request of requests.docs){
-    if(request.id!=='cards-2017-18')continue;
-    if(!recipe){
-      recipe=JSON.parse(gunzipSync(await readFile(new URL('../data/gift-pool-cards-2017-18.json.gz',import.meta.url))));
-      deck=Object.entries(recipe.tiers).flatMap(([tier,ids])=>ids.map(id=>({tier,id})));
-    }
+    if(request.id!==LEGACY_GIFT_VERSION)continue;
+    draw??=await legacyGiftDraw(random);
     await db.runTransaction(async tx=>{
       const cursor=(await tx.get(request.ref)).data();
       if(!cursor?.refill)return;
       const through=Math.max(cursor.through,cursor.used+STOCK);
-      for(let i=cursor.through+1;i<=through;i++)
-        tx.create(request.ref.collection('packs').doc(String(i)),{cards:packFor(deck,random,'',recipe.odds)});
-      tx.update(request.ref,{through,refill:false});
+      writeGiftStock(tx,request.ref,cursor,through,draw);
     });
   }
+}
+
+export async function prepareOutstandingGiftPacks(db,random){
+  const draw=await legacyGiftDraw(random);
+  const clubs=await db.collection('clubs').select().get();
+  let added=0;
+  for(const {ref:club} of clubs.docs){
+    const stock=club.collection('giftStock').doc(LEGACY_GIFT_VERSION);
+    const gifts=club.collection('gifts').where('remaining','>',0).select('stockVersion','remaining','pending');
+    let prepared;
+    do{
+      prepared=await db.runTransaction(async tx=>{
+        const [list,previous]=await Promise.all([tx.get(gifts),tx.get(stock)]);
+        const cursor=previous.data()??{used:0,pendingJob:'',through:0,refill:false};
+        const unreserved=list.docs.reduce((count,gift)=>{
+          if(gift.get('stockVersion')!==LEGACY_GIFT_VERSION)return count;
+          // A pending pack already has a sealed card draw and occupies one used slot.
+          return count+gift.get('remaining')-(gift.id===cursor.pendingJob && gift.get('pending') ? 1:0);
+        },0);
+        const missing=cursor.used+unreserved-cursor.through;
+        if(missing<=0)return 0;
+        const prepared=Math.min(400,missing);
+        writeGiftStock(tx,stock,cursor,cursor.through+prepared,draw);
+        return prepared;
+      });
+      added+=prepared;
+    }while(prepared===400);
+  }
+  return added;
 }
 
 export async function stageRewards(db,system,random) {

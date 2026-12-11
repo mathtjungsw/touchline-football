@@ -11,7 +11,7 @@ import {addSeasonTitles,decemberPreparationAt,decemberResumeAt,matchWinner,needs
 import {availableCards,cardSeasons,dataset,originalSeason} from '../src/catalog.js';
 import {matchRewardIds} from '../src/earned-rewards.js';
 import {quizDay} from '../src/daily-quiz.js';
-import {activateRewards,refillGiftStock,refillEarnedPacks,refillPointPacks,stageRewards} from './rewards.mjs';
+import {activateRewards,prepareOutstandingGiftPacks,refillGiftStock,refillEarnedPacks,refillPointPacks,stageRewards} from './rewards.mjs';
 import {enableDeviceGames} from './device-games.mjs';
 import {drawStarterSquad} from '../src/starter-squad.js';
 import {finishPendingPacks,tickEconomy} from './economy.mjs';
@@ -559,6 +559,7 @@ try {
   else if(command==='activate-card-release')console.log(await activateCardRelease(db,random));
   else if(command==='reset-opening-squads')console.log(await resetOpeningSquads(db,args.reset,random));
   else if(command==='activate-first-login-packs')console.log(await activateFirstLoginPacks(db,random));
+  else if(command==='prepare-outstanding-gifts')console.log('기존 선물 팩 준비:',await prepareOutstandingGiftPacks(db,random));
   else if (command==='start') await startSeason();
   else if (command==='auto-start') await autoStartSeason();
   else if (command==='tick-economy') await tickEconomy(db,(await system.get()).data());

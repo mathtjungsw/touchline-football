@@ -578,7 +578,7 @@ service cloud.firestore {
     match /cardGrantJobs/{id} {
       function valid(j) {
         let quantity = j.get('quantity',1);
-        return id.matches('[A-Za-z0-9]{20}') && j.keys().hasOnly(['targets','reason','operator','at','quantity','kind','announce','catalogRelease','stockVersion']) && (!('stockVersion' in j) || (j.stockVersion=='cards-2017-18' && j.stockVersion==j.catalogRelease)) &&
+        return id.matches('[A-Za-z0-9]{20}') && j.keys().hasOnly(['targets','reason','operator','at','quantity','kind','announce','catalogRelease']) &&
           j.get('catalogRelease','')==config().get('catalogRelease','') &&
           (!('announce' in j) || j.announce==true) &&
           j.kind=='pack' && j.quantity is int && quantity>=1 && quantity<=1960 &&
@@ -598,7 +598,7 @@ service cloud.firestore {
           id==g.job+'_'+g.uid && g.uid in j.targets && g.operator==request.auth.uid &&
           j.operator==g.operator && g.reason==j.reason && g.at==request.time &&
           g.kind=='pack' && j.kind=='pack' && g.quantity==j.quantity &&
-          (j.get('stockVersion','')!='' ? !exists(gift(g.uid,g.job)) : get(gift(g.uid,g.job)).data.prepared<g.quantity) && after.prepared==g.quantity && after.remaining==g.quantity;
+          get(gift(g.uid,g.job)).data.prepared<g.quantity && after.prepared==g.quantity && after.remaining==g.quantity;
       }
       allow read: if operator();
       allow create: if operator() && confirmed(request.resource.data);
@@ -970,13 +970,7 @@ service cloud.firestore {
             proof.job==job && proof.index==old.opened;
         }
         allow read: if own(uid) || operator();
-        function entitlement(c){
-          return c.keys().hasOnly(['quantity','prepared','remaining','opened','pending','stockVersion','at']) &&
-            c.stockVersion==get(grantJob(job)).data.stockVersion && c.quantity==c.prepared && c.remaining==c.quantity &&
-            c.opened==0 && !c.pending && c.at==request.time && authorized(c) && exists(club(uid)) &&
-            getAfter(grant(job+'_'+uid)).data.at==request.time;
-        }
-        allow create: if operator() && (('stockVersion' in request.resource.data) ? entitlement(request.resource.data) : initial(request.resource.data));
+        allow create: if operator() && initial(request.resource.data);
         allow update: if operator() && prepare(resource.data,request.resource.data);
         allow update: if own(uid) && resource.data.remaining>0 && (resource.data.get('stockVersion','')=='' ? changes(['pending']) :
           changes(['pending','sequence']) && getAfter(stock(uid,resource.data.stockVersion)).data.pendingJob==job &&
