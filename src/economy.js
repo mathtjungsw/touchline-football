@@ -1,6 +1,6 @@
-import {detailedAutoLineup,LIVE_MS,packFor} from './game.js';
+import {detailedAutoLineup,LIVE_MS,packFor,randomFrom} from './game.js';
 import {matchWinner} from './league.js';
-import {improveCard} from './training.js';
+import {cardEnhancement,improveCard,upgradedAttributes} from './training.js';
 
 export const CONTRACT_START=30;
 export const CONTRACT_STEP=10;
@@ -27,6 +27,34 @@ export function walletEntry(wallet,id,at,kind,label,delta,displayDelta=delta) {
   wallet.ledger.unshift(entry);
   wallet.ledger=wallet.ledger.slice(0,80);
   return entry;
+}
+
+export function chooseUpgradeSkills(attributes,seed){
+  const pool=Object.keys(attributes).filter(skill=>attributes[skill]<20);
+  const draw=randomFrom(seed+'/upgrade-skills');
+  const selected=[];
+  while(selected.length<3 && pool.length){
+    const [skill]=pool.splice(Math.floor(draw()*pool.length),1);
+    selected.push(skill);
+  }
+  return selected;
+}
+
+export function accumulateUpgradeGains(previous,skills){
+  const gains={...previous};
+  for(const skill of skills)gains[skill]=(gains[skill]||0)+1;
+  return gains;
+}
+
+export function rebalanceUpgrade(card,previous,growth,seed){
+  if(!previous.level || previous.upgradeGains)return previous;
+  const current={...previous,legacyLevel:0,upgradeGains:{}};
+  for(let step=1;step<=previous.level;step++){
+    const {attributes}=upgradedAttributes(card,growth,cardEnhancement(current));
+    const skills=chooseUpgradeSkills(attributes,seed+'/'+step);
+    current.upgradeGains=accumulateUpgradeGains(current.upgradeGains,skills);
+  }
+  return current;
 }
 
 export function matchPoints(result,uid) {
@@ -98,7 +126,7 @@ export function settleMarket(market,teams,cards,random,at) {
   });
 }
 
-export function applyEconomyRequest({request,club,wallet,cards,deck,market,now,random,protectedIds,growth,weights,profileWeights,packOdds}) {
+export function applyEconomyRequest({request,club,wallet,cards,deck,market,now,random,protectedIds,growth,weights,profileWeights,packOdds,randomUpgrade=false}) {
   if (!request || typeof request.kind!=='string') throw new Error('거래 요청을 확인해 주세요.');
   const {kind,key,id,amount}=request;
   const charge=(price,label)=>{
@@ -149,7 +177,7 @@ export function applyEconomyRequest({request,club,wallet,cards,deck,market,now,r
   const state=condition(wallet,key);
   if (kind==='renew') {
     if (state.remaining>CONTRACT_STEP) throw new Error('계약이 10경기 이하일 때 연장할 수 있습니다.');
-    const price=contractCost(improveCard(card,growth,weights,profileWeights,state.level));
+    const price=contractCost(improveCard(card,growth,weights,profileWeights,cardEnhancement(state)));
     if (request.amount && request.amount!==price) throw new Error('연장 비용이 바뀌었습니다. 다시 확인해 주세요.');
     charge(price,card.nameKo+' 계약 10경기 연장');
     wallet.players[key]={...state,remaining:state.remaining+CONTRACT_STEP};
@@ -160,6 +188,9 @@ export function applyEconomyRequest({request,club,wallet,cards,deck,market,now,r
     if (protectedIds.includes(key)) throw new Error('선발 또는 훈련에서 제외한 뒤 강화해 주세요.');
     const destroyedNext=state.failures+1>=FAILURE_LIMIT[card.tier];
     if (request.amount!==state.level || request.confirmed!==destroyedNext) throw new Error('강화 단계와 소멸 위험을 다시 확인해 주세요.');
+    const before=randomUpgrade?improveCard(card,growth,weights,profileWeights,cardEnhancement(state)):null;
+    const skills=before?chooseUpgradeSkills(before.attributes,id):[];
+    if(randomUpgrade && !skills.length)throw Error('모든 능력치가 상한에 도달했습니다.');
     const success=random()*100<UPGRADE_CHANCE[state.level];
     charge(UPGRADE_COST[state.level],card.nameKo+' '+(state.level+1)+'강 도전');
     const updated={...state,level:state.level+Number(success),failures:state.failures+Number(!success)};
@@ -167,6 +198,13 @@ export function applyEconomyRequest({request,club,wallet,cards,deck,market,now,r
       delete wallet.players[key];
       club.owned=club.owned.filter(cardId=>cardId!==key);
       return {message:'강화 실패 한도에 도달해 '+card.nameKo+' 카드가 소멸했습니다.',removed:[key]};
+    }
+    if(success && randomUpgrade){
+      const upgradeGains=accumulateUpgradeGains(state.upgradeGains,skills);
+      const enhanced={...updated,legacyLevel:state.legacyLevel??state.level,upgradeGains};
+      wallet.players[key]=enhanced;
+      const after=improveCard(card,growth,weights,profileWeights,cardEnhancement(enhanced));
+      return {message:'강화 성공 · '+enhanced.level+'강',skills,beforeOverall:before.overall,afterOverall:after.overall};
     }
     wallet.players[key]=updated;
     return {message:success?'강화 성공 · '+updated.level+'강':'강화 실패 · 누적 '+updated.failures+'회'};

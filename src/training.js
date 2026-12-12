@@ -39,26 +39,40 @@ export function growthAt(history,cutoff=Infinity) {
   }));
 }
 
-export function improveCard(card,increases,weights,profileWeights,level=0) {
-  if (!card?.attributes || (!level && !Object.keys(increases||{}).length)) return card;
+export function cardEnhancement(state) {
+  return state.upgradeGains ? {legacyLevel:state.legacyLevel,upgradeGains:state.upgradeGains} : state.level||0;
+}
+
+export function upgradedAttributes(card,increases,enhancement) {
+  const legacyLevel=typeof enhancement==='number'?enhancement:enhancement.legacyLevel;
   const attributes={...card.attributes};
-  for (const skill of Object.keys(attributes)) attributes[skill]=Math.min(20,attributes[skill]+level+Math.min(3,increases?.[skill]||0));
+  const upgradeGains={};
+  for(const [skill,base] of Object.entries(attributes)){
+    const gain=Math.min(20-base,legacyLevel)+(enhancement.upgradeGains?.[skill]||0);
+    if(gain>0)upgradeGains[skill]=gain;
+    attributes[skill]=Math.min(20,base+gain+Math.min(3,increases?.[skill]||0));
+  }
+  return {attributes,upgradeGains};
+}
+
+export function improveCard(card,increases,weights,profileWeights,enhancement=0) {
+  if (!card?.attributes || (!enhancement && !Object.keys(increases||{}).length)) return card;
+  const {attributes,upgradeGains}=upgradedAttributes(card,increases,enhancement);
   const weight=profileWeights[card.profile]||weights[card.position];
   const total=Object.values(weight).reduce((sum,value)=>sum+value,0);
   const weighted=values=>Object.entries(weight).reduce((sum,[key,value])=>sum+values[key]*value,0);
   const improved=Math.round(5*weighted(attributes)/total);
   const initial=Math.round(5*weighted(card.attributes)/total);
-  return {...card,attributes,overall:Math.min(100,card.overall+improved-initial),increases,level};
+  return {...card,attributes,overall:Math.min(100,card.overall+improved-initial),increases,upgradeGains};
 }
 
 export function boostedCards(cards,increases,enhancements) {
   return {get(id) {
     const card=cards.get(id);
     const skills=increases?.[id];
-    const level=enhancements?.[id]||0;
-    if (!card || (!skills && !level)) return card;
-    const attributes={...card.attributes};
-    for (const skill of Object.keys(attributes)) attributes[skill]=Math.min(20,attributes[skill]+level+Math.min(3,skills?.[skill]||0));
+    const enhancement=enhancements?.[id]||0;
+    if (!card || (!skills && !enhancement)) return card;
+    const {attributes}=upgradedAttributes(card,skills,enhancement);
     return {...card,attributes};
   }};
 }

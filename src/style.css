@@ -150,9 +150,9 @@
   #touchline .tl-profile b{overflow-wrap:anywhere}
   #touchline .tl-profile .tl-quiet{grid-column:1}
   #touchline .tl-overall{grid-area:1/2/3/3;align-self:center;font-size:31px;font-weight:750;line-height:1;color:var(--accent)}
-  #touchline .tl-attr{display:grid;grid-template-columns:62px minmax(24px,1fr) 24px;align-items:center;gap:7px;font-size:11px}
+  #touchline .tl-attr{display:grid;grid-template-columns:62px minmax(24px,1fr) minmax(24px,max-content);align-items:center;gap:7px;font-size:11px}
   #touchline .tl-attr+ .tl-attr{margin-top:6px}
-  #touchline .tl-attr b{text-align:right;font-weight:750}
+  #touchline .tl-attr b{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:2px 5px;max-width:132px;text-align:right;font-weight:750}
   #touchline .tl-track{height:5px;border-radius:10px;overflow:hidden;background:var(--surface-hi)}
   #touchline .tl-fill{display:block;height:100%;background:var(--accent);border-radius:inherit}
   #touchline .tl-bench{padding-top:9px;border-top:1px solid var(--line);display:grid;gap:4px}
@@ -390,6 +390,10 @@
 #touchline .tl-card-art img:not([src]){visibility:hidden}
 #touchline .tl-card-attributes{display:grid;gap:3px;font-size:12px}
 #touchline .tl-card-attributes>span{display:flex;justify-content:space-between;gap:6px}
+#touchline .tl-card-attributes b{text-align:right}
+#touchline .tl-upgrade-gain,#touchline .tl-upgrade-totals{color:#f7cd88}
+#touchline .tl-upgrade-totals{display:grid;gap:5px;padding:7px 0;font-size:12px}
+#touchline .tl-upgrade-totals>span{display:flex;gap:4px 10px;flex-wrap:wrap}
 #touchline .tl-compare-picks{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.7rem;margin:.8rem 0}
 #touchline .tl-compare-picks select{max-width:100%}
 #touchline .tl-compare{table-layout:fixed}

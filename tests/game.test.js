@@ -12,14 +12,14 @@ import {addSeasonTitles,advancePlayoff,bracketRounds,matchWinner,newOnlineSeason
 import {buildScene,sceneAt} from '../src/scene.js';
 import {FORMATIONS,legalCells,lineupSlots,moveLineupSlot,nearbyCells} from '../src/formation.js';
 import {contractLineup,quoteRenewal} from '../src/contracts.js';
-import {DAY_MS,discountFor,growthAt,improveCard,trainingEnds} from '../src/training.js';
+import {boostedCards,cardEnhancement,DAY_MS,discountFor,growthAt,improveCard,trainingEnds} from '../src/training.js';
 import {crossedGoal,placeMatchLabel} from '../src/viewer.js';
 import {lineupStrength} from '../src/lineup-strength.js';
 import {availableCards,cardSeason,cardSeasons,dataset as catalog} from '../src/catalog.js';
 import {playerLeaders} from '../src/player-leaders.js';
 import {matchRewardIds,unopenedRewards} from '../src/earned-rewards.js';
 import {QUIZ_CYCLE,QUIZ_TOPICS,quizDay,quizQuestion,quizRewardId} from '../src/daily-quiz.js';
-import {applyEconomyRequest,blankWallet,condition,heldPoints,settleMarket,spendable,wearContracts} from '../src/economy.js';
+import {applyEconomyRequest,blankWallet,condition,heldPoints,rebalanceUpgrade,settleMarket,spendable,wearContracts} from '../src/economy.js';
 import {bestAssignments,detailPosition} from '../src/player-positions.js';
 import {drawStarterSquad} from '../src/starter-squad.js';
 
@@ -439,6 +439,30 @@ test('manual starter swaps preserve the seats and auto selection keeps locked pl
   assert.equal(selected.ids[6],base.ids[1]);
   assert(validateLineup(selected,owned,cards));
   assert.deepEqual(autoLineup(modified,owned,cards,new Set(modified.ids)),modified);
+});
+
+test('random upgrades only add selected skills and use the same totals in cards and matches',()=>{
+  const card=cards.get(base.ids[9]),key=card.id;
+  const initial={remaining:24,level:2,failures:0};
+  const saved=rebalanceUpgrade(card,initial,{},'club/'+key);
+  assert.deepEqual(saved,rebalanceUpgrade(card,initial,{},'club/'+key));
+  assert.equal(saved.level,2);
+  assert.equal(saved.legacyLevel,0);
+  assert.equal(Object.values(saved.upgradeGains).reduce((n,value)=>n+value,0),6);
+  const first=cardEnhancement(saved), wallet={...blankWallet(),balance:90,players:{[key]:saved}};
+  const weights=dataset.overallWeights,profileWeights=dataset.overallProfileWeights;
+  const result=applyEconomyRequest({request:{kind:'upgrade',key,id:'test',amount:2,confirmed:false},
+    club:{owned:[key]},wallet,cards,now:time,random:()=>0,protectedIds:[],weights,profileWeights,randomUpgrade:true});
+  const raised=cardEnhancement(wallet.players[key]), display=improveCard(card,{},weights,profileWeights,raised);
+  assert.equal(wallet.balance,60);
+  assert.equal(result.skills.length,3);
+  assert.equal(new Set(result.skills).size,3);
+  assert.equal(result.beforeOverall,improveCard(card,{},weights,profileWeights,first).overall);
+  assert.equal(result.afterOverall,display.overall);
+  assert.deepEqual(display.attributes,boostedCards(cards,[{}],{[key]:raised}).get(key).attributes);
+  assert.equal(boostedCards(cards,{}, {[key]:2}).get(key).attributes.passing,Math.min(20,card.attributes.passing+2));
+  for(const [skill,value] of Object.entries(raised.upgradeGains))
+    assert.equal(value,(first.upgradeGains[skill]||0)+Number(result.skills.includes(skill)));
 });
 
 test('training benefits are capped, kickoff-bound, and separate for opposing copies of one card',()=>{

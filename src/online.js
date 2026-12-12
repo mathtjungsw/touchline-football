@@ -200,19 +200,22 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       return Promise.resolve(upgradeStatus);
     }
     const task={uid};
+    const randomUpgrade=!!config.randomUpgradeAt;
     const isCurrent=()=>activeUid()===uid && season?.id===seasonId && upgradeWork===task;
     const clear=()=>{if(readLocal(key)?.id===intent.id)writeLocal(key,null);};
     upgradeWork=task;
     upgradeStatus='강화 결과 확인 중';
     task.promise=(async()=>{
+      let receipt;
       try{
         if(!clockReady || performance.now()-syncAt>TIME_VALID_MS)await syncClock();
         await credits(true);
-        await loadSummaries([intent.key]);
+        await (randomUpgrade?loadDetails:loadSummaries)([intent.key]);
         if(!isCurrent())return;
-        const result=await timeout(settleDeviceUpgrade(db,{uid,seasonId,intent,cards,clock:now,isCurrent}));
-        if(result.receipt)clear();
-        if(isCurrent())upgradeStatus=result.waiting||upgradeMessage(result.receipt);
+        const result=await timeout(settleDeviceUpgrade(db,{uid,seasonId,intent,cards,clock:now,randomUpgrade,isCurrent}));
+        receipt=result.receipt;
+        if(receipt)clear();
+        if(isCurrent())upgradeStatus=result.waiting||upgradeMessage(receipt);
       }catch(error){
         if(error.upgradeRejected && isCurrent())clear();
         if(isCurrent())upgradeStatus=error.upgradeRejected?error.message:
@@ -222,7 +225,8 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
         if(upgradeWork===task)upgradeWork=undefined;
         if(activeUid()===uid)publish();
       }
-      return activeUid()===uid?upgradeStatus:undefined;
+      if(activeUid()!==uid)return;
+      return receipt?.skills?{...receipt,message:upgradeStatus}:upgradeStatus;
     })();
     publish();
     return task.promise;
@@ -357,6 +361,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       titleCounts:config?.titleCounts || {},
       economy:season?.engine===POSITION_ENGINE_VERSION ? {wallet:economyWallet||blankWallet(),market:economyMarket,request:economyRequest,
         packStatus,purchasing:purchases.has(activeUid()),upgradeStatus,
+        randomUpgrade:!!config?.randomUpgradeAt,
         upgradePending:!!config?.browserUpgrades && !!readLocal(upgradeKey()),upgrading:upgradeWork?.uid===activeUid() && !!upgradeWork} : null,
       needsLogin:!activeUid() && !loading, waiting:!!profile && !display?.teams?.some(team=>team.id===activeUid()),
       archives:season ? Array.from({length:season.number-1},(_,i)=>({id:'s'+(season.number-i-1),number:season.number-i-1})) : [],
@@ -965,7 +970,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
           onProgress(done,total,'device');
           const key=scope()+'/'+active.id+'/'+f.id;
           if(!gamesRunning.has(key)){
-            const work=settleDeviceGame({db,active,fixture:f,uid:activeUid(),tab,now,cards,starters:config.starterIds,
+            const work=settleDeviceGame({db,active,fixture:f,uid:activeUid(),tab,now,cards,starters:config.starterIds,randomUpgradeAt:config.randomUpgradeAt,
               cache:{scope:scope(),inputs},owns,
               observed:noticed.get(active.id+'/'+f.id),loadDetails,onHeld:until=>{heldUntil=until;},
               findLineup:id=>findLineup(active,active.teams?.find(t=>t.id===id)||{id,lineup:defaultLineup(members[id]?.startingIds||config.starterIds,cards)},f.kickoff),

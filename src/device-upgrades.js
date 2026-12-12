@@ -1,16 +1,21 @@
 import {collection,doc,getDocFromServer,runTransaction,serverTimestamp} from 'firebase/firestore';
 import {applyEconomyRequest,blankWallet,condition} from './economy.js';
+import {dataset} from './catalog.js';
 import {writeMatchProjection} from './device-settlement.js';
+import {growthAt} from './training.js';
+import {completedHistory} from './workshop-store.js';
 
 const rejected=message=>Object.assign(new Error(message),{upgradeRejected:true});
 
 export function upgradeMessage(r){
   const outcome=r.outcome==='success'?'강화 성공 · '+(r.level+1)+'강':
     r.outcome==='destroyed'?'강화 실패 · 카드 소멸':'강화 실패 · 누적 '+(r.failures+1)+'회';
-  return outcome+' · '+(-r.delta)+'P 사용 · 잔액 '+r.available+'P';
+  const gains=r.skills?' · '+r.skills.map(key=>dataset.ratingLabelsKo[key]+' +1').join(', ')+
+    ' · 종합 '+r.beforeOverall+' → '+r.afterOverall:'';
+  return outcome+gains+' · '+(-r.delta)+'P 사용 · 잔액 '+r.available+'P';
 }
 
-export function settleDeviceUpgrade(db,{uid,seasonId,intent,cards,clock,isCurrent=()=>true}){
+export function settleDeviceUpgrade(db,{uid,seasonId,intent,cards,clock,randomUpgrade=false,isCurrent=()=>true}){
   const wallet=doc(db,'wallets',uid),club=doc(db,'clubs',uid),root=doc(db,'seasons',seasonId);
   const book=doc(db,'matchBooks',uid),staff=doc(db,'workshops',uid);
   const receipt=doc(wallet,'ledger',intent.id),card=intent.key;
@@ -31,19 +36,24 @@ export function settleDeviceUpgrade(db,{uid,seasonId,intent,cards,clock,isCurren
     if((head.data()?.seq||0)>(account.gameSeq||0))return {waiting:'출전 기록을 반영한 뒤 강화를 이어갑니다.'};
     const before=condition(account,card);
     if(before.level!==intent.amount || before.failures!==intent.failures)throw rejected('선수의 강화 상태가 바뀌었습니다. 다시 확인해 주세요.');
-    let outcome;
+    const historyRef=doc(staff,'players',card);
+    let history=randomUpgrade?await tx.get(historyRef):null;
+    let outcome,result;
     try {
-      const result=applyEconomyRequest({
+      result=applyEconomyRequest({
         request:intent,club:profile,wallet:account,cards,now,
         random:()=>intent.roll,protectedIds:workshop.data()?.slots||[],
+        randomUpgrade,growth:growthAt(completedHistory(history?.data()),now),
+        weights:dataset.overallWeights,profileWeights:dataset.overallProfileWeights,
       });
       outcome=result.removed?.length?'destroyed':condition(account,card).level>before.level?'success':'failure';
     } catch(error){throw rejected(error.message);}
-    const history=outcome==='destroyed'?await tx.get(doc(staff,'players',card)):null;
+    if(outcome==='destroyed' && !history)history=await tx.get(historyRef);
     if(!isCurrent())throw rejected('구단이 변경됐습니다.');
     const summary={...account.ledger[0],label:'선수 카드 강화 도전'};
     const row={...summary,card,outcome,level:before.level,failures:before.failures,
-      confirmed:intent.confirmed,committed:serverTimestamp()};
+      confirmed:intent.confirmed,committed:serverTimestamp(),
+      ...(result.skills?{skills:result.skills,beforeOverall:result.beforeOverall,afterOverall:result.afterOverall}:{})};
     tx.set(receipt,row);
     tx.update(wallet,{balance:account.balance,players:account.players,ledger:[summary,...account.ledger.slice(1,20)]});
     if(outcome!=='failure')writeMatchProjection(db,tx,uid,profile.owned,account);

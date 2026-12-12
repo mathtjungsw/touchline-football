@@ -106,13 +106,15 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     const locked=money()?.request?.status==='pending';
     const price=contractCost(card);
     const training=protectedIds(false).includes(id);
+    const capped=money()?.randomUpgrade && Object.values(card.attributes).every(value=>value>=20);
     openDialog(escape(card.nameKo),'<p class="tl-status">계약 '+current.remaining+'경기 · '+current.level+'강 · 누적 실패 '+
       current.failures+'/'+FAILURE_LIMIT[card.tier]+'회</p><div class="tl-money-ledger">'+
       '<div class="tl-split"><span>계약 10경기 연장 · '+points(price)+'</span>'+
       button('renew','연장',id,true,locked||current.remaining>CONTRACT_STEP||spendable(wallet())<price)+'</div>'+
       (current.level<UPGRADE_COST.length?'<div><div class="tl-split"><span>'+(current.level+1)+'강 도전 · '+
         UPGRADE_CHANCE[current.level]+'% · '+points(UPGRADE_COST[current.level])+'</span>'+
-        button('upgrade','강화',id,true,training||locked||money()?.upgradePending||spendable(wallet())<UPGRADE_COST[current.level])+'</div>'+
+        button('upgrade','강화',id,true,capped||training||locked||money()?.upgradePending||spendable(wallet())<UPGRADE_COST[current.level])+'</div>'+
+        (capped?'<p class="tl-quiet">모든 능력치가 상한에 도달했습니다.</p>':'')+
         (training?'<p class="tl-quiet">훈련을 완료하거나 취소하면 강화할 수 있습니다.</p>':'')+
         (endangered?'<p class="tl-status">다음 실패 시 카드가 소멸합니다.</p>':'')+'</div>':'<p>최대 강화에 도달했습니다.</p>')+'</div>');
   }
@@ -152,9 +154,10 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
   }
   const send=action=>perform(async()=>{
     if (action.kind==='pack') closeDialog();
-    const message=await store.economyAction(action);
+    const result=await store.economyAction(action);
     if (action.kind!=='pack') closeDialog();
-    system(message,undefined,undefined,false);
+    if(result?.skills)openDialog('선수 강화 결과','<p>'+escape(result.message)+'</p>');
+    else system(result,undefined,undefined,false);
   });
   async function pastDialog() {
     const uid=store.uid;
@@ -203,8 +206,10 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
       case 'upgrade': {
         const card=cards.get(id), current=condition(wallet(),id);
         const danger=current.failures+1>=FAILURE_LIMIT[card.tier];
+        const eligible=money()?.randomUpgrade?Math.min(3,Object.values(ownCard(id).attributes).filter(value=>value<20).length):null;
         confirm('선수 강화','<p>'+escape(card.nameKo)+' · '+current.level+'강 → '+(current.level+1)+'강</p>'+
           '<p>성공률 '+UPGRADE_CHANCE[current.level]+'% · '+points(UPGRADE_COST[current.level])+' 소모</p>'+
+          (eligible?'<p>성공하면 서로 다른 능력치 '+eligible+'개가 1점씩 오릅니다.</p>':'')+
           '<p class="tl-quiet">누적 실패 '+current.failures+'/'+FAILURE_LIMIT[card.tier]+'회 · 도전 후 사용 가능 '+
           points(spendable(wallet())-UPGRADE_COST[current.level])+'</p>'+
           (danger?'<p class="tl-status">이번 강화에 실패하면 선수 카드가 사라집니다.</p>':''),

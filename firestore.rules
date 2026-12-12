@@ -166,17 +166,29 @@ service cloud.firestore {
     function upgradeSummary(r) {
       return {'kind':'upgrade','id':r.id,'label':'선수 카드 강화 도전','at':r.at,'delta':r.delta,'available':r.available};
     }
+    function raisedSkill(prior,next,skill) {
+      return next[skill]==prior.get(skill,0)+1;
+    }
+    function upgradeSkillChanges(previous,next,skills) {
+      let prior=previous.get('upgradeGains',{});
+      let gains=next.upgradeGains;
+      let n=skills.size();
+      return next.keys().hasOnly(['level','remaining','failures','legacyLevel','upgradeGains']) &&
+        next.legacyLevel==previous.get('legacyLevel',previous.level) &&
+        gains.diff(prior).affectedKeys()==skills.toSet() &&
+        raisedSkill(prior,gains,skills[0]) && (n<2 || raisedSkill(prior,gains,skills[1])) &&
+        (n<3 || raisedSkill(prior,gains,skills[2]));
+    }
     function upgradeCardState(old,c,r) {
       let previous=old.players.get(r.card,{'remaining':30,'level':0,'failures':0});
-      let next={
-        'remaining':previous.remaining,
-        'level':previous.level+(r.outcome=='success' ? 1 : 0),
-        'failures':previous.failures+(r.outcome=='success' ? 0 : 1)
-      };
+      let next=c.players.get(r.card,null);
       return previous.level==r.level && previous.failures==r.failures &&
         c.players.diff(old.players).affectedKeys().hasOnly([r.card]) &&
         (r.outcome=='destroyed' ? !(r.card in c.players) && !(r.card in getAfter(club(request.auth.uid)).data.owned) :
-          c.players.get(r.card,null)==next);
+          next.remaining==previous.remaining && next.level==previous.level+(r.outcome=='success' ? 1 : 0) &&
+          next.failures==previous.failures+(r.outcome=='success' ? 0 : 1) &&
+          ('skills' in r ? upgradeSkillChanges(previous,next,r.skills) :
+            next.diff(previous).affectedKeys().hasOnly(['level','failures'])));
     }
     function validUpgradeWallet(uid,old,c) {
       let r=upgradeProof(uid);
@@ -511,14 +523,34 @@ service cloud.firestore {
             c.id==id && c.label=='경기 보상' && c.at is int && c.at<=clockMs()+5000 && c.available==w.balance-w.bids.get('1',{}).get('amount',0)-w.bids.get('2',{}).get('amount',0) && w.ledger[0]==c;
         }
         allow create: if own(uid) && request.resource.data.kind=='pack' && packsOpen() && validPackPurchase(uid,id,request.resource.data);
+        function skillBelowCap(key,base,previous,stamps) {
+          return base[key]+previous.get('legacyLevel',previous.get('level',0))+
+            previous.get('upgradeGains',{}).get(key,0)+stamps.get(key,{}).size()<20;
+        }
+        function validUpgradeSkills(r,base) {
+          let path=training(uid,r.card);
+          let stamps=exists(path)?get(path).data.get('stamps',{}):{};
+          let previous=get(wallet(uid)).data.players.get(r.card,{});
+          let n=r.skills.size();
+          return r.skills is list && n>=1 && n<=3 && r.skills.toSet().size()==n &&
+            r.beforeOverall is int && r.afterOverall is int && r.beforeOverall>=0 &&
+            r.afterOverall>=r.beforeOverall && r.afterOverall<=100 &&
+            skillBelowCap(r.skills[0],base,previous,stamps) &&
+            (n<2 || skillBelowCap(r.skills[1],base,previous,stamps)) &&
+            (n<3 || skillBelowCap(r.skills[2],base,previous,stamps));
+        }
         function validUpgradeEntry(r) {
-          let release=config().get('catalogRelease','');
-          let tier=release=='' ? get(/databases/$(db)/documents/system/cardTiers).data.cards.get(r.card,'') : releaseTier(release,r.card);
+          let cfg=config();
+          let release=cfg.get('catalogRelease','');
+          let draws=cfg.get('randomUpgradeAt',0)>0 && r.outcome=='success';
+          let data=draws?cardValidation(r.card):{};
+          let tier=draws?data.tier:(release=='' ? get(/databases/$(db)/documents/system/cardTiers).data.cards.get(r.card,'') : releaseTier(release,r.card));
           let limit={'C':2,'B':3,'A':4,'S':5}.get(tier,0);
           let danger=r.failures+1==limit;
           let busy=exists(workshop(uid)) && r.card in get(workshop(uid)).data.slots;
           let now=clockMs();
-          return r.keys().hasOnly(['kind','id','label','at','delta','available','card','outcome','level','failures','confirmed','committed']) &&
+          return r.keys().hasOnly(['kind','id','label','at','delta','available','card','outcome','level','failures','confirmed','committed',
+              'skills','beforeOverall','afterOverall']) &&
             r.id==id && id.matches('[a-f0-9-]{36}') && r.committed==request.time && r.label=='선수 카드 강화 도전' &&
             r.at is int && r.at>=now-30000 && r.at<=now+5000 &&
             r.level is int && r.level>=0 && r.level<5 && r.delta==-[12,20,30,45,65][r.level] &&
@@ -527,7 +559,7 @@ service cloud.firestore {
             r.card in get(club(uid)).data.owned && !busy &&
             (!exists(economyRequest(uid)) || get(economyRequest(uid)).data.status!='pending') &&
             getAfter(wallet(uid)).data.ledger[0].id==id &&
-            getAfter(wallet(uid)).data.balance==get(wallet(uid)).data.balance+r.delta;
+            (draws ? validUpgradeSkills(r,data.attributes) : !r.keys().hasAny(['skills','beforeOverall','afterOverall']));
         }
         allow create: if own(uid) && request.resource.data.kind=='upgrade' && validUpgradeEntry(request.resource.data);
         function validReceipt(r) {
@@ -1433,8 +1465,11 @@ service cloud.firestore {
         // A short lease may only renew when preparation advances, or end when its owner releases it.
         function validLock(c){
           let f=matchFixture(sid,c.mid);
-          return member() && deviceOn() && !config().get('deviceGamesPaused',false) && current(sid) &&
-            c.keys().hasOnly(['uid','tab','mid','step','until','generation']) && c.uid==request.auth.uid &&
+          let cfg=config();
+          let cutoff=cfg.get('randomUpgradeAt',0);
+          return member() && cfg.get('deviceGames',false) && !cfg.get('deviceGamesPaused',false) && cfg.seasonId==sid &&
+            c.keys().hasOnly(['uid','tab','mid','step','until','generation','upgradeFormat']) && c.uid==request.auth.uid &&
+            c.get('upgradeFormat',1)==(cutoff>0 && f.kickoff>=cutoff ? 2 : 1) &&
             c.tab is string && c.tab.size()<=48 && c.mid is string && f.kickoff<=clockMs() &&
             c.step is int && c.step>=0 && c.step<=2 && c.generation is int &&
             c.until>clockMs() && c.until<=clockMs()+6000;

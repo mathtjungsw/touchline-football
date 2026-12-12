@@ -14,7 +14,7 @@ import {openGiftPack} from '../src/gift-packs.js';
 import {QUIZ_CYCLE,QUIZ_TOPICS,quizDay,quizQuestion,quizRewardId} from '../src/daily-quiz.js';
 import {initializeApp,deleteApp} from 'firebase-admin/app';
 import {getFirestore as adminFirestore,Timestamp as AdminTimestamp} from 'firebase-admin/firestore';
-import {tickEconomy} from '../tools/economy.mjs';
+import {activateRandomUpgrades,tickEconomy} from '../tools/economy.mjs';
 import {blankWallet} from '../src/economy.js';
 import {settleDirectSale} from '../src/direct-sales.js';
 import {buyPointPack} from '../src/point-packs.js';
@@ -266,6 +266,47 @@ test('device upgrades settle once, enforce the cost and preserve training histor
     const version=(await getDoc(source)).get('version');
     assert.equal((await getDoc(doc(a,'matchBooks',uid,'versions',version))).get('owned').includes(card),false);
   }finally{await env.cleanup();}
+});
+
+test('random upgrades rebalance existing cards once and save exactly the selected gains',async()=>{
+  const projectId='demo-touchline-random-upgrade';
+  process.env.FIRESTORE_EMULATOR_HOST='127.0.0.1:8280';
+  const env=await initializeTestEnvironment({projectId,firestore:{host:'127.0.0.1',port:8280,
+    rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')}});
+  const app=initializeApp({projectId},projectId),admin=adminFirestore(app);
+  const uid='coach',seasonId='s1',key=owned.find(id=>cards.get(id).tier==='C'),card=cards.get(key);
+  const web=env.authenticatedContext(uid).firestore(),wallet=admin.doc('wallets/'+uid);
+  const original={remaining:22,level:1,failures:0};
+  try{
+    await env.clearFirestore();
+    const setup=admin.batch();
+    setup.set(admin.doc('system/league'),{seasonId,deviceGames:true,browserUpgrades:true,catalogRelease});
+    setup.set(admin.doc('seasons/s1'),{...newOnlineSeason(1,Date.now()),engine:'5'});
+    setup.set(admin.doc('clubs/'+uid),{owned});
+    setup.set(admin.doc('catalog/'+key),{tier:card.tier,attributes:card.attributes});
+    setup.set(wallet,{...blankWallet(),balance:100,players:{[key]:original}});
+    await setup.commit();
+    assert.equal((await activateRandomUpgrades(admin)).cards,1);
+    const migrated=(await wallet.get()).get('players')[key];
+    assert.equal(migrated.level,1);
+    assert.equal(migrated.remaining,22);
+    assert.equal(migrated.legacyLevel,0);
+    assert.equal(Object.values(migrated.upgradeGains).reduce((count,value)=>count+value,0),3);
+    assert.equal((await activateRandomUpgrades(admin)).alreadyActive,true);
+    const options={uid,seasonId,intent:{kind:'upgrade',id:crypto.randomUUID(),key,amount:1,failures:0,confirmed:false,roll:0},
+      cards,clock:Date.now,randomUpgrade:true};
+    await assertFails(settleDeviceUpgrade(web,{...options,randomUpgrade:false}));
+    const [first,repeated]=await Promise.all([settleDeviceUpgrade(web,options),settleDeviceUpgrade(web,options)]);
+    assert.equal(first.receipt.skills.length,3);
+    assert.deepEqual(first.receipt.skills,repeated.receipt.skills);
+    const final=(await wallet.get()).data(),changed=final.players[key];
+    assert.equal(final.balance,80);
+    assert.equal(changed.level,2);
+    for(const [skill,n] of Object.entries(changed.upgradeGains))
+      assert.equal(n,(migrated.upgradeGains[skill]||0)+Number(first.receipt.skills.includes(skill)));
+    const source=await admin.doc('matchBooks/'+uid+'/source/current').get();
+    assert.deepEqual((await admin.doc('matchBooks/'+uid+'/versions/'+source.get('version')).get()).get('players')[key],changed);
+  }finally{await env.cleanup();await admin.terminate();await deleteApp(app);}
 });
 
 const lineup=defaultLineup(owned,cards);

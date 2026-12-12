@@ -16,7 +16,7 @@ import {initInstall} from './install.js';
 import {mobileLayout} from './mobile.js';
 import {createFeedbackBoard} from './feedback-board.js';
 import {watchPortraits} from './portraits.js';
-import {discountFor,growthAt,improveCard,matchTrainingStatus,trainingEnds,trainingTarget} from './training.js';
+import {cardEnhancement,discountFor,growthAt,improveCard,matchTrainingStatus,trainingEnds,trainingTarget} from './training.js';
 import {completedHistory} from './workshop-store.js';
 import {CONTRACT_COST,CONTRACT_POINTS,contractEnd,quoteRenewal} from './contracts.js';
 import {lineupStrength} from './lineup-strength.js';
@@ -277,16 +277,30 @@ function playerInfo(card, detailed=false) {
   if (!card.attributes) return '<p class="tl-quiet">선수 능력치를 불러오는 중입니다.</p>';
   const attributes = detailed ? Object.entries(card.attributes).map(([key])=>[key,dataset.ratingLabelsKo[key]]) : STEPS[card.position];
   const rows = attributes.map(([key,name]) => '<div class="tl-attr"><span>'+escape(name)+'</span><span class="tl-track" aria-hidden="true"><span class="tl-fill" style="width:'+
-    card.attributes[key]*5+'%"></span></span><b>'+ability(card,key)+'</b></div>').join('');
+    card.attributes[key]*5+'%"></span></span><b>'+abilityDisplay(card,key)+'</b></div>').join('');
   return '<div class="tl-profile"><b>'+escape(label(card))+'</b><span class="tl-overall tl-mono">'+card.overall+
-    '</span><span class="tl-quiet">'+escape(clubs.get(card.clubId))+' · '+card.tier+' 티어</span></div>'+scoutingInfo(card)+'<div style="margin-top:7px">'+rows+'</div>';
+    '</span><span class="tl-quiet">'+escape(clubs.get(card.clubId))+' · '+card.tier+' 티어</span></div>'+scoutingInfo(card)+
+    (detailed?upgradeTotals(card):'')+'<div style="margin-top:7px">'+rows+'</div>';
 }
 function ownCard(id) {
   const card=cards.get(id);
   return card?.attributes ? improveCard(card,growthAt(completedHistory(workshop?.players[id])),dataset.overallWeights,dataset.overallProfileWeights,
-    state.economy?progress(id).level:0) : card;
+    state.economy?cardEnhancement(progress(id)):0) : card;
 }
-const ability=(card,key)=>card.attributes[key]+(card.increases?.[key]?' (+'+card.increases[key]+')':'');
+const ability=(card,key)=>card.attributes[key]+(card.increases?.[key]?' (훈련 +'+card.increases[key]+')':'')+
+  (card.upgradeGains?.[key]?' (강화 +'+card.upgradeGains[key]+')':'');
+function abilityDisplay(card,key){
+  const boost=card.upgradeGains?.[key]||0, training=card.increases?.[key]||0;
+  const capped=cards.get(card.id)?.attributes?.[key]+boost+training>20;
+  return '<span>'+card.attributes[key]+'</span>'+
+    (training?' <small class="tl-quiet">훈련 +'+training+'</small>':'')+
+    (boost?' <small class="tl-upgrade-gain">강화 +'+boost+(capped?' · 상한 적용':'')+'</small>':'');
+}
+function upgradeTotals(card){
+  const raised=Object.entries(card.upgradeGains||{});
+  return raised.length?'<span class="tl-upgrade-totals"><strong>누적 강화</strong><span>'+
+    raised.map(([key,gain])=>'<span>'+escape(dataset.ratingLabelsKo[key])+' +'+gain+'</span>').join('')+'</span></span>':'';
+}
 function formationHeight(spots) {
   const rows=[...new Set(spots.map(slot=>slot.y))].sort((a,b)=>a-b);
   const gap=Math.min(1,...rows.slice(1).map((y,i)=>y-rows[i]));
@@ -598,9 +612,10 @@ function portrait(card) {
 function cardBack(card) {
   const agreement=state.contractsAt?'<span class="tl-quiet">계약 '+dateTime(contractEnd(state.club,card.id,state.contractsAt))+
     (contractEnd(state.club,card.id,state.contractsAt)<=store.clock()?' · 만료':'까지')+'</span>':'';
+  const rows=Object.keys(card.attributes).map(key=>'<span><span>'+escape(dataset.ratingLabelsKo[key])+
+    '</span><b>'+abilityDisplay(card,key)+'</b></span>').join('');
   return '<strong>'+escape(card.nameKo)+' · '+card.tier+' 티어</strong><span class="tl-quiet">'+
-    escape(clubs.get(card.clubId))+'</span>'+agreement+scoutingInfo(card)+'<span class="tl-card-attributes">'+Object.keys(card.attributes).map(key=>
-      '<span><span>'+dataset.ratingLabelsKo[key]+'</span><b>'+ability(card,key)+'</b></span>').join('')+'</span>';
+    escape(clubs.get(card.clubId))+'</span>'+agreement+scoutingInfo(card)+upgradeTotals(card)+'<span class="tl-card-attributes">'+rows+'</span>';
 }
 function comparePlayers() {
   const owned=state.club.owned.map(id=>cards.get(id)).filter(Boolean).sort((a,b)=>a.nameKo.localeCompare(b.nameKo,'ko'));

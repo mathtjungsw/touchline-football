@@ -5,7 +5,7 @@ import {availableCards,dataset} from '../src/catalog.js';
 import {carriedLineup,defaultLineup,fixtureEngine,LEGACY_ODDS,lineupPolicy,LIVE_MS,ODDS,POSITION_ENGINE_VERSION,randomFrom} from '../src/game.js';
 import {growthAt} from '../src/training.js';
 import {compactMatchResult,runPreparedMatch} from '../src/browser-match.js';
-import {applyEconomyRequest,blankWallet,condition,contractLineupFor,madeMarket,matchPoints,PACK_PRICE,SALE_BATCH,SALE_LIMIT,SALE_PRICE,seasonPoints,settleMarket,walletEntry,wearContracts} from '../src/economy.js';
+import {applyEconomyRequest,blankWallet,condition,contractLineupFor,madeMarket,matchPoints,PACK_PRICE,rebalanceUpgrade,SALE_BATCH,SALE_LIMIT,SALE_PRICE,seasonPoints,settleMarket,walletEntry,wearContracts} from '../src/economy.js';
 
 import {regularResultUpdate} from '../src/league.js';
 
@@ -182,7 +182,8 @@ async function playerRequest(db,job,seasonRef,config,now,expected) {
     const original=club.data(), profile={...original,owned:[...original.owned]};
     const protectedIds=[...(staff.data()?.slots||[]),
       ...(request.kind==='sell' ? original.lineupHead?.ids || carriedLineup(season,uid)?.lineup.ids || [] : [])];
-    const training=request.kind==='renew' ? await tx.get(playerRef(db,uid,request.key)) : null;
+    const randomUpgrade=request.kind==='upgrade' && !!config.randomUpgradeAt;
+    const training=request.kind==='renew' || randomUpgrade ? await tx.get(playerRef(db,uid,request.key)) : null;
     const sold=request.processed||0;
     const bulk=request.kind==='sell';
     const batch=bulk ? request.keys.slice(sold,sold+SALE_BATCH) : [];
@@ -200,7 +201,7 @@ async function playerRequest(db,job,seasonRef,config,now,expected) {
       result=applyEconomyRequest({request:{...action,at:millis(request.at)},club:profile,wallet:account,cards:config.catalogRelease?cards:oldCards,
         deck:availableCards(config),market:market.data(),now,random:randomFrom(seed),protectedIds,
         packOdds:config.catalogRelease?ODDS:LEGACY_ODDS,
-        growth:training?growth(training,now):{},weights:dataset.overallWeights,profileWeights:dataset.overallProfileWeights});
+        growth:training?growth(training,now):{},weights:dataset.overallWeights,profileWeights:dataset.overallProfileWeights,randomUpgrade});
     } catch (error) {
       const outcome=sold
         ? {status:'partial',message:sold+'장은 판매했습니다. 남은 '+(request.keys.length-sold)+'장은 보류됐습니다. '+error.message}
@@ -228,7 +229,8 @@ async function playerRequest(db,job,seasonRef,config,now,expected) {
       return true;
     }
     const outcome={status:'complete',message:bulk?processed+'장을 판매해 '+
-      request.keys.reduce((total,id)=>total+SALE_PRICE[cards.get(id).tier],0)+'P를 받았습니다.':result.message};
+      request.keys.reduce((total,id)=>total+SALE_PRICE[cards.get(id).tier],0)+'P를 받았습니다.':result.message+
+      (result.skills?' · '+result.skills.map(skill=>dataset.ratingLabelsKo[skill]+' +1').join(', ')+' · 종합 '+result.beforeOverall+' → '+result.afterOverall:'')};
     tx.create(receipt,outcome);
     tx.update(job.ref,outcome);
   });
@@ -302,6 +304,39 @@ export async function configureBrowserUpgrades(db,enabled){
       throw Error('기존 강화 요청이 끝난 뒤 다시 적용해 주세요.');
     if(current.browserUpgrades!==enabled)tx.update(settings,{browserUpgrades:enabled});
     return enabled;
+  });
+}
+
+export async function activateRandomUpgrades(db){
+  const settings=db.doc('system/league');
+  return db.runTransaction(async tx=>{
+    const config=(await tx.get(settings)).data();
+    if(config?.randomUpgradeAt)return {at:config.randomUpgradeAt,alreadyActive:true};
+    if(!config?.deviceGames || !config.browserUpgrades)throw Error('기기 강화가 활성화된 리그를 지정해 주세요.');
+    const wallets=(await tx.get(db.collection('wallets').select('players','gameSeq'))).docs;
+    const adjusted=[];
+    for(const wallet of wallets){
+      const players=wallet.get('players')||{};
+      const targets=Object.keys(players).filter(id=>players[id].level>0 && !players[id].upgradeGains);
+      if(!targets.length)continue;
+      const uid=wallet.id,club=await tx.get(clubRef(db,uid));
+      const eligible=targets.filter(id=>club.get('owned')?.includes(id));
+      if(!eligible.length)continue;
+      const histories=await tx.getAll(...eligible.map(id=>playerRef(db,uid,id)));
+      for(const [index,id] of eligible.entries()){
+        const card=cards.get(id);
+        if(!card?.attributes)throw Error('기존 강화 카드의 능력치를 확인해 주세요.');
+        players[id]=rebalanceUpgrade(card,players[id],growth(histories[index],Date.now()),uid+'/'+id);
+      }
+      adjusted.push({wallet,owned:club.get('owned'),players,count:eligible.length});
+    }
+    const at=Date.now();
+    for(const {wallet,owned,players} of adjusted){
+      tx.update(wallet.ref,{players});
+      versionFor(tx,db,wallet.id,owned,{players,gameSeq:wallet.get('gameSeq')||0});
+    }
+    tx.update(settings,{randomUpgradeAt:at});
+    return {at,clubs:adjusted.length,cards:adjusted.reduce((count,row)=>count+row.count,0)};
   });
 }
 

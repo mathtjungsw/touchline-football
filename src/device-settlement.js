@@ -30,7 +30,7 @@ async function calculate(active,fixture,input,cards) {
   });
 }
 
-export async function settleDeviceGame({db,active,fixture,uid,tab,now,cards,starters,findLineup,loadDetails,growth,observed,onHeld=()=>{},owns=()=>true,cache}) {
+export async function settleDeviceGame({db,active,fixture,uid,tab,now,cards,starters,findLineup,loadDetails,growth,observed,randomUpgradeAt,onHeld=()=>{},owns=()=>true,cache}) {
   const root=doc(db,'seasons',active.id),ref=doc(root,'results',fixture.id), lock=doc(root,'deviceControl','lease');
   const lease=await runTransaction(db,async tx=>{
     if(!owns())return null;
@@ -42,7 +42,8 @@ export async function settleDeviceGame({db,active,fixture,uid,tab,now,cards,star
       if(!finished){onHeld(old.until);return null;}
     }
     if(old?.until>at && old.tab===tab && old.uid===uid && old.mid===fixture.id) return old;
-    const value={uid,tab,mid:fixture.id,step:0,until:at+LEASE_MS,generation:(old?.generation||0)+1};
+    const value={uid,tab,mid:fixture.id,step:0,until:at+LEASE_MS,generation:(old?.generation||0)+1,
+      ...(randomUpgradeAt && fixture.kickoff>=randomUpgradeAt?{upgradeFormat:2}:{})};
     tx.set(lock,value);return value;
   });
   if(lease==='saved')return true;

@@ -141,6 +141,7 @@ npm run test:rules
 - 이전 검증기 방식의 브라우저 경기 계산은 `npm run league -- browser-match-test --emulator`로 켜고, 별도 터미널에서 `npm run league -- watch-economy --emulator`를 실행해 검증한다. 검증 프로그램이 킥오프 입력을 준비하면 접속한 브라우저가 계산 결과를 올린다. 검증 프로그램은 공식 결과와 대조하고 10초 동안 계산 결과가 들어오지 않으면 자체 계산으로 처리한다. 이 명령은 검증기 경로를 시험할 때 사용한다.
 - 새 엔진과 구단 포인트는 웹과 보안 규칙을 검증한 뒤 `npm run league -- activate-economy --project=gen-lang-client-0634266978`을 실행하면 다음 온라인 시즌에 시작한다. 현재 시즌과 이전 경기의 엔진은 기준 시즌의 값을 사용한다. 기기 정산을 일시 중지한 리그에서는 기존 예약 작업이 접수된 경기와 거래를 처리하며, 에뮬레이터에서는 `npm run league -- tick-economy --emulator`로 즉시 실행해 볼 수 있다. 경기 시각에 접속해 요청한 경기의 처리가 늦어지면 결과가 생성될 때 모든 관전자가 같은 새 시작 시각을 사용한다. 경기 시각을 지나 정산을 요청하면 결과와 리플레이를 제공한다.
 - 선수 강화는 `npm run league -- browser-upgrades --project=gen-lang-client-0634266978`으로 전환한다. 기존 대기 요청이 완료되면 이용자의 기기가 새 강화를 계산해 Firestore에 포인트 차감과 결과를 함께 저장한다. 기존 방식으로 접수 경로를 되돌릴 때는 같은 명령에 `--disable`을 붙인다.
+- 랜덤 강화는 성공할 때 20점 미만의 서로 다른 능력치 최대 3개에 +1을 적용한다. 카드 상세의 **누적 강화**에 항목별 합계를 표시한다. 웹과 Firestore 규칙 배포 후 `npm run league -- random-upgrades --project=gen-lang-client-0634266978`으로 기존 카드의 상승분 재배정과 새 방식 활성화를 한 번에 저장한다. 지난 리플레이는 당시 입력을 사용한다.
 
 ## 포인트 구매 운영
 
