@@ -588,6 +588,17 @@ try {
   else if (command==='browser-sales') await configureBrowserSales();
   else if (command==='browser-upgrades') console.log({browserUpgrades:await configureBrowserUpgrades(db,!argv.includes('--disable'))});
   else if (command==='random-upgrades') console.log(await activateRandomUpgrades(db));
+  else if (command==='match-timing') {
+    const matchTimingAt=await db.runTransaction(async tx=>{
+      const snapshot=await tx.get(system),settings=snapshot.data();
+      if(settings?.matchTimingAt)return settings.matchTimingAt;
+      if(!settings?.deviceGames || settings.deviceGamesPaused)throw new Error('기기 경기 정산이 켜진 리그를 지정해 주세요.');
+      const kickoff=nextOnlineSlot(snapshot.readTime.toMillis());
+      tx.update(system,{matchTimingAt:kickoff});
+      return kickoff;
+    });
+    console.log({matchTimingAt,newMatchKickoff:new Date(matchTimingAt).toISOString()});
+  }
   else if (command==='browser-packs') {
     const config=(await system.get()).data();
     if (!argv.includes('--disable')) {

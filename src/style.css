@@ -241,6 +241,8 @@
   #touchline .tl-table :is(th,td):nth-child(2){text-align:left;overflow-wrap:anywhere}
   #touchline .tl-table :is(th,td):last-child{padding-right:13px;font-weight:760}
   #touchline .tl-table tr.tl-own td{background:var(--soft);font-weight:730}
+  #touchline .tl-rank-confirmed{display:block;width:fit-content;margin-top:3px;padding:2px 5px;border-radius:4px;background:var(--soft);
+    color:var(--accent);font-size:.68rem;font-weight:720;overflow-wrap:normal;word-break:keep-all}
   #touchline .tl-leader-tables{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px;align-items:start}
   #touchline .tl-leaders-note{margin-bottom:10px}
   #touchline .tl-player-table :is(th,td):nth-child(3){text-align:left;overflow-wrap:anywhere}

@@ -681,7 +681,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     if (active.id!==season?.id || input.deadline<now()) return;
     const path=ref(active.id,'matchCandidates',fixture.id), uid=activeUid();
     if (!uid) return;
-    const payload=compactMatchResult(runPreparedMatch(active,fixture,input,cards));
+    const payload=compactMatchResult(runPreparedMatch({...active,matchTimingAt:config.matchTimingAt},fixture,input,cards));
     try {
       await runTransaction(db,async tx=>{
         const old=await tx.get(path);
@@ -976,7 +976,8 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
           onProgress(done,total,'device');
           const key=scope()+'/'+active.id+'/'+f.id;
           if(!gamesRunning.has(key)){
-            const work=settleDeviceGame({db,active,fixture:f,uid:activeUid(),tab,now,cards,starters:config.starterIds,randomUpgradeAt:config.randomUpgradeAt,
+            const work=settleDeviceGame({db,active:{...active,matchTimingAt:config.matchTimingAt},fixture:f,
+              uid:activeUid(),tab,now,cards,starters:config.starterIds,randomUpgradeAt:config.randomUpgradeAt,
               cache:{scope:scope(),inputs},owns,
               observed:noticed.get(active.id+'/'+f.id),loadDetails,onHeld:until=>{heldUntil=until;},
               findLineup:id=>findLineup(active,active.teams?.find(t=>t.id===id)||{id,lineup:defaultLineup(members[id]?.startingIds||config.starterIds,cards)},f.kickoff),

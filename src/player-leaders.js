@@ -1,4 +1,5 @@
-import {MATCH_SECONDS,matchState} from './game.js';
+import {matchState} from './game.js';
+import {matchTimeline} from './match-time.js';
 import {tacticalActions} from './tactical.js';
 
 const passes=new Set(['pass','through','switch','cross','corner']);
@@ -8,9 +9,12 @@ const teamOf=index=>Math.floor(index/11);
 function assistsFromMoves(result,lineups) {
   const assists=new Map();
   const cardAt=index=>lineups[teamOf(index)][index%11];
-  let pass;
-  for (const action of tacticalActions(result,MATCH_SECONDS)) {
+  const {end,restart}=matchTimeline(result);
+  let pass,previous=0;
+  for (const action of tacticalActions(result,end)) {
     const {actor,target,kind,at}=action;
+    if(restart && previous<restart && at>=restart)pass=undefined;
+    previous=at;
     if (passes.has(kind) && actor!==target && teamOf(actor)===teamOf(target)) {
       pass={actor,target};
     } else if (kind!=='carry' || pass?.target!==actor || actor!==target) {

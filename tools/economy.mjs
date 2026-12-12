@@ -82,7 +82,7 @@ async function officialMatch(db,seasonRef,job,config,now) {
       tx.create(inputRef,input);
       return input.deadline;
     }
-    const match=runPreparedMatch(season,fixture,input,cards);
+    const match=runPreparedMatch({...season,matchTimingAt:mode?.matchTimingAt},fixture,input,cards);
     const verified=candidate && candidate.payload===compactMatchResult(match);
     const onTime=millis(job.data().at)<fixture.kickoff+LIVE_MS;
     const broadcastAt=onTime && now<fixture.kickoff+10*60*1000 ? Math.max(now,fixture.kickoff) : fixture.kickoff;

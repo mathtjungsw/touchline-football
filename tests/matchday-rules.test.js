@@ -170,18 +170,21 @@ test('regular settlement writes compact counts and replaying the commit cannot c
         b.set(doc(adm,'matchBooks',id,'versions','initial'),{at:Timestamp.fromMillis(start-1000),owned:starters,
           players:id==='a'?{[boosted]:{remaining:30,level:1,failures:0,...boost}}:{},seq:0});
       }
-      b.set(doc(adm,'system/league'),{deviceGames:true,seasonId:'s1',starterIds:starters,randomUpgradeAt:start-2000});b.set(doc(adm,'seasons/s1'),active);
+      b.set(doc(adm,'system/league'),{deviceGames:true,seasonId:'s1',starterIds:starters,randomUpgradeAt:start-2000,matchTimingAt:start});b.set(doc(adm,'seasons/s1'),active);
       await b.commit();
     });
     const params={active,fixture,db,uid:'a',tab:'test',now:Date.now,cards,starters,loadDetails:async()=>{},growth:async()=>({}),findLineup:async()=>lineup,observed:start+30000};
     await assertFails(settleDeviceGame(params));
-    const updated={...params,randomUpgradeAt:start-2000};
+    await assertFails(settleDeviceGame({...params,randomUpgradeAt:start-2000}));
+    const updated={...params,active:{...active,matchTimingAt:start},randomUpgradeAt:start-2000};
     assert.ok(await settleDeviceGame(updated));assert.ok(await settleDeviceGame(updated));
     const s=(await getDoc(doc(db,'seasons/s1'))).data();
     assert.deepEqual(s.regularGames,{a:{p:1,lastMatch:'r1m1'},b:{p:1,lastMatch:'r1m1'}});
     assert.equal((await getDoc(doc(db,'seasons/s1/table/a'))).exists(),false);
     const saved=(await getDoc(doc(db,'seasons/s1/results/r1m1'))).data();
     assert.equal(saved.movementVersion,2);
+    assert.equal(saved.stoppage.length,2);
+    assert.equal((await getDoc(doc(db,'seasons/s1/deviceControl/lease'))).get('timingFormat'),2);
     assert.deepEqual(saved.enhancements[0][boosted],boost);
     assert.deepEqual(saved.homeLineup.roles,lineup.roles);
     assert.deepEqual(saved.awayLineup.instructions,lineup.instructions);

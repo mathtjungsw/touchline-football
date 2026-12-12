@@ -6,6 +6,7 @@ import {lineupPolicy} from './game.js';
 import {runPreparedMatch} from './browser-match.js';
 import {contributions} from './player-leaders.js';
 import {readLocal,writeLocal} from './match-sync.js';
+import {timedKickoff} from './match-time.js';
 
 const LEASE_MS=5000;
 const book=(db,uid)=>doc(db,'matchBooks',uid);
@@ -17,7 +18,8 @@ export function writeMatchProjection(db,tx,uid,owned,wallet) {
 }
 
 async function calculate(active,fixture,input,cards) {
-  const season={id:active.id,seed:active.seed,engine:active.engine,movementVersion:active.movementVersion,cardChangeAt:active.cardChangeAt};
+  const season={id:active.id,seed:active.seed,engine:active.engine,movementVersion:active.movementVersion,cardChangeAt:active.cardChangeAt,
+    matchTimingAt:active.matchTimingAt};
   const keys=[...new Set([...input.home.lineup.ids,...input.away.lineup.ids])];
   if(typeof Worker==='undefined') return runPreparedMatch(season,fixture,input,cards);
   const worker=new Worker(new URL('device-worker.js',document.baseURI),{type:'module'});
@@ -43,7 +45,8 @@ export async function settleDeviceGame({db,active,fixture,uid,tab,now,cards,star
     }
     if(old?.until>at && old.tab===tab && old.uid===uid && old.mid===fixture.id) return old;
     const value={uid,tab,mid:fixture.id,step:0,until:at+LEASE_MS,generation:(old?.generation||0)+1,
-      ...(randomUpgradeAt && fixture.kickoff>=randomUpgradeAt?{upgradeFormat:2}:{})};
+      ...(randomUpgradeAt && fixture.kickoff>=randomUpgradeAt?{upgradeFormat:2}:{}),
+      ...(timedKickoff(active.matchTimingAt,fixture.kickoff)?{timingFormat:2}:{})};
     tx.set(lock,value);return value;
   });
   if(lease==='saved')return true;

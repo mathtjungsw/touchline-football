@@ -1,4 +1,5 @@
-import {MATCH_SECONDS,matchState} from './game.js';
+import {matchState} from './game.js';
+import {matchTimeline} from './match-time.js';
 import {tacticalActions} from './tactical.js';
 import {bracketRounds} from './league.js';
 
@@ -24,16 +25,19 @@ export function seedOutlook(rows,uid){
 }
 
 export function matchReview(result,side=0){
-  const plays=[...tacticalActions(result,MATCH_SECONDS)], events=result.events||[], goals=[0,0];
+  const {end,restart}=matchTimeline(result);
+  const plays=[...tacticalActions(result,end)], events=result.events||[], goals=[0,0];
   const winner=Math.sign(result.homeGoals-result.awayGoals), candidates=[], observations=[];
   const attacks=new Map(), sequences=[[],[]];
   const shots=['goal','save','wide','deflect'];
-  let lastTeam=-1;
+  let lastTeam=-1,previous=0;
   for(const a of plays){
     const team=Math.floor(a.actor/11);
+    if(restart && previous<restart && a.at>=restart){sequences[0]=[];sequences[1]=[];lastTeam=-1;}
+    previous=a.at;
     if(team!==lastTeam || ['restart','goalKick','cornerSetup'].includes(a.kind))sequences[team]=[];
     const sequence=sequences[team];sequence.push(a);
-    attacks.set(a.at,Math.max(0,a.at-180,(sequence[0]?.at??a.at)-36));
+    attacks.set(a.at,Math.max(restart && a.at>restart?restart:0,a.at-180,(sequence[0]?.at??a.at)-36));
     if(shots.includes(a.kind) && team===side){
       const recent=sequence.slice(-5,-1);
       for(const [kind,title,tip] of [['cross','측면 크로스 후 슈팅','측면 전개를 시험해 보세요.'],['through','뒷공간 패스 후 슈팅','전방 침투 역할을 시험해 보세요.'],['recovery','탈환 후 슈팅','역습 전개를 시험해 보세요.']]){

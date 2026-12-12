@@ -10,7 +10,7 @@ export function regularResultUpdate(season,fixture){
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const SEOUL = 9 * HOUR;
-const HOME_AWAY_LIMIT = 2;
+export const HOME_AWAY_LIMIT = 2;
 export const playoffName = {8:'8강',4:'준결승',2:'결승'};
 export const decemberPreparationAt=Date.parse('2026-12-11T17:00:00+09:00');
 export const decemberResumeAt=Date.parse('2026-12-11T18:00:00+09:00');

@@ -2,10 +2,10 @@ import {simulateTactical} from './tactical.js';
 import {MENTALITIES,PASS_STYLES,validInstructions} from './coaching.js';
 import {FORMATIONS,lineupSlots,slots,validLayout} from './formation.js';
 import {bestAssignments,positionFit} from './player-positions.js';
+import {LIVE_MS,MATCH_SECONDS,timedKickoff} from './match-time.js';
 export {FORMATIONS,slots};
+export {LIVE_MS,MATCH_SECONDS};
 
-export const LIVE_MS = 120_000;
-export const MATCH_SECONDS = 90 * 60;
 export const LEGACY_ENGINE_VERSION = '1';
 export const TACTICAL_ENGINE_VERSION = '2';
 export const COACHING_ENGINE_VERSION = '3';
@@ -264,8 +264,8 @@ export function matchState(fixture, result, now) {
 
 export const broadcastStart=(fixture,result)=>Math.max(fixture.kickoff,result?.broadcastAt||0);
 
-export function liveSeconds(kickoff, now) {
-  return Math.max(0,Math.min(MATCH_SECONDS,(now-kickoff)*MATCH_SECONDS/LIVE_MS));
+export function liveSeconds(kickoff, now, end=MATCH_SECONDS) {
+  return Math.max(0,Math.min(end,(now-kickoff)*end/LIVE_MS));
 }
 
 export function visibleResults(season, results, now) {
@@ -391,7 +391,9 @@ export function simulateMatch(season,fixture,homeLineup,awayLineup,cards,growth,
   if (engine!==LEGACY_ENGINE_VERSION) {
     const lineups=[homeLineup,awayLineup];
     const positions=lineups.map(lineup=>expandedEngine(engine) ? lineupSlots(lineup) : slots(lineup.formation));
-    return simulateTactical(fixture,lineups,positions,cards,rand,MATCH_SECONDS,engine,growth,enhancements,season.movementVersion);
+    const timing=engine===ENGINE_VERSION && timedKickoff(season.matchTimingAt,fixture.kickoff) ? randomFrom(seed.join('|')+'|stoppage') : null;
+    const stoppage=timing?[1+Math.floor(timing()*3),2+Math.floor(timing()*4)]:undefined;
+    return simulateTactical(fixture,lineups,positions,cards,rand,engine,growth,enhancements,season.movementVersion,stoppage);
   }
   const teams = [unit(homeLineup,cards),unit(awayLineup,cards)];
   const counts = [0,0];

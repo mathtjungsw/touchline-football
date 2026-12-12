@@ -1368,10 +1368,12 @@ service cloud.firestore {
       }
       function trackResult(c,old) {
         let mid = c.lastSavedMatch;
+        let saved = getAfter(result(sid,mid)).data;
+        let prior = old.get('scoreIds',[]);
         return changes(['pending','lastSavedMatch','scoreIds','regularGames']) && regularDelta(c,old,mid) && old.pending>0 && c.pending==old.pending-1 &&
-          (c.get('scoreIds',[])==old.get('scoreIds',[]) || (c.scoreIds==old.get('scoreIds',[]).concat([mid]) &&
+          ((saved.get('device',0)!=1 && c.get('scoreIds',[])==prior) || (c.scoreIds==prior.concat([mid]) &&
             getAfter(/databases/$(db)/documents/seasons/$(sid)/scores/$(mid)).data.settledAt==request.time)) &&
-          mid in old.byMatch && !exists(result(sid,mid)) && getAfter(result(sid,mid)).data.settledAt==request.time;
+          mid in old.byMatch && !exists(result(sid,mid)) && saved.settledAt==request.time;
       }
       function endPlayoff(c,old) {
         return old.phase=='playoff' && old.playoff==2 && old.pending==0 && old.nextAt+120000<=clockMs() &&
@@ -1468,8 +1470,9 @@ service cloud.firestore {
           let cfg=config();
           let cutoff=cfg.get('randomUpgradeAt',0);
           return member() && cfg.get('deviceGames',false) && !cfg.get('deviceGamesPaused',false) && cfg.seasonId==sid &&
-            c.keys().hasOnly(['uid','tab','mid','step','until','generation','upgradeFormat']) && c.uid==request.auth.uid &&
+            c.keys().hasOnly(['uid','tab','mid','step','until','generation','upgradeFormat','timingFormat']) && c.uid==request.auth.uid &&
             c.get('upgradeFormat',1)==(cutoff>0 && f.kickoff>=cutoff ? 2 : 1) &&
+            c.get('timingFormat',1)==matchTimingFormat(cfg,f.kickoff) &&
             c.tab is string && c.tab.size()<=48 && c.mid is string && f.kickoff<=clockMs() &&
             c.step is int && c.step>=0 && c.step<=2 && c.generation is int &&
             c.until>clockMs() && c.until<=clockMs()+6000;
@@ -1489,14 +1492,25 @@ service cloud.firestore {
         allow update: if member() && resource.data.uid==request.auth.uid && changes(['until']) &&
           resource.data.until>0 && request.resource.data.until==0;
       }
+      function matchTimingFormat(cfg,kickoff) {
+        let cutoff=cfg.get('matchTimingAt',0);
+        return cutoff>0 && kickoff>=cutoff ? 2 : 1;
+      }
       match /scores/{mid} {
+        // The device result and this score are required in the same season update.
+        function validTiming(m) {
+          let added=m.get('stoppage',[]);
+          return matchTimingFormat(config(),m.kickoff)==1 ? !('stoppage' in m) :
+            added is list && added.size()==2 &&
+            added[0] is int && added[0] in [1,2,3] && added[1] is int && added[1] in [2,3,4,5];
+        }
         function validScore(c) {
           let m=getAfter(result(sid,mid)).data;
           return member() && m.device==1 && m.settledAt==request.time && c.settledAt==request.time &&
             c.keys().hasOnly(['home','away','kickoff','broadcastAt','homeGoals','awayGoals','kicks','stats','settledAt']) &&
             c.home==m.home && c.away==m.away && c.kickoff==m.kickoff && c.broadcastAt==m.broadcastAt &&
             c.homeGoals==m.homeGoals && c.awayGoals==m.awayGoals && c.get('kicks',[])==m.get('kicks',[]) &&
-            c.stats is list && c.stats.size()<=80 && c.stats==m.stats;
+            c.stats is list && c.stats.size()<=80 && c.stats==m.stats && validTiming(m);
         }
         allow read: if member();
         allow create: if validScore(request.resource.data);
@@ -1514,8 +1528,7 @@ service cloud.firestore {
             c.engine=='5' && c.generation==l.generation && l.uid==request.auth.uid && c.tab==l.tab && l.get('mid',mid)==mid &&
             l.until>=at && c.settledAt==request.time &&
             c.keys().hasOnly(['home','away','kickoff','homeLineup','awayLineup','engine','homeGoals','awayGoals','shots','homePossession',
-              'events','moves','settledAt','tab','kicks','lineupPolicy','growth','enhancements','versions','device','generation','loans','sequence','broadcastAt','stats','movementVersion']) &&
-            (!('stats' in c) || (c.stats is list && c.stats.size()<=80)) &&
+              'events','moves','settledAt','tab','kicks','lineupPolicy','growth','enhancements','versions','device','generation','loans','sequence','broadcastAt','stats','movementVersion','stoppage']) &&
             c.home==f.home && c.away==f.away && c.kickoff==kickoff && kickoff<=at &&
             c.broadcastAt>=kickoff && c.broadcastAt<=at+3000 && c.broadcastAt<=kickoff+600000 &&
             c.homeGoals is int && c.homeGoals>=0 && c.homeGoals<=40 && c.awayGoals is int && c.awayGoals>=0 && c.awayGoals<=40 &&

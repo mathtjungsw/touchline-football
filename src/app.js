@@ -9,7 +9,9 @@ import {bracketRounds,nextSeasonOpening,playoffName,seasonTitleWinners} from './
 import {createLocalStore, packOptions} from './local.js';
 import {createOnlineStore, onlineEnabled} from './online.js';
 import {headToHead,seedOutlook} from './matchday.js';
+import {confirmedRanks} from './rank-certainty.js';
 import {scoreAt,liveSeconds} from './game.js';
+import {matchTimeLabel,matchTimeline} from './match-time.js';
 import {createViewer} from './viewer.js';
 import {createMatchFullscreen} from './match-fullscreen.js';
 import {initInstall} from './install.js';
@@ -205,8 +207,10 @@ function entryScore(f,now){
       if(entryRequest===key)entryLive={key,data:result};
     }).catch(()=>{entryRetry=store.clock()+30000;}).finally(()=>{if(entryRequest===key)entryRequest=null;});
   }
-  const second=liveSeconds(broadcastStart(f,match),now);
-  return (data?scoreAt(data,second).join(' – '):'점수 확인 중')+'　'+Math.floor(second/60)+'′';
+  if(!data)return '점수 확인 중';
+  const timeline=matchTimeline(data);
+  const second=liveSeconds(broadcastStart(f,match),now,timeline.end);
+  return scoreAt(data,second).join(' – ')+'　'+matchTimeLabel(timeline,second);
 }
 function renderFixture(panel=q('#tl-next-fixture')) {
   const now=store.clock();
@@ -1191,14 +1195,19 @@ function renderLeague() {
     return;
   }
   const rows=standings(season,results,now);
+  const ranks=confirmedRanks(season,rows,results,now);
   q('#tl-seed-outlook').textContent=season.format>=2?(season.seeds?.length?'정규 순위 확정 · 플레이오프 탭에서 대진을 확인하세요.':seedOutlook(rows,store.uid)):'';
   const winners=(archived ? seasonTitleWinners(season,results,now) : currentWinners).map(id=>teamName(season,id));
   q('#tl-champions').hidden=!finished || (!winners.length && !season.earlyClose);
   if (finished) q('#tl-champions').textContent=season.earlyClose ? '시즌 조기 종료 · 마감 당시 순위' :
     '시즌 '+season.number+' 우승 · '+winners.join(' · ');
   q('#tl-table-round').textContent=finished?'시즌 종료':season.seeds?.length?'정규 순위 확정':'현재 리그 순위';
-  q('#tl-standings').innerHTML=rows.map(row=>'<tr'+(row.id===store.uid?' class="tl-own"':'')+'><td>'+row.rank+'</td><td>'+(archived?escape(row.name):clubButton(row.id,row.name))+
-    titleBadge(row.id,currentWinners)+'</td><td>'+row.p+'</td><td>'+row.w+'</td><td>'+row.d+'</td><td>'+row.l+'</td><td>'+row.pts+'</td></tr>').join('');
+  q('#tl-standings').innerHTML=rows.map(row=>{
+    const rank=ranks.get(row.id);
+    const badge=rank?'<span class="tl-rank-confirmed">정규시즌 '+(rank.shared?'공동 ':'')+rank.rank+'위 확정</span>':'';
+    return '<tr'+(row.id===store.uid?' class="tl-own"':'')+'><td>'+row.rank+'</td><td>'+(archived?escape(row.name):clubButton(row.id,row.name))+
+      titleBadge(row.id,currentWinners)+badge+'</td><td>'+row.p+'</td><td>'+row.w+'</td><td>'+row.d+'</td><td>'+row.l+'</td><td>'+row.pts+'</td></tr>';
+  }).join('');
   const own=ownFixtures(season).filter(f=>!f.playoff);
   const rests=ownRest(season);
   const all=state.scheduleAll || (!own.length && !rests.length);

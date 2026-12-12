@@ -1,10 +1,9 @@
-import {LIVE_MS, liveSeconds, MATCH_SECONDS, matchState, scoreAt} from './game.js';
+import {LIVE_MS, liveSeconds, matchState, scoreAt} from './game.js';
+import {matchClock,matchTimeLabel,matchTimeline} from './match-time.js';
 import {matchReview} from './matchday.js';
 import {buildScene,sceneAt} from './scene.js';
 
 const SPEEDS = [1,2,4];
-const minuteLabel = second => String(Math.ceil(second/60))+'′';
-const timeText = second => String(Math.floor(second/60)).padStart(2,'0')+':'+String(Math.floor(second%60)).padStart(2,'0');
 const GOAL_EFFECT_MS=1350;
 export function crossedGoal(events,previous,second) {
   if (!Number.isFinite(previous) || second<=previous) return undefined;
@@ -51,7 +50,7 @@ const CALL = {
   cross:'선수가 문전으로 크로스를 올렸습니다.',tackle:'선수가 태클로 공을 빼앗았습니다.',
   deflect:'선수에게 맞고 나가 코너킥이 됐습니다.',cornerSetup:'선수가 코너킥을 준비합니다.',
   corner:'선수가 코너킥을 연결했습니다.',cornerClear:'선수가 코너킥을 걷어냈습니다.',goalKick:'선수가 골킥으로 경기를 이어 갑니다.',
-  traitPress:'선수가 두 개의 심장으로 첫 압박에 합류합니다.',
+  traitPress:'선수가 두 개의 심장으로 첫 압박에 합류합니다.',secondKickoff:'선수가 후반 킥오프를 합니다.',
 };
 
 export function createViewer(root, cards, clock, nameOf, onEnded, myTeam=()=>null) {
@@ -63,7 +62,10 @@ export function createViewer(root, cards, clock, nameOf, onEnded, myTeam=()=>nul
   const hud=[q('.tl-match-scoreboard'),q('.tl-commentary'),q('#tl-match-fullscreen'),stage.querySelector('.tl-controls'),goalLabel];
   const ctx = canvas.getContext('2d');
   let fixture, result, season, mode = '', position = 0, speed = 1, playing = false;
-  let frame = 0, lastTick = 0, stopAt = MATCH_SECONDS, highlight = -1, lastEvents = '', lastStatus = '';
+  let timeline=matchTimeline();
+  let frame = 0, lastTick = 0, stopAt = timeline.end, highlight = -1, lastEvents = '', lastStatus = '';
+  const minuteLabel=second=>matchTimeLabel(timeline,second===timeline.halfEnd?second-.001:second);
+  const clipStart=(at,start)=>Math.max(at>timeline.restart?timeline.restart:0,start);
   let scene, playerTargets = [], lastCall = '';
   let nameLabels, labelWidth = 0;
   let lastDrawn, goal, goalDeadline=0, goalTimer;
@@ -307,16 +309,19 @@ export function createViewer(root, cards, clock, nameOf, onEnded, myTeam=()=>nul
     }
     const score = scoreAt(result,second).join(' — ');
     if (q('#tl-score').textContent!==score) q('#tl-score').textContent=score;
-    const kicks=result.kicks && second>=MATCH_SECONDS ? '승부차기 '+result.kicks.join('–') : '';
+    const finished=second>=timeline.end;
+    const kicks=result.kicks && finished ? '승부차기 '+result.kicks.join('–') : '';
     if (kicksLabel.textContent!==kicks) {
       kicksLabel.textContent=kicks;
       kicksLabel.hidden=!kicks;
     }
-    const time = timeText(second);
+    const current=matchClock(timeline,second);
+    const time = matchTimeLabel(timeline,second,true);
     if (q('#tl-match-time').textContent!==time) q('#tl-match-time').textContent=time;
     if (mode==='past') q('#tl-seek').value=Math.floor(second);
     const event=result.events.findLast(e=>e.at<=second && second-e.at<90);
-    const label = event ? CAPTION[event.kind] : mode==='live' ? '실시간 관전' : second>=MATCH_SECONDS ? '경기 종료' : '리플레이';
+    const label = finished?'경기 종료':current.halftime?'하프타임':current.added?'추가시간 +'+current.added+'분':
+      event?CAPTION[event.kind]:mode==='live'?'실시간 관전':'리플레이';
     if (lastStatus!==label) {
       q('#tl-match-label').textContent=label;
       lastStatus=label;
@@ -324,14 +329,14 @@ export function createViewer(root, cards, clock, nameOf, onEnded, myTeam=()=>nul
     renderEvents(second);
     const snapshot = sceneAt(scene,second);
     const call = snapshot.call;
-    const message = second>=MATCH_SECONDS ? '경기가 끝났습니다.' : call ?
+    const message = finished ? '경기가 끝났습니다.' : current.halftime ? '하프타임입니다. 양 팀이 진영을 바꿉니다.' : call ?
       (cards.get(scene.ids[call.actor])?.nameKo || '')+(Number.isInteger(call.target)?' → '+(cards.get(scene.ids[call.target])?.nameKo||'선수')+' · ':'')+(cards.has(scene.ids[call.actor]) ? ' ' : '')+CALL[call.kind] :
       '선수들이 공을 전개하고 있습니다.';
     const key = message+':'+(call?.at ?? '');
     if (key!==lastCall) {
       lastCall=key;
       q('#tl-commentary').textContent=message;
-      q('#tl-commentary-time').textContent=call && second<MATCH_SECONDS ? minuteLabel(call.at) : '';
+      q('#tl-commentary-time').textContent=call && !finished && !current.halftime ? minuteLabel(call.at) : '';
     }
     paint(snapshot);
   }
@@ -339,14 +344,14 @@ export function createViewer(root, cards, clock, nameOf, onEnded, myTeam=()=>nul
     q('#tl-history-controls').hidden=mode!=='past';
     q('#tl-match-note').textContent = mode==='live' ? '모두 같은 경기 시간으로 관전 중' : '경기 하이라이트';
     q('#tl-event-title').textContent = mode==='live' ? '경기 기록' : '결정적 장면';
-    q('[data-action=play]').textContent = playing ? '일시정지' : position>=MATCH_SECONDS ? '처음부터 재생' : '재생';
+    q('[data-action=play]').textContent = playing ? '일시정지' : position>=timeline.end ? '처음부터 재생' : '재생';
     q('[data-action=speed]').textContent = speed+'×';
   }
   function tick(timestamp) {
     if (!active()) { frame=0; return; }
     if (mode==='live') {
-      position=liveSeconds(Math.max(fixture.kickoff,result.broadcastAt||0),clock());
-      if (position>=MATCH_SECONDS) {
+      position=liveSeconds(Math.max(fixture.kickoff,result.broadcastAt||0),clock(),timeline.end);
+      if (position>=timeline.end) {
         mode='past';
         lastEvents='';
         controls();
@@ -356,7 +361,7 @@ export function createViewer(root, cards, clock, nameOf, onEnded, myTeam=()=>nul
         return;
       }
     } else if (playing) {
-      if (lastTick) position=Math.min(stopAt,position+Math.min(timestamp-lastTick,90)*MATCH_SECONDS/LIVE_MS*speed);
+      if (lastTick) position=Math.min(stopAt,position+Math.min(timestamp-lastTick,90)*timeline.end/LIVE_MS*speed);
       lastTick=timestamp;
       if (position>=stopAt) { playing=false; controls(); }
     }
@@ -397,7 +402,7 @@ export function createViewer(root, cards, clock, nameOf, onEnded, myTeam=()=>nul
     if (mode!=='past') return;
     position=Number(event.target.value);
     highlight=-1;
-    stopAt=MATCH_SECONDS;
+    stopAt=timeline.end;
     clearGoal();
     redraw(position);
   });
@@ -417,6 +422,8 @@ export function createViewer(root, cards, clock, nameOf, onEnded, myTeam=()=>nul
       }
       q('#tl-matchgrid').hidden=false;
       if (differentResult || !scene) {
+        timeline=matchTimeline(result);
+        q('#tl-seek').max=timeline.end;
         scene=buildScene(result,cards);review=undefined;lastEvents='';
         nameLabels=null;
         q('#tl-match-player').hidden=true;
@@ -424,9 +431,9 @@ export function createViewer(root, cards, clock, nameOf, onEnded, myTeam=()=>nul
       if (changed) {
         stop();
         speed=1;
-        stopAt=MATCH_SECONDS;
+        stopAt=timeline.end;
         highlight=-1;
-        position=mode==='past' ? MATCH_SECONDS : liveSeconds(Math.max(fixture.kickoff,result.broadcastAt||0),clock());
+        position=mode==='past' ? timeline.end : liveSeconds(Math.max(fixture.kickoff,result.broadcastAt||0),clock(),timeline.end);
         lastEvents='';
       }
       q('#tl-match-home').textContent=nameOf(season,fixture.home);
@@ -438,14 +445,15 @@ export function createViewer(root, cards, clock, nameOf, onEnded, myTeam=()=>nul
     },
     moment(at,start){
       if(mode!=='past' || !Number.isFinite(at) || !Number.isFinite(start))return;
-      highlight=-1;position=Math.max(0,start);stopAt=Math.min(MATCH_SECONDS,at+65);
+      highlight=-1;position=clipStart(at,start);stopAt=Math.min(timeline.end,at+65);
       playing=true;lastTick=0;clearGoal();controls();redraw(position);schedule();
     },
     play() {
       if (mode!=='past') return;
       if (playing) { stop(); controls(); return; }
       if (position>=stopAt) {
-        position=highlight>=0 ? Math.max(0,result.events[highlight].at-145) : 0;
+        const at=result.events[highlight]?.at;
+        position=highlight>=0 ? clipStart(at,at-145) : 0;
       }
       playing=true;
       lastTick=0;
@@ -461,8 +469,8 @@ export function createViewer(root, cards, clock, nameOf, onEnded, myTeam=()=>nul
       if (mode!=='past' || !result.events[index]) return;
       highlight=index;
       const at=result.events[index].at;
-      position=Math.max(0,at-145);
-      stopAt=Math.min(MATCH_SECONDS,at+75);
+      position=clipStart(at,at-145);
+      stopAt=Math.min(timeline.end,at+75);
       playing=true;
       lastTick=0;
       clearGoal();

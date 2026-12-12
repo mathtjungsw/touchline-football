@@ -271,7 +271,7 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
               .map(id=>[id,cardEnhancement(condition(saved.wallet,id))])):{});
             wearContracts(saved.wallet,lineup.ids,loans);
           }
-          const result=simulateMatch({...season,engine:ENGINE_VERSION,movementVersion:2},fixture,...lineups,cards,undefined,enhancements);
+          const result=simulateMatch({...season,engine:ENGINE_VERSION,movementVersion:2,matchTimingAt:1},fixture,...lineups,cards,undefined,enhancements);
           results[fixture.id]=result;
           if (economy && ids.includes('local')) {
             (saved.pointCredits ||= []).push({id:season.id+'-'+fixture.id,fixture,points:matchPoints(result,'local')});

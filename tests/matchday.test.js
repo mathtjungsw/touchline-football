@@ -4,8 +4,12 @@ import {matchReview,headToHead,seedOutlook} from '../src/matchday.js';
 import {earnedStockWaiting} from '../src/earned-rewards.js';
 import {catalogBuckets} from '../tools/card-release.mjs';
 import {cardSeasons} from '../src/catalog.js';
-import {createStarter,defaultLineup,simulateMatch,MATCH_SECONDS} from '../src/game.js';
+import {createStarter,defaultLineup,simulateMatch,MATCH_SECONDS,LIVE_MS,liveSeconds,scoreAt,standings} from '../src/game.js';
 import {tacticalActions} from '../src/tactical.js';
+import {matchTimeline,matchTimeLabel} from '../src/match-time.js';
+import {confirmedRanks} from '../src/rank-certainty.js';
+import {buildScene,sceneAt} from '../src/scene.js';
+import {contributions} from '../src/player-leaders.js';
 
 test('earned rewards wait without blocking first-login packs or a previously reserved opening',()=>{
   const claim='q-123-1';
@@ -54,4 +58,67 @@ test('tactical movement version is recorded and old deterministic replays remain
   assert.equal(old.movementVersion,undefined);assert.equal(next.movementVersion,2);
   assert.deepEqual(sim(undefined).moves,old.moves);assert.deepEqual(sim(2).moves,next.moves);assert.notEqual(old.moves,next.moves);
   assert.ok([...tacticalActions(next,MATCH_SECONDS)].every(p=>Number.isFinite(p.point[0])));
+});
+
+test('regular ranks use possible head-to-head results, hide live scores and respect late registration',()=>{
+  const now=1_000_000;
+  const past=[
+    ['a','b',1,0],['a','c',1,0],['b','d',6,0],['b','d',0,0],['d','b',0,0],
+    ['c','d',1,0],['c','d',0,0],['d','c',0,0],
+  ];
+  const f=(id,home,away,kickoff)=>({id:String(id),home,away,kickoff});
+  const fixtures=past.map(([home,away],i)=>f(i,home,away,i));
+  fixtures.push(f(8,'b','c',now));
+  fixtures.push({...f(9,'a','d',now),cancelled:true},{...f(10,'a','d',now),playoff:2});
+  const results=Object.fromEntries(past.map(([, ,homeGoals,awayGoals],i)=>[i,{homeGoals,awayGoals}]));
+  results[8]={homeGoals:2,awayGoals:0,broadcastAt:now};
+  const fixed={id:'rank',format:3,rolling:true,phase:'regular',regularEnd:now+LIVE_MS,
+    byeSlots:[{id:'a',kickoff:now}],teams:Array.from('abcd',id=>({id})),fixtures,gamesPerVenue:2};
+  const ranks=(s=fixed,at=now)=>confirmedRanks(s,standings(s,results,at),results,at);
+  assert.deepEqual(ranks().get('a'),{rank:2,shared:false});
+  assert.equal(ranks().has('b'),false);
+  assert.equal(ranks({...fixed,regularEnd:0}).has('a'),false);
+  assert.deepEqual(ranks(fixed,now+LIVE_MS).get('b'),{rank:1,shared:false});
+  assert.deepEqual(ranks(fixed,now+LIVE_MS).get('a'),{rank:2,shared:false});
+
+  const tied={id:'tied',format:3,teams:[{id:'a'},{id:'b'}],fixtures:[f(0,'a','b',0),f(1,'b','a',1)]};
+  const draws={0:{homeGoals:0,awayGoals:0},1:{homeGoals:0,awayGoals:0}};
+  assert.deepEqual(confirmedRanks(tied,standings(tied,draws,now),draws,now).get('b'),{rank:1,shared:true});
+});
+
+test('timed matches play both added periods, change ends and fit the common live window',()=>{
+  const data=cardSeasons[0].cards,cards=new Map(data.map(c=>[c.id,c])),lineup=defaultLineup(createStarter(data),cards);
+  const fixture={id:'r1m1',home:'h',away:'a',kickoff:1000};
+  const season={id:'s1',seed:42,engine:'5',movementVersion:2};
+  const sim=s=>simulateMatch(s,fixture,lineup,lineup,cards);
+  assert.deepEqual(sim({...season,matchTimingAt:1001}),sim(season));
+  const modern={...season,matchTimingAt:1000};
+  const result=sim(modern),timeline=matchTimeline(result);
+  const {halfEnd,restart,regulationEnd,end}=timeline;
+  assert.deepEqual(sim(modern),result);
+  assert.ok(result.stoppage[0]>=1 && result.stoppage[0]<=3 && result.stoppage[1]>=2 && result.stoppage[1]<=5);
+  const actions=[...tacticalActions(result,end)];
+  assert.ok(actions.some(a=>a.at>2700 && a.at<=halfEnd));
+  assert.ok(actions.some(a=>a.at>regulationEnd));
+  assert.ok(actions.every(a=>a.at<=halfEnd || a.at>restart));
+  assert.equal(actions.at(-1).at,end);
+  assert.equal(matchTimeLabel(timeline,2701),'45+1′');
+  assert.equal(matchTimeLabel(timeline,halfEnd),'하프타임');
+  assert.equal(matchTimeLabel(timeline,restart,true),'45:00');
+  assert.equal(matchTimeLabel(timeline,regulationEnd+61),'90+2′');
+  assert.equal(liveSeconds(fixture.kickoff,fixture.kickoff+LIVE_MS,end),end);
+  assert.ok(result.moves.length<=12000 && result.events.length<=40);
+  const scene=buildScene(result,cards);
+  assert.deepEqual(sceneAt(scene,halfEnd+.5).players,sceneAt(scene,restart-.5).players);
+  const after=sceneAt(scene,restart);
+  assert.deepEqual(after.ball,[.5,.5]);
+  assert.ok(after.owner>=11);
+  assert.ok(sceneAt(scene,0).players[0][0]<.5 && after.players[0][0]>.5);
+  assert.deepEqual(scoreAt(result,end),[result.homeGoals,result.awayGoals]);
+
+  const goals=sim({...modern,seed:42});
+  const simulatedEnd=matchTimeline(goals).end;
+  const example={...goals,events:[{at:simulatedEnd-1,side:0,kind:'goal',playerId:lineup.ids[9]}],homeGoals:1,awayGoals:0};
+  assert.equal(contributions(example).find(row=>row.stat==='goals').playerId,lineup.ids[9]);
+  assert.equal(matchReview(example).moments.at(-1).at,simulatedEnd-1);
 });

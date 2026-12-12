@@ -9,7 +9,7 @@ const halfway = (a,b,t)=>a.map((value,index)=>mix(value,b[index],t));
 export function buildScene(result,cards=new Map()) {
   const teams = [result.homeLineup,result.awayLineup];
   const formations = teams.map(lineup=>expandedEngine(result.engine) ? lineupSlots(lineup) : slots(lineup.formation));
-  if (expandedEngine(result.engine) || [TACTICAL_ENGINE_VERSION,COACHING_ENGINE_VERSION].includes(result.engine)) return tacticalScene(result,formations,cards,MATCH_SECONDS);
+  if (expandedEngine(result.engine) || [TACTICAL_ENGINE_VERSION,COACHING_ENGINE_VERSION].includes(result.engine)) return tacticalScene(result,formations,cards);
   const frames = [];
   const calls = [];
   const player = (side,index)=>side*11+index;
@@ -89,7 +89,7 @@ export function buildScene(result,cards=new Map()) {
 }
 
 export function sceneAt(scene,second) {
-  const time = clamp(second,0,MATCH_SECONDS);
+  const time = clamp(second,0,scene.end??MATCH_SECONDS);
   const {frames,calls} = scene;
   let lo = 0;
   let hi = frames.length-1;
@@ -100,7 +100,8 @@ export function sceneAt(scene,second) {
   }
   const end = frames[lo];
   const start = frames[Math.max(0,lo-1)];
-  const ratio = start.at===end.at ? 1 : (time-start.at)/(end.at-start.at);
+  const ratio = start.at===end.at || time===end.at ? 1 :
+    end.at===scene.restart ? 0 : (time-start.at)/(end.at-start.at);
   const call = calls.findLast(event=>event.at<=time);
   return {
     ball:halfway(start.ball,end.ball,ratio),

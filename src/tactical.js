@@ -1,6 +1,7 @@
 import {MENTALITIES,PASS_STYLES,teamInstructions} from './coaching.js';
 import {boostedCards} from './training.js';
 import {positionFit} from './player-positions.js';
+import {matchTimeline} from './match-time.js';
 
 const ACTIONS = ['carry','pass','switch','through','cross','intercept','tackle','goal','save','wide','restart',
   'deflect','cornerSetup','corner','cornerClear','goalKick'];
@@ -41,14 +42,15 @@ function kickoffPlayer(field,side) {
   return (players.find(player=>player.pos==='MF') || players[1]).index;
 }
 
-function initial(field) {
+function initial(field,at=0,side=0) {
   const players=field.players.map(player=>teamPoint(player.side,player.base,player.width));
-  const owner=kickoffPlayer(field,0);
-  players[owner]=[.486,.5];
-  return {players,owner,ball:[.5,.5],at:0,kind:'restart',turnAt:-Infinity};
+  const owner=kickoffPlayer(field,side);
+  players[owner]=teamPoint(side,.486,.5);
+  return {players,owner,ball:[.5,.5],at,kind:'restart',turnAt:-Infinity};
 }
 
-function moveToward(player,from,to,seconds,time) {
+function moveToward(field,player,from,to,seconds,time) {
+  if(field.restart && time>=field.restart)time-=field.restart-field.halfEnd;
   const remaining=clamp(1-(time/5400)*(.26-rating(player,'stamina')*.008),.72,1);
   const maximum=seconds*(.0044+rating(player,'speed')*.00026+rating(player,'acceleration')*.00017)*
     remaining*player.fit;
@@ -297,7 +299,7 @@ function apply(field,state,action) {
   field.pressTrait=undefined;
   const targets=[0,1].flatMap(team=>teamTargets(field,{...state,turnAt},point,team,team===activeSide,at));
   if (kind==='cornerSetup') cornerTargets(field,targets,side,actor,point);
-  const players=field.players.map((player,index)=>moveToward(player,state.players[index],
+  const players=field.players.map((player,index)=>moveToward(field,player,state.players[index],
     avoidCrowding(player,targets[index],targets,index,field.coaching),at-state.at,at));
   if (owner!==null) players[owner]=plant(activeSide,point);
   return {at,players,ball:point,owner,kind,turnAt,lastKeeper:target===side*11 && actor!==target?at:state.lastKeeper,pressTrait:field.pressTrait};
@@ -313,7 +315,7 @@ function risk(field,state,actor,recipient,point,random) {
   const relative=distance(state.players[nearby],midpoint);
   const quality=rating(actor,'passing')*.007+rating(actor,'vision')*.002+rating(recipient,'ballControl')*.004;
   const chance=clamp(.18+rating(defender,'tackling')*.008-quality-relative*.85,.02,.3);
-  return relative<.21 && random()<chance ? {target:defender.index,point:foot(defender.side,moveToward(defender,state.players[nearby],midpoint,18,state.at))} : null;
+  return relative<.21 && random()<chance ? {target:defender.index,point:foot(defender.side,moveToward(field,defender,state.players[nearby],midpoint,18,state.at))} : null;
 }
 
 function nextAction(field,state,at,random,allowShot) {
@@ -343,7 +345,7 @@ function nextAction(field,state,at,random,allowShot) {
     const short=field.instructions[side].corner==='짧게';
     const quality=rating(actor,'crossing')*.012+rating(field.players[receiver],'aerialPlay')*.009;
     if (!short && random()<clamp(.49+rating(field.players[marker],'aerialPlay')*.012-quality,.12,.68)) {
-      const arrival=moveToward(field.players[marker],state.players[marker],point,seconds,at);
+      const arrival=moveToward(field,field.players[marker],state.players[marker],point,seconds,at);
       return {at,kind:'cornerClear',actor:actor.index,target:marker,point:foot(1-side,arrival)};
     }
     return {at,kind:'corner',actor:actor.index,target:receiver,point};
@@ -354,7 +356,7 @@ function nextAction(field,state,at,random,allowShot) {
   const canPress=!field.instructions || pressureCount(field,state,1-side,1-d,at)>0;
   if (pressure<.13 && canPress && actor.pos!=='GK' &&
       random()<clamp(.17+rating(pressing,'tackling')*.014-rating(actor,'ballControl')*.011-pressure*.7,.03,.4)) {
-    const recovered=moveToward(pressing,state.players[pressing.index],state.ball,seconds,at);
+    const recovered=moveToward(field,pressing,state.players[pressing.index],state.ball,seconds,at);
     return {at,kind:'tackle',actor:actor.index,target:pressing.index,point:foot(pressing.side,recovered)};
   }
   if (allowShot && d>shotRange && actor.pos!=='GK' && Math.abs(state.ball[1]-.5)<.28 &&
@@ -377,7 +379,7 @@ function nextAction(field,state,at,random,allowShot) {
       opponents.every(o=>distance(state.players[o.index],state.players[p.index])>.115));
   const options=field.teams[side].flatMap((recipient,index)=>{
     if (recipient.index===actor.index || (recipient.pos==='GK' && !outlet)) return [];
-    const lead=moveToward(recipient,state.players[recipient.index],desired[index],seconds,at);
+    const lead=moveToward(field,recipient,state.players[recipient.index],desired[index],seconds,at);
     const point=foot(side,lead);
     const advance=depth(side,point)-d;
     const space=opponents.reduce((min,opponent)=>Math.min(min,distance(state.players[opponent.index],point)),1);
@@ -407,7 +409,7 @@ function nextAction(field,state,at,random,allowShot) {
   if (!option || (actor.pos!=='GK' && random()<dribble*.42 && pressure>.036 && d<.89)) {
     const flank=state.ball[1]+(random()-.48)*.24;
     const aim=inside(teamPoint(side,Math.min(d+(tactic==='역습' ? .19 : .13),.93),flank));
-    const point=foot(side,moveToward(actor,state.players[actor.index],aim,seconds,at));
+    const point=foot(side,moveToward(field,actor,state.players[actor.index],aim,seconds,at));
     return {at,kind:'carry',actor:actor.index,target:actor.index,point};
   }
   const loss=risk(field,state,actor,option.recipient,option.point,random);
@@ -439,20 +441,24 @@ export function* tacticalActions(result,seconds) {
   }
 }
 
-export function simulateTactical(fixture,lineups,formations,cards,random,seconds,engine,growth,enhancements,movementVersion) {
+export function simulateTactical(fixture,lineups,formations,cards,random,engine,growth,enhancements,movementVersion,stoppage) {
   const field=pitch(lineups,formations,cards,engine,growth,enhancements,movementVersion);
+  const {end,restart,halfEnd}=matchTimeline({stoppage});
+  Object.assign(field,{restart,halfEnd});
   let state=initial(field);
   const plays=[];
   const events=[];
   const goals=[0,0], shots=[0,0];
   let homeTime=0;
-  while (state.at<seconds) {
+  while (state.at<end) {
+    if(restart && state.at===halfEnd)state=initial(field,restart,1);
+    const limit=restart && state.at<halfEnd ? halfEnd : end;
     const possessor=state.owner===null ? null : sideOf(state.owner);
     const tactic=possessor===null ? '' : lineups[possessor].tactic;
     const quicker=field.coaching && (tactic==='점유' || (tactic==='역습' && state.at-state.turnAt<135));
     const tempo=field.instructions && possessor!==null ? TEMPO_CHANGE[field.instructions[possessor].tempo] : 0;
     const interval=state.kind==='deflect' ? 78 : (quicker ? 22 : 26)+tempo;
-    const at=Math.min(seconds,state.at+interval+Math.floor(random()*35));
+    const at=Math.min(limit,state.at+interval+Math.floor(random()*35));
     const action=unpack(pack(nextAction(field,state,at,random,shots[0]+shots[1]<40)));
     const side=sideOf(action.actor);
     if (side===0) homeTime+=at-state.at;
@@ -467,7 +473,8 @@ export function simulateTactical(fixture,lineups,formations,cards,random,seconds
     state=apply(field,state,action);
   }
   return {home:fixture.home,away:fixture.away,kickoff:fixture.kickoff,homeLineup:lineups[0],awayLineup:lineups[1],
-    engine,...(movementVersion===2?{movementVersion}:{}),homeGoals:goals[0],awayGoals:goals[1],shots,homePossession:Math.round(homeTime*100/seconds),
+    engine,...(movementVersion===2?{movementVersion}:{}),...(stoppage?{stoppage}:{}),homeGoals:goals[0],awayGoals:goals[1],
+    shots,homePossession:Math.round(homeTime*100/(end-(restart?restart-halfEnd:0))),
     events,moves:plays.join(';'),...(growth?.some(side=>Object.keys(side).length)?{growth}:{}),
     ...(enhancements?.some(side=>Object.keys(side).length)?{enhancements}:{})};
 }
@@ -492,13 +499,26 @@ function routeFrame(field,from,to,action) {
   return {at,players,ball,owner:from.owner};
 }
 
-export function tacticalScene(result,formations,cards,seconds) {
+export function tacticalScene(result,formations,cards) {
   const field=pitch([result.homeLineup,result.awayLineup],formations,cards,result.engine,result.growth,result.enhancements,result.movementVersion);
+  const {end,restart,halfEnd}=matchTimeline(result);
+  Object.assign(field,{restart,halfEnd});
+  const reverse=point=>point.map(value=>1-value);
+  function frame(state){
+    return restart && state.at>=restart ? {...state,players:state.players.map(reverse),ball:reverse(state.ball)} : state;
+  }
   let state=initial(field);
   const frames=[state];
   const calls=[];
-  for (const action of tacticalActions(result,seconds)) {
-    const start=SHOTS.has(state.kind) || RECOVERY.has(state.kind) || state.kind==='cornerClear' ?
+  for (const action of tacticalActions(result,end)) {
+    if(restart && state.at<restart && action.at>restart){
+      if(state.at<halfEnd)frames.push({...state,at:halfEnd});
+      state=initial(field,restart,1);
+      frames.push(frame(state));
+      calls.push({at:restart,kind:'secondKickoff',actor:state.owner});
+    }
+    const start=state.at===restart ? Math.min(action.at,state.at+12) :
+      SHOTS.has(state.kind) || RECOVERY.has(state.kind) || state.kind==='cornerClear' ?
       state.at+Math.min(18,Math.floor((action.at-state.at)/2)) : state.at;
     if (SHOTS.has(action.kind)) {
       calls.push({at:start,kind:'shot',actor:action.actor});
@@ -516,10 +536,10 @@ export function tacticalScene(result,formations,cards,seconds) {
     }
     const next=apply(field,state,action);
     if (Number.isInteger(next.pressTrait)) calls.push({at:next.at,kind:'traitPress',actor:next.pressTrait});
-    if (field.coaching && next.at-state.at>1) frames.push(routeFrame(field,state,next,action));
+    if (field.coaching && next.at-state.at>1) frames.push(frame(routeFrame(field,state,next,action)));
     state=next;
-    frames.push(state);
+    frames.push(frame(state));
   }
-  if (state.at<seconds) frames.push({...state,at:seconds});
-  return {frames,calls,ids:field.players.map(player=>player.id)};
+  if (state.at<end) frames.push(frame({...state,at:end}));
+  return {frames,calls,end,restart,ids:field.players.map(player=>player.id)};
 }
