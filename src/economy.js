@@ -9,6 +9,7 @@ export const SALE_PRICE={C:1,B:3,A:6,S:12};
 export const FAILURE_LIMIT={C:2,B:3,A:4,S:5};
 export const UPGRADE_COST=[12,20,30,45,65];
 export const UPGRADE_CHANCE=[85,65,45,25,10];
+export const UPGRADE_SKILLS=[3,4,5,6,7];
 export const SALE_LIMIT=6000;
 export const SALE_BATCH=100;
 export const MARKET_LENGTH=48*60*60*1000;
@@ -29,11 +30,11 @@ export function walletEntry(wallet,id,at,kind,label,delta,displayDelta=delta) {
   return entry;
 }
 
-export function chooseUpgradeSkills(attributes,seed){
+export function chooseUpgradeSkills(attributes,seed,limit=UPGRADE_SKILLS[0]){
   const pool=Object.keys(attributes).filter(skill=>attributes[skill]<20);
   const draw=randomFrom(seed+'/upgrade-skills');
   const selected=[];
-  while(selected.length<3 && pool.length){
+  while(selected.length<limit && pool.length){
     const [skill]=pool.splice(Math.floor(draw()*pool.length),1);
     selected.push(skill);
   }
@@ -53,6 +54,30 @@ export function rebalanceUpgrade(card,previous,growth,seed){
     const {attributes}=upgradedAttributes(card,growth,cardEnhancement(current));
     const skills=chooseUpgradeSkills(attributes,seed+'/'+step);
     current.upgradeGains=accumulateUpgradeGains(current.upgradeGains,skills);
+  }
+  return current;
+}
+
+export function missingUpgradeGains(state){
+  if(state.legacyLevel)return 0;
+  const target=UPGRADE_SKILLS.slice(0,state.level).reduce((total,count)=>total+count,0);
+  const current=Object.values(state.upgradeGains||{}).reduce((total,count)=>total+count,0);
+  return Math.max(0,target-current);
+}
+
+export function topUpUpgrade(card,previous,growth,seed){
+  const original=rebalanceUpgrade(card,previous,growth,seed);
+  let missing=missingUpgradeGains(original);
+  if(!missing)return original;
+  let current=original;
+  for(let batch=1;missing>0;batch++){
+    const {attributes}=upgradedAttributes(card,growth,cardEnhancement(current));
+    const eligible=Object.fromEntries(Object.entries(attributes)
+      .filter(([skill])=>(current.upgradeGains[skill]||0)<current.level));
+    const skills=chooseUpgradeSkills(eligible,seed+'/stepped/'+batch,missing);
+    if(!skills.length)break;
+    current={...current,upgradeGains:accumulateUpgradeGains(current.upgradeGains,skills)};
+    missing-=skills.length;
   }
   return current;
 }
@@ -126,7 +151,7 @@ export function settleMarket(market,teams,cards,random,at) {
   });
 }
 
-export function applyEconomyRequest({request,club,wallet,cards,deck,market,now,random,protectedIds,growth,weights,profileWeights,packOdds,randomUpgrade=false}) {
+export function applyEconomyRequest({request,club,wallet,cards,deck,market,now,random,protectedIds,growth,weights,profileWeights,packOdds,randomUpgrade=false,steppedUpgrade=false}) {
   if (!request || typeof request.kind!=='string') throw new Error('거래 요청을 확인해 주세요.');
   const {kind,key,id,amount}=request;
   const charge=(price,label)=>{
@@ -189,7 +214,7 @@ export function applyEconomyRequest({request,club,wallet,cards,deck,market,now,r
     const destroyedNext=state.failures+1>=FAILURE_LIMIT[card.tier];
     if (request.amount!==state.level || request.confirmed!==destroyedNext) throw new Error('강화 단계와 소멸 위험을 다시 확인해 주세요.');
     const before=randomUpgrade?improveCard(card,growth,weights,profileWeights,cardEnhancement(state)):null;
-    const skills=before?chooseUpgradeSkills(before.attributes,id):[];
+    const skills=before?chooseUpgradeSkills(before.attributes,id,UPGRADE_SKILLS[steppedUpgrade?state.level:0]):[];
     if(randomUpgrade && !skills.length)throw Error('모든 능력치가 상한에 도달했습니다.');
     const success=random()*100<UPGRADE_CHANCE[state.level];
     charge(UPGRADE_COST[state.level],card.nameKo+' '+(state.level+1)+'강 도전');

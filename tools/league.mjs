@@ -588,6 +588,7 @@ try {
   else if (command==='browser-sales') await configureBrowserSales();
   else if (command==='browser-upgrades') console.log({browserUpgrades:await configureBrowserUpgrades(db,!argv.includes('--disable'))});
   else if (command==='random-upgrades') console.log(await activateRandomUpgrades(db));
+  else if (command==='stepped-upgrades') console.log(await activateRandomUpgrades(db,{stepped:true}));
   else if (command==='ranked-packs') {
     const rankedPacksFrom=await db.runTransaction(async tx=>{
       const settings=(await tx.get(system)).data();

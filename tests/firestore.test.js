@@ -316,6 +316,26 @@ test('random upgrades rebalance existing cards once and save exactly the selecte
       assert.equal(n,(migrated.upgradeGains[skill]||0)+Number(first.receipt.skills.includes(skill)));
     const source=await admin.doc('matchBooks/'+uid+'/source/current').get();
     assert.deepEqual((await admin.doc('matchBooks/'+uid+'/versions/'+source.get('version')).get()).get('players')[key],changed);
+    assert.equal((await activateRandomUpgrades(admin,{stepped:true})).cards,1);
+    const adjusted=(await wallet.get()).get('players')[key];
+    assert.equal(Object.values(adjusted.upgradeGains).reduce((sum,gain)=>sum+gain,0),7);
+    for(const [skill,gain] of Object.entries(changed.upgradeGains))assert.ok(adjusted.upgradeGains[skill]>=gain);
+    const current=await admin.doc('matchBooks/'+uid+'/source/current').get();
+    assert.deepEqual((await admin.doc('matchBooks/'+uid+'/versions/'+current.get('version')).get()).get('players')[key],adjusted);
+    assert.equal((await activateRandomUpgrades(admin,{stepped:true})).alreadyActive,true);
+    await wallet.update({balance:200});
+    const configured=level=>({...options,steppedUpgrade:true,intent:{...options.intent,amount:level,id:crypto.randomUUID()}});
+    const stale=configured(2);
+    await assertFails(settleDeviceUpgrade(web,{...stale,steppedUpgrade:false}));
+    assert.equal((await wallet.get()).get('balance'),200);
+    assert.equal((await settleDeviceUpgrade(web,stale)).receipt.skills.length,5);
+    assert.equal((await settleDeviceUpgrade(web,configured(3))).receipt.skills.length,6);
+    const last=configured(4);
+    const [highest,recovered]=await Promise.all([settleDeviceUpgrade(web,last),settleDeviceUpgrade(web,last)]);
+    assert.equal(highest.receipt.skills.length,7);
+    assert.deepEqual(recovered.receipt.skills,highest.receipt.skills);
+    assert.equal((await wallet.get()).get('balance'),60);
+    assert.equal(Object.values((await wallet.get()).get('players')[key].upgradeGains).reduce((sum,gain)=>sum+gain,0),25);
   }finally{await env.cleanup();await admin.terminate();await deleteApp(app);}
 });
 

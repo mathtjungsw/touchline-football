@@ -19,7 +19,7 @@ import {availableCards,cardSeason,cardSeasons,dataset as catalog} from '../src/c
 import {playerLeaders} from '../src/player-leaders.js';
 import {matchRewardIds,unopenedRewards} from '../src/earned-rewards.js';
 import {QUIZ_CYCLE,QUIZ_TOPICS,quizDay,quizQuestion,quizRewardId} from '../src/daily-quiz.js';
-import {applyEconomyRequest,blankWallet,condition,heldPoints,rebalanceUpgrade,settleMarket,spendable,wearContracts} from '../src/economy.js';
+import {applyEconomyRequest,blankWallet,condition,heldPoints,rebalanceUpgrade,settleMarket,spendable,topUpUpgrade,UPGRADE_SKILLS,wearContracts} from '../src/economy.js';
 import {bestAssignments,detailPosition} from '../src/player-positions.js';
 import {drawStarterSquad} from '../src/starter-squad.js';
 
@@ -463,6 +463,43 @@ test('random upgrades only add selected skills and use the same totals in cards 
   assert.equal(boostedCards(cards,{}, {[key]:2}).get(key).attributes.passing,Math.min(20,card.attributes.passing+2));
   for(const [skill,value] of Object.entries(raised.upgradeGains))
     assert.equal(value,(first.upgradeGains[skill]||0)+Number(result.skills.includes(skill)));
+});
+
+test('stepped upgrades grant 3 to 7 skills and add old shortfalls without replacing earned gains',()=>{
+  const card=cards.get(base.ids[9]),key=card.id,seed='club/'+key;
+  const weights=dataset.overallWeights,profileWeights=dataset.overallProfileWeights;
+  const total=state=>Object.values(state.upgradeGains).reduce((sum,value)=>sum+value,0);
+  const wallet={...blankWallet(),balance:200};
+  const tryUpgrade=(player,level,growth={})=>applyEconomyRequest({
+    request:{kind:'upgrade',key,id:'step-'+level,amount:level,confirmed:false},club:{owned:[key]},
+    wallet,cards:new Map([[key,player]]),now:time,random:()=>0,protectedIds:[],growth,weights,profileWeights,
+    randomUpgrade:true,steppedUpgrade:true,
+  });
+  const cumulative=[3,7,12,18,25];
+  for(let level=0;level<5;level++){
+    const prior=wallet.players[key]?.upgradeGains||{};
+    const result=tryUpgrade(card,level);
+    assert.equal(new Set(result.skills).size,UPGRADE_SKILLS[level]);
+    assert.equal(total(wallet.players[key]),cumulative[level]);
+    for(const skill of result.skills)assert.equal(wallet.players[key].upgradeGains[skill],(prior[skill]||0)+1);
+  }
+  assert.equal(wallet.balance,28);
+  for(let level=1;level<=5;level++){
+    const old=rebalanceUpgrade(card,{remaining:24,level,failures:1},{},seed);
+    const upgraded=topUpUpgrade(card,old,{},seed);
+    assert.equal(total(upgraded),cumulative[level-1]);
+    assert.equal(upgraded.level,level);
+    assert.equal(upgraded.failures,1);
+    assert.equal(upgraded.remaining,24);
+    for(const [name,gain] of Object.entries(old.upgradeGains))assert.ok(upgraded.upgradeGains[name]>=gain);
+    assert.strictEqual(topUpUpgrade(card,upgraded,{},seed),upgraded);
+  }
+  const capped={...card,attributes:{...Object.fromEntries(Object.keys(card.attributes).map(name=>[name,20])),passing:19,stamina:18}};
+  wallet.balance=100;
+  wallet.players[key]={level:4,remaining:24,failures:0,legacyLevel:0,upgradeGains:{}};
+  const nearCap=tryUpgrade(capped,4,{passing:1});
+  assert.deepEqual(nearCap.skills,['stamina']);
+  assert.equal(nearCap.afterOverall,improveCard(capped,{passing:1},weights,profileWeights,cardEnhancement(wallet.players[key])).overall);
 });
 
 test('training benefits are capped, kickoff-bound, and separate for opposing copies of one card',()=>{

@@ -202,6 +202,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     }
     const task={uid};
     const randomUpgrade=!!config.randomUpgradeAt;
+    const steppedUpgrade=!!config.steppedUpgradesAt;
     const isCurrent=()=>activeUid()===uid && season?.id===seasonId && upgradeWork===task;
     const clear=()=>{if(readLocal(key)?.id===intent.id)writeLocal(key,null);};
     upgradeWork=task;
@@ -213,7 +214,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
         await credits(true);
         await (randomUpgrade?loadDetails:loadSummaries)([intent.key]);
         if(!isCurrent())return;
-        const result=await timeout(settleDeviceUpgrade(db,{uid,seasonId,intent,cards,clock:now,randomUpgrade,isCurrent}));
+        const result=await timeout(settleDeviceUpgrade(db,{uid,seasonId,intent,cards,clock:now,randomUpgrade,steppedUpgrade,isCurrent}));
         receipt=result.receipt;
         if(receipt)clear();
         if(isCurrent())upgradeStatus=result.waiting||upgradeMessage(receipt);
@@ -368,6 +369,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       economy:season?.engine===POSITION_ENGINE_VERSION ? {wallet:economyWallet||blankWallet(),market:economyMarket,request:economyRequest,
         packStatus,purchasing:purchases.has(activeUid()),upgradeStatus,
         randomUpgrade:!!config?.randomUpgradeAt,
+        steppedUpgrade:!!config?.steppedUpgradesAt,
         upgradePending:!!config?.browserUpgrades && !!readLocal(upgradeKey()),upgrading:upgradeWork?.uid===activeUid() && !!upgradeWork} : null,
       needsLogin:!activeUid() && !loading, waiting:!!profile && !display?.teams?.some(team=>team.id===activeUid()),
       archives:season ? Array.from({length:season.number-1},(_,i)=>({id:'s'+(season.number-i-1),number:season.number-i-1})) : [],

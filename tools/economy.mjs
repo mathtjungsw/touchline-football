@@ -5,7 +5,7 @@ import {availableCards,dataset} from '../src/catalog.js';
 import {carriedLineup,defaultLineup,fixtureEngine,LEGACY_ODDS,lineupPolicy,LIVE_MS,ODDS,POSITION_ENGINE_VERSION,randomFrom} from '../src/game.js';
 import {growthAt} from '../src/training.js';
 import {compactMatchResult,runPreparedMatch} from '../src/browser-match.js';
-import {applyEconomyRequest,blankWallet,condition,contractLineupFor,madeMarket,matchPoints,PACK_PRICE,rebalanceUpgrade,SALE_BATCH,SALE_LIMIT,SALE_PRICE,seasonPoints,settleMarket,walletEntry,wearContracts} from '../src/economy.js';
+import {applyEconomyRequest,blankWallet,condition,contractLineupFor,madeMarket,matchPoints,missingUpgradeGains,PACK_PRICE,rebalanceUpgrade,SALE_BATCH,SALE_LIMIT,SALE_PRICE,seasonPoints,settleMarket,topUpUpgrade,walletEntry,wearContracts} from '../src/economy.js';
 
 import {regularResultUpdate} from '../src/league.js';
 
@@ -201,7 +201,8 @@ async function playerRequest(db,job,seasonRef,config,now,expected) {
       result=applyEconomyRequest({request:{...action,at:millis(request.at)},club:profile,wallet:account,cards:config.catalogRelease?cards:oldCards,
         deck:availableCards(config),market:market.data(),now,random:randomFrom(seed),protectedIds,
         packOdds:config.catalogRelease?ODDS:LEGACY_ODDS,
-        growth:training?growth(training,now):{},weights:dataset.overallWeights,profileWeights:dataset.overallProfileWeights,randomUpgrade});
+        growth:training?growth(training,now):{},weights:dataset.overallWeights,profileWeights:dataset.overallProfileWeights,randomUpgrade,
+        steppedUpgrade:!!config.steppedUpgradesAt});
     } catch (error) {
       const outcome=sold
         ? {status:'partial',message:sold+'장은 판매했습니다. 남은 '+(request.keys.length-sold)+'장은 보류됐습니다. '+error.message}
@@ -307,35 +308,44 @@ export async function configureBrowserUpgrades(db,enabled){
   });
 }
 
-export async function activateRandomUpgrades(db){
+export async function activateRandomUpgrades(db,{stepped=false}={}){
   const settings=db.doc('system/league');
+  const flag=stepped?'steppedUpgradesAt':'randomUpgradeAt';
   return db.runTransaction(async tx=>{
     const config=(await tx.get(settings)).data();
-    if(config?.randomUpgradeAt)return {at:config.randomUpgradeAt,alreadyActive:true};
+    if(config?.[flag])return {at:config[flag],alreadyActive:true};
     if(!config?.deviceGames || !config.browserUpgrades)throw Error('기기 강화가 활성화된 리그를 지정해 주세요.');
+    if(stepped && !config.randomUpgradeAt)throw Error('랜덤 강화가 활성화된 리그를 지정해 주세요.');
     const wallets=(await tx.get(db.collection('wallets').select('players','gameSeq'))).docs;
     const adjusted=[];
+    const now=Date.now(),adjust=stepped?topUpUpgrade:rebalanceUpgrade;
     for(const wallet of wallets){
       const players=wallet.get('players')||{};
-      const targets=Object.keys(players).filter(id=>players[id].level>0 && !players[id].upgradeGains);
+      const targets=Object.keys(players).filter(id=>{
+        const player=players[id];
+        return player.level>0 && (!player.upgradeGains || stepped && missingUpgradeGains(player)>0);
+      });
       if(!targets.length)continue;
       const uid=wallet.id,club=await tx.get(clubRef(db,uid));
       const eligible=targets.filter(id=>club.get('owned')?.includes(id));
       if(!eligible.length)continue;
       const histories=await tx.getAll(...eligible.map(id=>playerRef(db,uid,id)));
+      let count=0;
       for(const [index,id] of eligible.entries()){
         const card=cards.get(id);
         if(!card?.attributes)throw Error('기존 강화 카드의 능력치를 확인해 주세요.');
-        players[id]=rebalanceUpgrade(card,players[id],growth(histories[index],Date.now()),uid+'/'+id);
+        const previous=players[id];
+        players[id]=adjust(card,previous,growth(histories[index],now),uid+'/'+id);
+        if(players[id]!==previous)count++;
       }
-      adjusted.push({wallet,owned:club.get('owned'),players,count:eligible.length});
+      if(count)adjusted.push({wallet,owned:club.get('owned'),players,count});
     }
     const at=Date.now();
     for(const {wallet,owned,players} of adjusted){
       tx.update(wallet.ref,{players});
       versionFor(tx,db,wallet.id,owned,{players,gameSeq:wallet.get('gameSeq')||0});
     }
-    tx.update(settings,{randomUpgradeAt:at});
+    tx.update(settings,{[flag]:at});
     return {at,clubs:adjusted.length,cards:adjusted.reduce((count,row)=>count+row.count,0)};
   });
 }

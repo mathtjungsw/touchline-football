@@ -15,7 +15,7 @@ export function upgradeMessage(r){
   return outcome+gains+' · '+(-r.delta)+'P 사용 · 잔액 '+r.available+'P';
 }
 
-export function settleDeviceUpgrade(db,{uid,seasonId,intent,cards,clock,randomUpgrade=false,isCurrent=()=>true}){
+export function settleDeviceUpgrade(db,{uid,seasonId,intent,cards,clock,randomUpgrade=false,steppedUpgrade=false,isCurrent=()=>true}){
   const wallet=doc(db,'wallets',uid),club=doc(db,'clubs',uid),root=doc(db,'seasons',seasonId);
   const book=doc(db,'matchBooks',uid),staff=doc(db,'workshops',uid);
   const receipt=doc(wallet,'ledger',intent.id),card=intent.key;
@@ -43,7 +43,7 @@ export function settleDeviceUpgrade(db,{uid,seasonId,intent,cards,clock,randomUp
       result=applyEconomyRequest({
         request:intent,club:profile,wallet:account,cards,now,
         random:()=>intent.roll,protectedIds:workshop.data()?.slots||[],
-        randomUpgrade,growth:growthAt(completedHistory(history?.data()),now),
+        randomUpgrade,steppedUpgrade,growth:growthAt(completedHistory(history?.data()),now),
         weights:dataset.overallWeights,profileWeights:dataset.overallProfileWeights,
       });
       outcome=result.removed?.length?'destroyed':condition(account,card).level>before.level?'success':'failure';
@@ -53,7 +53,8 @@ export function settleDeviceUpgrade(db,{uid,seasonId,intent,cards,clock,randomUp
     const summary={...account.ledger[0],label:'선수 카드 강화 도전'};
     const row={...summary,card,outcome,level:before.level,failures:before.failures,
       confirmed:intent.confirmed,committed:serverTimestamp(),
-      ...(result.skills?{skills:result.skills,beforeOverall:result.beforeOverall,afterOverall:result.afterOverall}:{})};
+      ...(result.skills?{skills:result.skills,beforeOverall:result.beforeOverall,afterOverall:result.afterOverall,
+        ...(steppedUpgrade && before.level>0?{gainFormat:2}:{})}:{})};
     tx.set(receipt,row);
     tx.update(wallet,{balance:account.balance,players:account.players,ledger:[summary,...account.ledger.slice(1,20)]});
     if(outcome!=='failure')writeMatchProjection(db,tx,uid,profile.owned,account);

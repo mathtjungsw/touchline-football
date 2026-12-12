@@ -1,4 +1,4 @@
-import {condition,CONTRACT_STEP,contractCost,FAILURE_LIMIT,heldPoints,PACK_PRICE,SALE_LIMIT,SALE_PRICE,spendable,UPGRADE_CHANCE,UPGRADE_COST} from './economy.js';
+import {condition,CONTRACT_STEP,contractCost,FAILURE_LIMIT,heldPoints,PACK_PRICE,SALE_LIMIT,SALE_PRICE,spendable,UPGRADE_CHANCE,UPGRADE_COST,UPGRADE_SKILLS} from './economy.js';
 import {watchPortraits} from './portraits.js';
 
 export function createEconomyView({root,store,state,cards,ownCard,loadDetails,loadSummaries,openDialog,closeDialog,perform,system,escape,dateTime,seasonLabel,cardSeason,tierBadge,clubs,positionNames,protectedIds}) {
@@ -206,7 +206,8 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
       case 'upgrade': {
         const card=cards.get(id), current=condition(wallet(),id);
         const danger=current.failures+1>=FAILURE_LIMIT[card.tier];
-        const eligible=money()?.randomUpgrade?Math.min(3,Object.values(ownCard(id).attributes).filter(value=>value<20).length):null;
+        const limit=UPGRADE_SKILLS[money()?.steppedUpgrade?current.level:0];
+        const eligible=money()?.randomUpgrade?Math.min(limit,Object.values(ownCard(id).attributes).filter(value=>value<20).length):null;
         confirm('선수 강화','<p>'+escape(card.nameKo)+' · '+current.level+'강 → '+(current.level+1)+'강</p>'+
           '<p>성공률 '+UPGRADE_CHANCE[current.level]+'% · '+points(UPGRADE_COST[current.level])+' 소모</p>'+
           (eligible?'<p>성공하면 서로 다른 능력치 '+eligible+'개가 1점씩 오릅니다.</p>':'')+

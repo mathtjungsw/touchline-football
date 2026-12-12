@@ -5,7 +5,7 @@ import {
 import {isEarnedReward,matchRewardIds,unopenedRewards} from './earned-rewards.js';
 import {quizDay,quizQuestion,quizRewardId} from './daily-quiz.js';
 import {addSeasonTitles,seasonTitleWinners} from './league.js';
-import {applyEconomyRequest,blankWallet,condition,contractLineupFor,eligibleForPoints,madeMarket,matchPoints,rebalanceUpgrade,SALE_BATCH,SALE_PRICE,seasonPoints,settleMarket,walletEntry,wearContracts} from './economy.js';
+import {applyEconomyRequest,blankWallet,condition,contractLineupFor,eligibleForPoints,madeMarket,matchPoints,topUpUpgrade,SALE_BATCH,SALE_PRICE,seasonPoints,settleMarket,walletEntry,wearContracts} from './economy.js';
 import {dataset as catalog} from './catalog.js';
 import {drawStarterSquad} from './starter-squad.js';
 import {cardEnhancement} from './training.js';
@@ -57,8 +57,8 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
         if (saved.version !== 1 || !saved.seasons || !saved.results) throw new Error('저장 형식 오류');
         for(const [id,progress] of Object.entries(saved.wallet?.players||{})){
           const card=cards.get(id);
-          if(card?.attributes && progress.level && !progress.upgradeGains)
-            saved.wallet.players[id]=rebalanceUpgrade(card,progress,{},'local/'+id);
+          if(card?.attributes && progress.level)
+            saved.wallet.players[id]=topUpUpgrade(card,progress,{},'local/'+id);
         }
         return saved;
       }
@@ -104,7 +104,8 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
       archives:(state?.seasons || []).slice(0,-1).map(s => ({id:s.id,number:s.number})).reverse(),
       submitted:submission?.lineup,submittedAt:submission?.at,inherited:!!inherited && !latest,
       error:readError,rewardsFrom:state?.rewardsFrom || 0,
-      economy:economy && state?.club ? {wallet:state.wallet||blankWallet(),market:state.market,request:state.economyRequest,randomUpgrade:true} : null,
+      economy:economy && state?.club ? {wallet:state.wallet||blankWallet(),market:state.market,request:state.economyRequest,
+        randomUpgrade:true,steppedUpgrade:true} : null,
     });
   }
   function updateEconomy(saved,now) {
@@ -169,7 +170,7 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
         const id=crypto.randomUUID();
         const context={club:saved.club,wallet:saved.wallet,cards,deck:dataset,
           market:saved.market,now:nowFor(saved),random:Math.random,protectedIds:action.kind==='sell' ? latest?.lineup?.ids||[] : [],
-          weights:catalog.overallWeights,profileWeights:catalog.overallProfileWeights,randomUpgrade:action.kind==='upgrade'};
+          weights:catalog.overallWeights,profileWeights:catalog.overallProfileWeights,randomUpgrade:action.kind==='upgrade',steppedUpgrade:true};
         let result;
         if (action.kind==='sell' && action.keys.length>SALE_BATCH) {
           for (let start=0;start<action.keys.length;start+=SALE_BATCH) {
