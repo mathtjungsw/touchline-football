@@ -191,7 +191,7 @@ service cloud.firestore {
             next.diff(previous).affectedKeys().hasOnly(['level','failures'])));
     }
     function validUpgradeWallet(uid,old,c) {
-      let r=upgradeProof(uid);
+      let r=getAfter(saleReceipt(uid,c.ledger[0].id)).data;
       let cfg=config();
       let s=get(seasonDoc(cfg.seasonId)).data;
       let recent=old.ledger.size()>19 ? old.ledger[0:19] : old.ledger;
@@ -202,6 +202,7 @@ service cloud.firestore {
         r.kind=='upgrade' && r.committed==request.time && c.balance==old.balance+r.delta &&
         c.balance-held==r.available && r.available>=0 &&
         c.ledger==[upgradeSummary(r)].concat(recent) && upgradeCardState(old,c,r) &&
+        (!exists(economyRequest(uid)) || get(economyRequest(uid)).data.status!='pending') &&
         (r.outcome=='failure' ||
           getAfter(/databases/$(db)/documents/matchBooks/$(uid)/source/current).data.at==request.time);
     }
@@ -557,7 +558,6 @@ service cloud.firestore {
             r.failures is int && r.failures>=0 && r.failures<limit && r.confirmed==danger &&
             (r.outcome=='success' || r.outcome==(danger ? 'destroyed' : 'failure')) &&
             r.card in get(club(uid)).data.owned && !busy &&
-            (!exists(economyRequest(uid)) || get(economyRequest(uid)).data.status!='pending') &&
             getAfter(wallet(uid)).data.ledger[0].id==id &&
             (draws ? validUpgradeSkills(r,data.attributes) : !r.keys().hasAny(['skills','beforeOverall','afterOverall']));
         }

@@ -15,7 +15,7 @@ import {QUIZ_CYCLE,QUIZ_TOPICS,quizDay,quizQuestion,quizRewardId} from '../src/d
 import {initializeApp,deleteApp} from 'firebase-admin/app';
 import {getFirestore as adminFirestore,Timestamp as AdminTimestamp} from 'firebase-admin/firestore';
 import {activateRandomUpgrades,tickEconomy} from '../tools/economy.mjs';
-import {blankWallet} from '../src/economy.js';
+import {blankWallet,walletEntry} from '../src/economy.js';
 import {settleDirectSale} from '../src/direct-sales.js';
 import {buyPointPack} from '../src/point-packs.js';
 import {settleDeviceUpgrade} from '../src/device-upgrades.js';
@@ -277,14 +277,24 @@ test('random upgrades rebalance existing cards once and save exactly the selecte
   const uid='coach',seasonId='s1',key=owned.find(id=>cards.get(id).tier==='C'),card=cards.get(key);
   const web=env.authenticatedContext(uid).firestore(),wallet=admin.doc('wallets/'+uid);
   const original={remaining:22,level:1,failures:0};
+  const now=Date.now(),fixture={home:uid,away:'rival',id:'r1m1',kickoff:now-60_000};
+  const registry=admin.doc('cardRegistries/'+catalogRelease+'/seasons/2010-11');
+  const account={...blankWallet(),balance:80,gameSeq:1,paidGameSeq:1,players:{[key]:original}};
+  for(let n=0;n<20;n++)walletEntry(account,'earlier-'+n,now-n,'match','경기 보상',1);
   try{
     await env.clearFirestore();
     const setup=admin.batch();
     setup.set(admin.doc('system/league'),{seasonId,deviceGames:true,browserUpgrades:true,catalogRelease});
-    setup.set(admin.doc('seasons/s1'),{...newOnlineSeason(1,Date.now()),engine:'5'});
+    setup.set(admin.doc('seasons/s1'),{...newOnlineSeason(1,now),engine:'5',pending:1,roundFixtures:[fixture]});
+    setup.set(admin.doc('seasons/s1/results/'+fixture.id),fixture);
     setup.set(admin.doc('clubs/'+uid),{owned});
-    setup.set(admin.doc('catalog/'+key),{tier:card.tier,attributes:card.attributes});
-    setup.set(wallet,{...blankWallet(),balance:100,players:{[key]:original}});
+    setup.set(registry,{cards:{[key]:card.tier},buckets:{[key.at(-1)]:'block1'}});
+    setup.set(registry.collection('blocks').doc('block1'),{cards:{[key]:{tier:card.tier,attributes:card.attributes}}});
+    setup.set(admin.doc('workshops/'+uid),{slots:['','','']});
+    setup.set(admin.doc('workshops/'+uid+'/players/'+key),{started:null,stamps:{stamina:{first:AdminTimestamp.fromMillis(now-1000)}}});
+    setup.set(admin.doc('economyRequests/'+uid),{status:'complete'});
+    setup.set(admin.doc('matchBooks/'+uid),{seq:1,sid:seasonId,mid:fixture.id});
+    setup.set(wallet,account);
     await setup.commit();
     assert.equal((await activateRandomUpgrades(admin)).cards,1);
     const migrated=(await wallet.get()).get('players')[key];
