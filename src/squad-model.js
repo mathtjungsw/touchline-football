@@ -82,9 +82,14 @@ export function saleProtection(starters,training,favorites) {
   for(const id of training||[])locked.set(id,'훈련 중');
   return locked;
 }
+export function matchesSaleGrade(tier,group) {
+  if (!group || group==='all') return true;
+  if (group==='BC') return tier==='B' || tier==='C';
+  return tier===group;
+}
 export function bulkEligible(card,wallet,protectedCards,group='all') {
   return card.tier!=='S'&&!protectedCards.has(card.id)&&!condition(wallet,card.id).level&&
-    (group==='all'||(group==='C'?card.tier==='C':['B','C'].includes(card.tier)));
+    matchesSaleGrade(card.tier,group);
 }
 export function upgradeName(row) {
   if(!row?.outcome)return '';

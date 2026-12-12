@@ -1,7 +1,7 @@
 import {condition,CONTRACT_STEP,contractCost,FAILURE_LIMIT,heldPoints,PACK_PRICE,SALE_LIMIT,SALE_PRICE,spendable,UPGRADE_CHANCE,UPGRADE_COST,UPGRADE_SKILLS} from './economy.js';
 import {watchPortraits} from './portraits.js';
 
-import {budgetFor,bulkEligible,marketFit,marketPrices,replacementPlan,saleProtection,upgradeName,upgradeRange} from './squad-model.js';
+import {budgetFor,bulkEligible,marketFit,marketPrices,matchesSaleGrade,replacementPlan,saleProtection,upgradeName,upgradeRange} from './squad-model.js';
 
 export function createEconomyView({root,store,state,cards,ownCard,loadDetails,loadSummaries,openDialog,closeDialog,perform,system,escape,dateTime,seasonLabel,cardSeason,tierBadge,clubs,positionNames,protectedIds,lineup,refresh,ratingLabels,weights}) {
   const q=selector=>root.querySelector(selector);
@@ -169,10 +169,13 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     selected.clear();
     for(const key of keys)if(allowed.has(key)&&selected.size<SALE_LIMIT)selected.add(key);
     visibleScope=visible?new Set(visible):null;
-    const saleFilter=(key,label)=>'<label class="tl-select">'+label+' <select id="tl-sale-'+key+'">'+q('#tl-roster-'+key).innerHTML+'</select></label>';
+    const saleFilter=(key,label)=>'<label class="tl-select">'+label+' <select id="tl-sale-'+key+'">'+q('#tl-roster-'+key).innerHTML+
+      (key==='tier'?'<option value="BC">B·C 함께</option>':'')+'</select></label>';
     openDialog('선수 카드 일괄 판매',notice+'<input id="tl-sale-search" type="search" aria-label="선수 검색" placeholder="이름으로 찾기">'+
       '<div class="tl-sell-filters">'+saleFilter('position','포지션')+saleFilter('season','시즌')+saleFilter('tier','등급')+'</div>'+
-      '<div class="tl-sell-controls">'+button('sale-c','C만')+button('sale-b','B 이하')+button('select-sale','결과 전체')+button('clear-sale','선택 해제')+'</div>'+
+      '<div class="tl-sell-controls" role="group" aria-label="등급별 빠른 선택">'+
+      button('sale-grade','C만','C')+button('sale-grade','B만','B')+button('sale-grade','B·C 함께','BC')+'</div>'+
+      '<div class="tl-sell-controls">'+button('select-sale','결과 전체 선택')+button('clear-sale','선택 해제')+'</div>'+
       '<p class="tl-quiet">선발·훈련·즐겨찾기는 보호됩니다. S등급과 강화 선수는 직접 선택해 주세요.</p>'+
       (visibleScope&&visibleScope.size<state.club.owned.length?button('show-all','선수단 필터 해제 후 전체 보기'):'')+
       '<div id="tl-sale-list"></div><div class="tl-sale-foot"><p id="tl-sale-total" class="tl-status" role="status"></p>'+
@@ -198,7 +201,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     const tier=q('#tl-sale-tier').value;
     const season=q('#tl-sale-season').value,position=q('#tl-sale-position').value;
     return state.club.owned.filter(id=>!visibleScope||visibleScope.has(id)).map(id=>cards.get(id)).filter(card=>
-      card&&card.nameKo.normalize('NFC').includes(term)&&(!tier||card.tier===tier)&&(!season||cardSeason(card)===season)&&
+      card&&card.nameKo.normalize('NFC').includes(term)&&matchesSaleGrade(card.tier,tier)&&(!season||cardSeason(card)===season)&&
       (!position||card.position===position||card.scouting?.main===position||card.scouting?.other?.includes(position)));
   }
   function drawSale(){
@@ -378,11 +381,15 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
       case 'resume-sale': store.resumeDirectSale?.(); break;
       case 'review-remaining': void perform(reviewRemaining); break;
       case 'resume-upgrade': store.resumeUpgrade?.(); break;
-      case 'sale-c':
-      case 'sale-b':
+      case 'sale-grade':
       case 'select-sale': {
-        const group=action==='sale-c'?'C':action==='sale-b'?'B':'all',locked=protections();
-        for(const id of selectionSource)selected.delete(id);
+        const group=action==='sale-grade'?id:'all',locked=protections();
+        if(action==='sale-grade'){
+          q('#tl-sale-tier').value=group;
+          selected.clear();
+        }else{
+          for(const id of selectionSource)selected.delete(id);
+        }
         for(const card of saleSearch())if(bulkEligible(card,wallet(),locked,group)&&selected.size<SALE_LIMIT)selected.add(card.id);
         drawSale();break;
       }

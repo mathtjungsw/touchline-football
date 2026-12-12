@@ -49,6 +49,12 @@ test('판매 대상에서 보호·S·강화 선수를 제외하고 등급 조건
   assert.equal(bulkEligible({id:'e',tier:'S'},wallet,protectedIds),false);
   assert.equal(bulkEligible({id:'e',tier:'B'},wallet,protectedIds,'C'),false);
   assert.equal(bulkEligible({id:'e',tier:'B'},wallet,protectedIds,'B'),true);
+  assert.equal(bulkEligible({id:'e',tier:'C'},wallet,protectedIds,'B'),false);
+  assert.equal(bulkEligible({id:'e',tier:'B'},wallet,protectedIds,'BC'),true);
+  assert.equal(bulkEligible({id:'e',tier:'C'},wallet,protectedIds,'BC'),true);
+  assert.equal(bulkEligible({id:'e',tier:'A'},wallet,protectedIds,'BC'),false);
+  assert.equal(bulkEligible({id:'c',tier:'B'},wallet,protectedIds,'B'),false);
+  assert.equal(bulkEligible({id:'d',tier:'B'},wallet,protectedIds,'BC'),false);
   assert.equal(bulkEligible({id:'e',tier:'A'},wallet,protectedIds,'all'),true);
 });
 
