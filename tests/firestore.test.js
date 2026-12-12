@@ -379,16 +379,17 @@ test('the browser completes a 66-card sale with checked amounts and resumes safe
     await assertSucceeds(setDoc(request,{id,kind:'sell',key:'',keys:items,amount:0,confirmed:false,market:'',
       at:serverTimestamp(),status:'pending',route:'direct',receipt:'',processed:0,awarded:0}));
     await env.withSecurityRulesDisabled(ctx=>updateDoc(doc(ctx.firestore(),'system/league'),{deviceGames:true}));
-    const options={uid,requestId:id,seasonId,cards:registered,clock:Date.now,deviceGames:true};
-    assert.equal(await settleDirectSale(db,options),null);
+    const loaded=[];
+    const options={uid,requestId:id,seasonId,cards:registered,clock:Date.now,deviceGames:true,loadSummaries:async ids=>loaded.push(ids)};
+    assert.match((await settleDirectSale(db,options)).waiting,/경기 정산/);
+    assert.equal(loaded.length,0);
     assert.equal((await getDoc(wallet)).data().balance,30);
     await assertFails(updateDoc(wallet,{balance:2000}));
     await assertFails(updateDoc(request,{processed:66,awarded:198,status:'complete'}));
     await assertFails(deleteDoc(doc(db,'workshops',uid,'players',items[0])));
     await assertFails(getDoc(doc(other,'economyRequests',uid)));
     await env.withSecurityRulesDisabled(ctx=>updateDoc(doc(ctx.firestore(),'seasons',seasonId),{pending:0}));
-    let first=true;
-    await settleDirectSale(db,{...options,isCurrent:()=>{const proceed=first; first=false; return proceed;}});
+    await settleDirectSale(db,{...options,isCurrent:()=>loaded.length<=1});
     const firstReceipt=(await getDoc(doc(wallet,'ledger',id+'-0'))).data();
     assert.deepEqual(firstReceipt.sold[0],{id:items[0],price:3,level:2});
     await Promise.all([settleDirectSale(db,options),settleDirectSale(tab,options)]);
@@ -399,6 +400,7 @@ test('the browser completes a 66-card sale with checked amounts and resumes safe
     const finished=(await getDoc(request)).data();
     assert.equal(finished.status,'complete');
     assert.equal(finished.awarded,198);
+    assert.ok(loaded.every(group=>group.length<=4));
     assert.deepEqual((await getDoc(doc(db,'clubs',uid))).data().owned,owned);
     assert.equal((await getDoc(doc(db,'workshops',uid,'players',items[0]))).exists(),false);
     await settleDirectSale(db,options);

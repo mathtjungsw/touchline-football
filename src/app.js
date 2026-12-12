@@ -741,9 +741,12 @@ function renderRoster() {
   const trade=state.economy?.request;
   const salePending=trade?.route==='direct' && trade.status==='pending';
   q('[data-action=money-sale]').disabled=trade?.status==='pending';
-  q('[data-action=money-resume-sale]').hidden=!salePending;
+  const resumeSale=q('[data-action=money-resume-sale]');
+  resumeSale.hidden=!salePending;
+  resumeSale.disabled=!!state.economy?.selling;
   q('#tl-sale-progress').hidden=!salePending;
-  q('#tl-sale-progress').textContent=salePending ? '판매 처리 중 · '+trade.processed+' / '+trade.keys.length+'장 완료' : '';
+  q('#tl-sale-progress').textContent=salePending ?
+    (state.economy.saleStatus||'판매 처리 중')+' · '+trade.processed+' / '+trade.keys.length+'장 완료' : '';
   const upgradeStatus=state.economy?.upgradeStatus;
   q('#tl-upgrade-status').hidden=!upgradeStatus;
   q('#tl-upgrade-status').textContent=upgradeStatus||'';

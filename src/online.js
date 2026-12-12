@@ -245,21 +245,60 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
   const activeUid = () => auth.currentUser?.uid;
   const workshop=onlineWorkshop(db,activeUid,now,cards,()=>profile?.owned||[],()=>config?.matchTraining===true,
     ()=>bookReady?bookSeq:undefined,scope,()=>config?.trainingCoachesDisabled===true);
-  function resumeDirectSale(request=economyRequest) {
-    const uid=activeUid(), seasonId=season?.id;
-    if (request?.route!=='direct' || request.status!=='pending' || !uid || !seasonId) return;
-    if (directWork?.id===request.id) return;
-    const work={id:request.id};
-    directWork=work;
-    void (async()=>{
-      if (!clockReady || performance.now()-syncAt>TIME_VALID_MS) await syncClock();
-      await credits(true);
-      await loadSummaries(request.keys.slice(request.processed||0));
-      await settleDirectSale(db,{uid,requestId:request.id,seasonId,cards,clock:now,deviceGames:config?.deviceGames,
-        isCurrent:()=>directWork===work && uid===activeUid() && seasonId===season?.id});
-    })().catch(error=>console.warn('일괄 판매를 이어서 처리하지 못했습니다.',error.code))
-      .finally(()=>{ if (directWork===work) directWork=undefined; });
+  let saleRetry,saleStatus='';
+  function clearSaleRetry(){
+    clearTimeout(saleRetry?.timer);
+    saleRetry=undefined;
+    saleStatus='';
   }
+  function resumeDirectSale(request=economyRequest,immediate=false) {
+    const uid=activeUid(), seasonId=season?.id;
+    if (request?.route!=='direct' || request.status!=='pending' || !profile || !config || !uid || !seasonId) return;
+    if (directWork?.id===request.id) return;
+    if(saleRetry?.id!==request.id){
+      clearSaleRetry();
+      saleRetry={id:request.id,failures:0};
+    }
+    const retry=saleRetry;
+    if(retry.timer && !immediate)return;
+    clearTimeout(retry.timer);
+    retry.timer=undefined;
+    const work={id:request.id};
+    const isCurrent=()=>directWork===work && saleRetry===retry && uid===activeUid() && seasonId===season?.id;
+    directWork=work;
+    saleStatus='';
+    function defer(message,delay){
+      if(!isCurrent())return;
+      saleStatus=message;
+      retry.timer=setTimeout(()=>{
+        retry.timer=undefined;
+        if(saleRetry===retry)resumeDirectSale();
+      },delay);
+    }
+    void (async()=>{
+      if(globalThis.navigator?.onLine===false){
+        defer('인터넷에 연결되면 같은 판매를 이어갑니다.',30000);
+        return;
+      }
+      if (!clockReady || performance.now()-syncAt>TIME_VALID_MS) await syncClock();
+      if(!bookReady || (economyWallet?.gameSeq||0)<bookSeq)await credits(true);
+      const result=await settleDirectSale(db,{uid,requestId:request.id,seasonId,cards,clock:now,loadSummaries,
+        deviceGames:config?.deviceGames,isCurrent});
+      if(result?.waiting)defer(result.waiting,7000);
+      else if(!result)defer('판매 접수 상태를 다시 확인합니다.',4000);
+    })().catch(error=>{
+      if(!isCurrent())return;
+      console.warn('일괄 판매 확인 실패',error.code||error.message);
+      const limited=error.code==='resource-exhausted' || /quota exceeded/i.test(error.message||'');
+      const delay=limited?60000:Math.min(30000,2000*2**Math.min(retry.failures++,4));
+      defer(limited?'서버 요청 한도에 도달했습니다. 같은 판매를 잠시 뒤 이어갑니다.':
+        '판매 저장을 다시 확인하고 있습니다.',delay);
+    }).finally(()=>{
+      if(directWork===work){directWork=undefined;if(uid===activeUid())publish();}
+    });
+    publish();
+  }
+  globalThis.addEventListener?.('online',()=>resumeDirectSale(economyRequest,true));
   let archiveLookup='',archivePacks=[],archivePrizes=[],nameSeason=0;
   async function refreshArchives(uid,id,number) {
     if(!config.deviceGames || !config.deviceFirstSeason || !number)return;
@@ -367,7 +406,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       firstLoginPackIds:config?.firstLoginPackIds||[],
       titleCounts:config?.titleCounts || {},
       economy:season?.engine===POSITION_ENGINE_VERSION ? {wallet:economyWallet||blankWallet(),market:economyMarket,request:economyRequest,
-        packStatus,purchasing:purchases.has(activeUid()),upgradeStatus,
+        packStatus,purchasing:purchases.has(activeUid()),upgradeStatus,saleStatus,selling:!!directWork,
         randomUpgrade:!!config?.randomUpgradeAt,
         steppedUpgrade:!!config?.steppedUpgradesAt,
         upgradePending:!!config?.browserUpgrades && !!readLocal(upgradeKey()),upgrading:upgradeWork?.uid===activeUid() && !!upgradeWork} : null,
@@ -508,6 +547,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     archiveLookup='';archivePacks=[];archivePrizes=[];nameSeason=0;bookStop?.();bookStop=undefined;bookSeq=0;bookReady=false;creditRetry=0;creditWork=undefined;noticed.clear();records.clear();
     economyWallet=economyMarket=economyRequest=undefined;
     directWork=undefined;
+    clearSaleRetry();
     packStatus='';
     upgradeWork=undefined;
     upgradeStatus='';
@@ -535,6 +575,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       subscriptions.push(onSnapshot(doc(db,'wallets',user.uid),snap=>{economyWallet=snap.data();watchDetails(); publish();resumeDirectSale();recoverUpgrade();},failed));
       subscriptions.push(onSnapshot(doc(db,'economyRequests',user.uid),snap=>{
         economyRequest=snap.data();watchDetails();
+        if(economyRequest?.id===saleRetry?.id && economyRequest?.status!=='pending')clearSaleRetry();
         publish();
         resumeDirectSale();
         recoverUpgrade();
@@ -743,7 +784,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
   }
   return {
     setView(page){view=page;watchDetails();},
-    resumeDirectSale,
+    resumeDirectSale:()=>resumeDirectSale(economyRequest,true),
     resumeUpgrade:recoverUpgrade,
     readGrantNotices:()=>timeout(readGrantNotices(db,activeUid())),
     acknowledgeGrantNotices:notice=>timeout(acknowledgeGrantNotices(db,activeUid(),notice)),
