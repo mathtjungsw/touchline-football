@@ -5,12 +5,12 @@ import {blankWallet,condition,seasonPoints,walletEntry} from './economy.js';
 import {rankedPackIds,seasonPrizes,supportPackIds} from './season-prizes.js';
 import {addGrowthStamp} from './training.js';
 
-export async function rollDeviceSeason({db,season,final,teams,carry,now,prizes,tableFormat=2,movementVersion=2}) {
+export async function rollDeviceSeason({db,season,final,teams,carry,now,prizes,tableFormat=2,movementVersion=2,tacticalVersion}) {
   const opens=nextSeasonOpening(season,final),end=seasonCompletedAt(season,final);
   if(opens===null || end>now()) return false;
   const roster=teams.map(({id,name,owner,joinedAt,lineup})=>({id,name,owner,joinedAt,lineup}));
   const next={...newOnlineSeason(season.number+1,end,opens),engine:'5',...(movementVersion===2?{movementVersion}:{}),...(tableFormat===2?{tableFormat,regularGames:{}}:{}),lineupEffectiveAt:opens,
-    carriedLineups:await carry(),previousId:season.id};
+    ...(tacticalVersion===2?{tacticalVersion}:{}),carriedLineups:await carry(),previousId:season.id};
   const cfg=doc(db,'system','league'),old=doc(db,'seasons',season.id),path=doc(db,'seasons',next.id);
   return runTransaction(db,async tx=>{
     const [config,current,game,existing]=await Promise.all([tx.get(cfg),tx.get(old),tx.get(doc(old,'results','p2m1')),tx.get(path)]);

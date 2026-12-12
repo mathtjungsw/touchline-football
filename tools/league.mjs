@@ -101,9 +101,9 @@ async function init() {
   const batch = db.batch();
   const codes = Array.from({length:count},()=>emulator ? 'touchline-test-'+randomBytes(7).toString('hex') : randomBytes(16).toString('hex'));
   for (const code of codes) {
-    batch.create(db.doc('invites/'+code),{ownerUid:'',startingIds:drawStarterSquad(deck,random)});
+    batch.create(db.doc('invites/'+code),{ownerUid:'',startingIds:drawStarterSquad(deck,random),...(initial.get('choicePacksV2')?{chooseFifth:true}:{})});
     if(initial.get('signupPacks')!==false)batch.create(db.doc('invites/'+code+'/packs/welcome'),{kind:'welcome',cards:packFor(deck,random)});
-    if(initial.get('firstLoginPackIds')?.length)prepareFirstLoginPacks(batch,db.doc('invites/'+code),deck,random);
+    if(initial.get('firstLoginPackIds')?.length)prepareFirstLoginPacks(batch,db.doc('invites/'+code),deck,random,initial.get('choicePacksV2')===true);
     prepareSeasonPacks(batch,code,initial.data()?.seasonId || 's1',format,deck,initial.data()?.rewardsFrom,initial.get('catalogRelease'));
   }
   await batch.commit();
@@ -195,6 +195,7 @@ async function startSeason(expectedSeasonId) {
     if(current.deviceGames && season.engine==='5'){
       if(current.nextTableFormat!==1)Object.assign(season,{tableFormat:2,regularGames:{}});
       if(current.nextMovementVersion!==1)season.movementVersion=2;
+      if(current.nextTacticalVersion===2)season.tacticalVersion=2;
     }
     const archivedTitles=current.titleCounts || await pastTitleCounts(tx,previous?.number || 1,now);
     const titleCounts=addSeasonTitles({...archivedTitles},

@@ -7,6 +7,7 @@ import {runPreparedMatch} from './browser-match.js';
 import {contributions} from './player-leaders.js';
 import {readLocal,writeLocal} from './match-sync.js';
 import {timedKickoff} from './match-time.js';
+import {kitFor} from './club-kits.js';
 
 const LEASE_MS=5000;
 const book=(db,uid)=>doc(db,'matchBooks',uid);
@@ -19,7 +20,7 @@ export function writeMatchProjection(db,tx,uid,owned,wallet) {
 
 async function calculate(active,fixture,input,cards) {
   const season={id:active.id,seed:active.seed,engine:active.engine,movementVersion:active.movementVersion,cardChangeAt:active.cardChangeAt,
-    matchTimingAt:active.matchTimingAt};
+    matchTimingAt:active.matchTimingAt,tacticalVersion:active.tacticalVersion};
   const keys=[...new Set([...input.home.lineup.ids,...input.away.lineup.ids])];
   if(typeof Worker==='undefined') return runPreparedMatch(season,fixture,input,cards);
   const worker=new Worker(new URL('device-worker.js',document.baseURI),{type:'module'});
@@ -32,7 +33,7 @@ async function calculate(active,fixture,input,cards) {
   });
 }
 
-export async function settleDeviceGame({db,active,fixture,uid,tab,now,cards,starters,findLineup,loadDetails,growth,observed,randomUpgradeAt,onHeld=()=>{},owns=()=>true,cache}) {
+export async function settleDeviceGame({db,active,fixture,uid,tab,now,cards,starters,findLineup,loadDetails,growth,observed,randomUpgradeAt,onHeld=()=>{},owns=()=>true,cache,teamStyles}) {
   const root=doc(db,'seasons',active.id),ref=doc(root,'results',fixture.id), lock=doc(root,'deviceControl','lease');
   const lease=await runTransaction(db,async tx=>{
     if(!owns())return null;
@@ -61,7 +62,7 @@ export async function settleDeviceGame({db,active,fixture,uid,tab,now,cards,star
     Object.assign(lease,next);
   };
   try{
-    const saved=await finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLineup,loadDetails,growth,observed,root,ref,lock,lease,extend,cache,owns});
+    const saved=await finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLineup,loadDetails,growth,observed,root,ref,lock,lease,extend,cache,owns,teamStyles});
     if(!saved) release();
     return saved;
   }catch(error){
@@ -71,7 +72,7 @@ export async function settleDeviceGame({db,active,fixture,uid,tab,now,cards,star
   }
 }
 
-async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLineup,loadDetails,growth,observed,root,ref,lock,lease,extend,cache,owns}){
+async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLineup,loadDetails,growth,observed,root,ref,lock,lease,extend,cache,owns,teamStyles}){
   const teams=[fixture.home,fixture.away];
   const prepared=await Promise.all(teams.map(async id=>{
     const sideKey=active.id+'/'+fixture.id+'/'+id;
@@ -106,6 +107,8 @@ async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLi
   await loadDetails([...input.home.lineup.ids,...input.away.lineup.ids]);
   if(!owns() || lease.until<=now())return false;
   const calculated=await calculate(active,fixture,input,cards);
+  const kits=teamStyles && kitFor(teamStyles,fixture.home,fixture.away);
+  if(kits)calculated.kits=kits;
   await extend();
   return runTransaction(db,async tx=>{
     const tabs=fixture.playoff || active.tableFormat===2?[]:teams.map(id=>doc(root,'table',id));
@@ -123,7 +126,8 @@ async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLi
     tx.set(ref,{...match,stats});
     const {homeGoals,awayGoals,kicks}=match;
     tx.set(doc(root,'scores',fixture.id),{home:fixture.home,away:fixture.away,kickoff:fixture.kickoff,
-      broadcastAt,homeGoals,awayGoals,...(kicks?{kicks}:{}),stats,settledAt:serverTimestamp()});
+      broadcastAt,homeGoals,awayGoals,...(kicks?{kicks}:{}),stats,
+      ...(match.ratings?{tacticalVersion:2,ratings:match.ratings}:{}),settledAt:serverTimestamp()});
     teams.forEach((id,i)=>{
       const row=matchReceipt(match,id,prepared[i].seq+1,active.id,fixture.id);
       tx.set(book(db,id),{seq:row.seq,sid:active.id,mid:fixture.id});

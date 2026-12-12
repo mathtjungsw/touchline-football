@@ -1,5 +1,6 @@
 import {doc,getDocFromServer,runTransaction,serverTimestamp} from 'firebase/firestore';
 import {applyPack} from './game.js';
+import {packCredit} from './squad-rewards.js';
 import {writeMatchProjection} from './device-settlement.js';
 
 export async function openRankedPack(db,{uid,id,draw,deviceGames,isCurrent=()=>true}){
@@ -19,8 +20,9 @@ export async function openRankedPack(db,{uid,id,draw,deviceGames,isCurrent=()=>t
       if(!isCurrent())throw Error('구단이 변경됐습니다.');
       if(wallet)writeMatchProjection(db,tx,uid,owned,wallet.data());
       tx.set(receipt,{cards:selection,at:serverTimestamp()});
-      tx.update(club,{owned,tickets:profile.tickets+duplicates,lastRankedPack:id,receiptIds:[...profile.receiptIds,id]});
-      return {cards:selection,duplicates};
+      const {fields,bonus}=packCredit(profile,selection,duplicates);
+      tx.update(club,{owned,...fields,lastRankedPack:id,receiptIds:[...profile.receiptIds,id]});
+      return {cards:selection,duplicates,...(bonus?{bonus}:{})};
     });
   }catch(error){
     if(error.code==='permission-denied'){

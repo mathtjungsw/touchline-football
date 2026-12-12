@@ -9,6 +9,10 @@
 <meta name="color-scheme" content="light dark">
 <title>터치라인</title>
 <link rel="stylesheet" href="./src/style.css">
+<link rel="stylesheet" href="./src/squad.css" data-layer>
+<link rel="stylesheet" href="./src/club-view.css" data-layer>
+<link rel="stylesheet" href="./src/match-report.css" data-layer>
+<link rel="stylesheet" href="./src/manager-desk.css" data-layer>
 </head>
 <body>
 
@@ -50,6 +54,7 @@
         </div>
       </section>
       <section data-page="lineup" hidden>
+        <aside id="tl-brief" hidden></aside>
         <button class="tl-phone-only tl-next-strip" type="button" data-action="day-entry" id="tl-phone-fixture"></button><div id="tl-phone-meeting" class="tl-phone-only"></div>
         <div class="tl-pagehead">
           <div><p class="tl-context" id="tl-lineup-context"></p><h1>경기 준비</h1></div>
@@ -82,6 +87,10 @@
                 <div class="tl-coaching-fields" id="tl-team-instructions"></div>
               </details>
               <div class="tl-chips"><button class="tl-btn" type="button" data-action="manager-report">수석코치 조언</button><button class="tl-btn" type="button" data-action="restore-tactics" hidden>저장 전술로 되돌리기</button></div>
+              <div class="tl-desk-buttons">
+                <button class="tl-btn" type="button" data-action="presets">저장한 전술</button>
+                <button class="tl-btn tl-primary" type="button" data-action="practice-match">연습 경기</button>
+              </div>
               <div id="tl-tactic-effect" class="tl-tactic-effect" aria-live="polite"></div>
             </section>
             <div class="tl-pitch tl-formation" id="tl-formation" role="group" aria-label="선발 선수 배치">
@@ -98,6 +107,8 @@
               <button type="button" class="tl-phone-only tl-btn" data-phone-reset hidden>기본 배치로</button>
               <span class="tl-quiet" id="tl-lineup-hint">선발 선수를 누른 뒤 후보를 선택해 교체하세요.</span>
               <span class="tl-quiet" id="tl-lineup-saved"></span>
+              <button type="button" class="tl-btn tl-mini" data-action="undo-edit" hidden>직전 취소</button>
+              <button type="button" class="tl-btn tl-mini" data-action="reset-draft" hidden>원안 복원</button>
               <span class="tl-status" id="tl-lineup-status" role="status" aria-live="polite"></span>
             </div>
           </section>
@@ -122,14 +133,18 @@
         </div>
       </section>
       <section data-page="roster" hidden>
-        <div class="tl-pagehead"><div><p class="tl-context">내 구단</p><h1>선수단</h1></div><button class="tl-btn" type="button" data-view="lineup">라인업 편집</button></div>
-        <div class="tl-panel">
-          <div class="tl-panel-head"><div class="tl-lockup"><h2>보유 선수</h2><span class="tl-pill" id="tl-roster-count" aria-live="polite">15명</span></div><div class="tl-chips">
-            <button type="button" class="tl-btn" data-action="roster-view" data-id="cards" aria-pressed="true">카드형 보기</button>
-            <button type="button" class="tl-btn" data-action="roster-view" data-id="list" aria-pressed="false">목록형 보기</button>
-            <button type="button" class="tl-btn" data-action="compare">선수 비교</button>
-          </div></div>
-          <button type="button" class="tl-btn tl-phone-only" data-phone-sheet="filters">검색·필터·정렬</button>
+        <div class="tl-squad-head">
+          <h1>선수단 <span id="tl-roster-count" aria-live="polite"></span></h1>
+          <button type="button" class="tl-btn" data-club-panel="collection">도감</button>
+          <button class="tl-btn" type="button" data-view="lineup">라인업 편집</button>
+        </div>
+        <div class="tl-panel tl-squad">
+          <div class="tl-squad-nav">
+            <button type="button" class="tl-btn" data-action="roster-view" data-id="cards" aria-label="카드형 보기" aria-pressed="true">카드</button>
+            <button type="button" class="tl-btn" data-action="roster-view" data-id="list" aria-label="목록형 보기" aria-pressed="false">목록</button>
+            <button type="button" class="tl-btn tl-phone-only" data-phone-sheet="filters" aria-label="검색·필터·정렬">검색·정렬</button>
+            <button type="button" class="tl-btn" data-action="roster-select" aria-pressed="false">선택</button>
+          </div>
           <div class="tl-roster-tools">
             <div class="tl-sheet-heading tl-phone-only"><h2>검색·필터·정렬</h2><button type="button" class="tl-btn" data-phone-close>적용하고 닫기</button></div>
             <label class="tl-select">선수 이름 <input type="search" id="tl-roster-search" placeholder="한글 이름 검색"></label>
@@ -152,17 +167,26 @@
               <button type="button" class="tl-btn" data-action="roster-reset">검색·필터 초기화</button>
             </div></details>
           </div>
-          <div class="tl-chips"><p class="tl-quiet" id="tl-contract-status">테스트 운영 중에는 모든 선수가 무기계약입니다.</p>
-            <button type="button" class="tl-btn" data-action="money-sale" hidden>일괄 판매</button>
-            <button type="button" class="tl-btn" data-action="money-resume-sale" hidden>이어서 판매</button>
+          <div id="tl-squad-filters" class="tl-squad-chips"></div>
+          <div class="tl-squad-status">
+            <p id="tl-contract-status" class="tl-quiet"></p>
+            <button type="button" class="tl-btn" data-action="money-resume-sale" hidden>판매 상태 확인</button>
+            <p id="tl-sale-progress" class="tl-quiet" role="status" hidden></p>
+            <button type="button" class="tl-btn" data-action="money-review-remaining" hidden>남은 명단 검토</button>
+            <p id="tl-upgrade-status" class="tl-quiet" role="status" hidden></p>
+            <button type="button" class="tl-btn" data-action="money-resume-upgrade" hidden>같은 요청 확인</button>
           </div>
-          <p id="tl-sale-progress" class="tl-quiet" role="status" hidden></p>
-          <p id="tl-upgrade-status" class="tl-quiet" role="status" hidden></p>
-          <button type="button" class="tl-btn" data-action="money-resume-upgrade" hidden>이어서 강화</button>
-          <button type="button" class="tl-btn" data-action="contract" disabled>계약 연장</button>
           <div id="tl-roster-cards" class="tl-roster"></div>
           <div id="tl-roster-list" class="tl-roster-list" hidden></div>
           <div id="tl-photo-credits"></div>
+          <div class="tl-squad-actions">
+            <p id="tl-squad-selection" role="status" hidden></p>
+            <div>
+              <button type="button" class="tl-btn" data-action="compare">선수 비교</button>
+              <button type="button" class="tl-btn" data-action="contract" disabled>계약 연장</button>
+              <button type="button" class="tl-btn" data-action="money-sale" hidden>일괄 판매</button>
+            </div>
+          </div>
         </div>
       </section>
       <section data-page="economy" hidden>
@@ -204,6 +228,7 @@
             <button type="button" class="tl-btn" data-action="skip-pack" hidden>모두 보기</button>
             <div id="tl-pack-credits"></div>
             <div><b>유럽 5대 리그 선수 카드</b><p class="tl-quiet">일반 팩 · 선수 카드 3장</p></div>
+            <div id="tl-ticket-meter"></div>
             <div class="tl-pack-actions" id="tl-pack-actions"></div>
             <p class="tl-status" id="tl-pack-status" role="status"></p>
           </div>

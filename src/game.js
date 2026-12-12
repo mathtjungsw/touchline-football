@@ -1,4 +1,5 @@
 import {simulateTactical} from './tactical.js';
+import {ratingSummary} from './match-metrics.js';
 import {MENTALITIES,PASS_STYLES,validInstructions} from './coaching.js';
 import {FORMATIONS,lineupSlots,slots,validLayout} from './formation.js';
 import {bestAssignments,positionFit} from './player-positions.js';
@@ -385,7 +386,8 @@ export function simulateMatch(season,fixture,homeLineup,awayLineup,cards,growth,
   }
   const engine=fixtureEngine(season,fixture.kickoff);
   if (![LEGACY_ENGINE_VERSION,TACTICAL_ENGINE_VERSION,COACHING_ENGINE_VERSION,FORMATION_ENGINE_VERSION,ENGINE_VERSION].includes(engine)) throw new Error('이 경기의 엔진 버전을 열 수 없습니다.');
-  const seed=[season.seed,season.id,fixture.id,homeLineup.ids,awayLineup.ids];
+  const seed=season.practicePair && season.id==='practice-sandbox'
+    ? [season.seed,season.id,fixture.id] : [season.seed,season.id,fixture.id,homeLineup.ids,awayLineup.ids];
   if ([LEGACY_ENGINE_VERSION,TACTICAL_ENGINE_VERSION].includes(engine)) seed.push(homeLineup.tactic,awayLineup.tactic);
   const rand=randomFrom(seed.join('|'));
   if (engine!==LEGACY_ENGINE_VERSION) {
@@ -393,7 +395,9 @@ export function simulateMatch(season,fixture,homeLineup,awayLineup,cards,growth,
     const positions=lineups.map(lineup=>expandedEngine(engine) ? lineupSlots(lineup) : slots(lineup.formation));
     const timing=engine===ENGINE_VERSION && timedKickoff(season.matchTimingAt,fixture.kickoff) ? randomFrom(seed.join('|')+'|stoppage') : null;
     const stoppage=timing?[1+Math.floor(timing()*3),2+Math.floor(timing()*4)]:undefined;
-    return simulateTactical(fixture,lineups,positions,cards,rand,engine,growth,enhancements,season.movementVersion,stoppage);
+    const match=simulateTactical(fixture,lineups,positions,cards,rand,engine,growth,enhancements,season.movementVersion,stoppage,season.tacticalVersion);
+    if(match.tacticalVersion===2)match.ratings=ratingSummary(match);
+    return match;
   }
   const teams = [unit(homeLineup,cards),unit(awayLineup,cards)];
   const counts = [0,0];

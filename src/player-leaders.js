@@ -80,3 +80,41 @@ export function playerLeaders(season,results,now,limit=5) {
   const rows=[...players.values()];
   return {goals:rankings(rows,'goals',limit),assists:rankings(rows,'assists',limit),saves:rankings(rows,'saves',limit)};
 }
+
+export function seasonRatings(season,results,now){
+  const teams=new Map(),players=new Map(),seen=new Set();
+  for(const f of season?.fixtures||[]){
+    const match=results?.[f.id],data=match?.ratings;
+    if(matchState(f,match,now)!=='past' || seen.has(f.id) ||
+       !data || data.ids?.length!==22 || data.scores?.length!==22 || data.positions?.length!==22)continue;
+    seen.add(f.id);
+    const credits=contributions(match);
+    for(const id of [f.home,f.away])teams.set(id,(teams.get(id)||0)+1);
+    for(let i=0;i<22;i++){
+      if(data.loans?.includes(i))continue;
+      const side=Number(i>=11),clubId=side?f.away:f.home,playerId=data.ids[i],key=JSON.stringify([clubId,playerId]);
+      const position=data.positions[i],score=data.scores[i];
+      if(!['GK','DF','MF','FW'].includes(position)||!Number.isInteger(score)||score<10||score>100||!playerId)continue;
+      if(!players.has(key))players.set(key,{clubId,playerId,appearances:0,points:0,mvp:0,goals:0,assists:0,saves:0,roles:{}});
+      const row=players.get(key);
+      const role=row.roles[position]??={count:0,last:0,sum:0};
+      role.count++;role.last=Math.max(role.last,f.kickoff);role.sum+=score;
+      row.appearances++;row.points+=score;
+      if(data.mvp===i)row.mvp++;
+      for(const c of credits)if(c.side===side && c.playerId===playerId)row[c.stat]++;
+    }
+  }
+  const rows=Array.from(players.values(),({roles,...row})=>{
+    const games=teams.get(row.clubId),minimum=Math.max(3,Math.ceil(games*.3));
+    const [position,role]=Object.entries(roles).sort(([,a],[,b])=>b.count-a.count || b.last-a.last)[0];
+    return {...row,position,rolePoints:role.sum,average:row.points/10/row.appearances,
+      eligible:row.appearances>=minimum || games<3,provisional:games<3,minimum};
+  }).sort((a,b)=>Number(b.eligible)-Number(a.eligible)||b.average-a.average||b.appearances-a.appearances||
+    b.mvp-a.mvp||b.rolePoints-a.rolePoints||a.clubId.localeCompare(b.clubId)||a.playerId.localeCompare(b.playerId));
+  let rank=0;
+  for(const [i,row] of rows.entries()){
+    if(!i||row.points*rows[i-1].appearances!==rows[i-1].points*row.appearances)rank=i+1;
+    row.rank=row.eligible?rank:null;
+  }
+  return rows;
+}

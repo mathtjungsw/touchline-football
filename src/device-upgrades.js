@@ -71,6 +71,6 @@ export function settleDeviceUpgrade(db,{uid,seasonId,intent,cards,clock,randomUp
     if(error.code!=='permission-denied')throw error;
     const saved=await getDocFromServer(receipt);
     if(saved.exists())return {receipt:saved.data()};
-    throw error;
+    throw Object.assign(rejected('이 강화는 서버에서 거절됐습니다. 저장된 결과가 없어 포인트를 차감하지 않았습니다. 선수 상태를 확인한 뒤 다시 시도해 주세요.'),{code:error.code});
   });
 }

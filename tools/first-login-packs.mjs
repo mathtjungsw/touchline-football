@@ -3,8 +3,11 @@ import {packFor} from '../src/game.js';
 
 export const firstLoginPackIds=Array.from({length:5},(_,index)=>'first-login-'+(index+1));
 
-export function prepareFirstLoginPacks(tx,seat,deck,random) {
-  for(const id of firstLoginPackIds){
+export function prepareFirstLoginPacks(tx,seat,deck,random,choice=false) {
+  if(choice)for(const position of ['GK','DF','MF','FW']){
+    tx.create(seat.collection('packs').doc('welcome-pick-'+position),{kind:'first-choice',cards:packFor(deck,random,position)});
+  }
+  for(const id of choice?firstLoginPackIds.slice(0,4):firstLoginPackIds){
     tx.create(seat.collection('packs').doc(id),{kind:'first-login',cards:packFor(deck,random)});
   }
 }

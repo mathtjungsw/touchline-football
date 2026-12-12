@@ -1,5 +1,6 @@
 import {doc,getDocFromServer,runTransaction} from 'firebase/firestore';
 import {applyPack} from './game.js';
+import {packCredit} from './squad-rewards.js';
 
 import {writeMatchProjection} from './device-settlement.js';
 
@@ -46,10 +47,11 @@ export async function openGiftPack(db,uid,job,index,isCurrent=()=>true,deviceGam
       if (!data?.pending || data.opened!==index || data.remaining<1) alreadyRedeemed();
       const {owned,duplicates}=applyPack(profile.owned,deck.cards);
       if(deviceGames && owned.length!==profile.owned.length) writeMatchProjection(db,tx,uid,owned,(await tx.get(doc(db,'wallets',uid))).data());
-      tx.update(club,{owned,tickets:profile.tickets+duplicates,lastGift:{job,index}});
+      const {fields,bonus}=packCredit(profile,deck.cards,duplicates);
+      tx.update(club,{owned,...fields,lastGift:{job,index}});
       if(data.stockVersion)tx.update(doc(club,'giftStock',data.stockVersion),{pendingJob:''});
       tx.update(gift,{pending:false,opened:index+1,remaining:data.remaining-1});
-      return {cards:deck.cards,duplicates};
+      return {cards:deck.cards,duplicates,...(bonus?{bonus}:{})};
     });
   } catch (error) {
     if (error.code==='permission-denied' && (await getDocFromServer(gift)).data()?.opened>index) alreadyRedeemed();

@@ -4,6 +4,7 @@ import {contributions} from './player-leaders.js';
 export function matchSummary(match) {
   const {home,away,kickoff,broadcastAt=kickoff,homeGoals,awayGoals,kicks}=match;
   return {home,away,kickoff,broadcastAt,homeGoals,awayGoals,...(kicks?{kicks}:{}),
+    ...(match.tacticalVersion===2 && match.ratings?{tacticalVersion:2,ratings:match.ratings}:{}),
     settledMs:match.settledAt?.toMillis?.()||match.settledMs||0,stats:contributions(match)};
 }
 
@@ -30,7 +31,7 @@ export function resultStore(db,scope,sid) {
     Object.assign(scores,readLocal(key));
     const ids=(season.fixtures||[]).filter(f=>!f.cancelled).map(f=>f.id);
     const modern=new Set(season.scoreIds||[]);
-    const missing=ids.filter(id=>!scores[id]);
+    const missing=ids.filter(id=>!scores[id] || (season.tacticalVersion===2 && modern.has(id) && !scores[id].ratings));
     if(!missing.length)return;
     const indexed=missing.filter(id=>modern.has(id));
     if(indexed.length)await fetchRows('scores',indexed,remember);

@@ -1,3 +1,7 @@
+// clubLooks/{uid} is a member-visible cosmetic palette. Only the owner can write it.
+// clubs/{uid}: favorites, collection progress and season goal are personal preferences.
+// openedStandard counts completed ordinary packs only. A sealed choice has one claim.
+// Tactical v2 embeds 22 ratings and one MVP in the existing score and immutable result.
 // Season documents may carry administrator-written lineups by club id and the
 // first kickoff they apply to. Entry documents keep an immutable server timestamp.
 // An optional administrator-written engine change uses the server commit time as its cutoff.
@@ -228,7 +232,7 @@ service cloud.firestore {
       let locked = old.get('lineupHead',{}).get('ids',carried);
       return r.committed==request.time && s.engine=='5' && s.get('closedAt',0)==0 && saleLineupReady(uid,sid,s) &&
         changes(['owned','lastCardSale']) && c.lastCardSale==r.id && r.keys.toSet().hasOnly(old.owned) &&
-        !r.keys.hasAny(locked) && !r.keys.hasAny(staff) && c.owned is list &&
+        !r.keys.hasAny(locked) && !r.keys.hasAny(staff) && !r.keys.hasAny(old.get('favorites',[])) && c.owned is list &&
         c.owned.size()==old.owned.size()-r.keys.size() &&
         c.owned.toSet()==old.owned.toSet().difference(r.keys.toSet());
     }
@@ -287,6 +291,14 @@ service cloud.firestore {
         validRole(r[9],c[9]) && validRole(r[10],c[10]);
     }
     function validInstructions(i) {
+      return i is map && i.keys().hasOnly(['transition','width','pressure','tempo','corner','direction']) &&
+        i.get('direction','자동 판단') in ['자동 판단','왼쪽 집중','중앙 집중','오른쪽 집중','양쪽 측면'] &&
+        i.get('transition','공격 성향 따름') in ['공격 성향 따름','즉시 압박','대형 복귀'] &&
+        i.get('width','보통') in ['좁게','보통','넓게'] && i.get('pressure','중원') in ['전방','중원','우리 진영'] &&
+        i.get('tempo','보통') in ['느리게','보통','빠르게'] && i.get('corner','가까운 골대') in ['짧게','가까운 골대','먼 골대'];
+    }
+    // Engine 4 has no attacking direction. Keep its bounded replay checks separate.
+    function legacyInstructions(i) {
       return i is map && i.keys().hasOnly(['transition','width','pressure','tempo','corner']) &&
         i.get('transition','공격 성향 따름') in ['공격 성향 따름','즉시 압박','대형 복귀'] &&
         i.get('width','보통') in ['좁게','보통','넓게'] && i.get('pressure','중원') in ['전방','중원','우리 진영'] &&
@@ -508,7 +520,8 @@ service cloud.firestore {
         c.fixtures==[] && c.byMatch=={} && c.byeSlots==[] && c.founders==[] && c.roundFixtures==[] && c.activeIds==[] && c.seeds==[] &&
         c.carriedLineups is map && c.carriedLineups.size()<=8 && c.keys().hasOnly(['id','number','format','engine','seed','rolling',
           'openedAt','firstKickoff','nextAt','phase','published','founders','counts','fixtures','byMatch','byeSlots','regularEnd','pending',
-          'lastSavedMatch','roundFixtures','activeIds','seeds','playoff','champion','pairCounts','requiredPlayed','gamesPerVenue','lineupEffectiveAt','carriedLineups','previousId','movementVersion','tableFormat','regularGames']) && c.get('movementVersion',1) in [1,2] && (c.get('tableFormat',1) in [1,2]) && c.get('regularGames',{})=={} && (c.get('tableFormat',1)!=2 || c.regularGames=={}) &&
+          'lastSavedMatch','roundFixtures','activeIds','seeds','playoff','champion','pairCounts','requiredPlayed','gamesPerVenue','lineupEffectiveAt','carriedLineups','previousId','movementVersion','tableFormat','regularGames','tacticalVersion']) &&
+          c.get('tacticalVersion',1)==config().get('nextTacticalVersion',1) && c.get('movementVersion',1) in [1,2] && (c.get('tableFormat',1) in [1,2]) && c.get('regularGames',{})=={} && (c.get('tableFormat',1)!=2 || c.regularGames=={}) &&
         getAfter(/databases/$(db)/documents/system/league).data.seasonId==sid;
     }
     function advanceDevicePointer(old,c){
@@ -955,14 +968,57 @@ service cloud.firestore {
         allow create: if member() && packsOpen() && purchasedPack(request.resource.data,request.auth.uid);
       }
     }
+    function validColor(value){return value is string && value.size()==7 && value.matches('#[A-Fa-f0-9]{6}');}
+    function validKit(k){
+      return k is map && k.keys().hasOnly(['main','trim','pattern']) && validColor(k.main) && validColor(k.trim) &&
+        k.pattern in ['plain','stripe','hoop'];
+    }
+    function validStyle(c){
+      return c.keys().hasOnly(['initial','shape','mark','title','main','trim','home','away']) &&
+        c.initial is string && c.initial.size()<=3 && c.initial.matches('[가-힣A-Za-z0-9]{1,3}') &&
+        c.shape in ['shield','disc','square'] && c.mark in ['none','star','crown','laurel'] &&
+        c.title in ['none','counter','defense','korea','keeper'] && validColor(c.main) && validColor(c.trim) &&
+        validKit(c.home) && validKit(c.away);
+    }
+    match /clubLooks/{uid} {
+      allow get: if member();
+      allow list: if member() && request.query.limit<=32;
+      allow create, update: if own(uid) && member() && validStyle(request.resource.data);
+    }
     match /clubs/{uid} {
+      function validCollection(p){
+        return p is map && p.keys().hasOnly(['seen','awards','goals','v']) && p.v==1 &&
+          p.seen is string && p.seen.size()<=4096 && p.seen.matches('[A-Za-z0-9+/]*={0,2}') &&
+          p.awards is list && p.awards.size()<=7 && p.awards.hasOnly(['rim','laurel','korea','keeper','elite','counter','defense']) &&
+          p.goals is map && p.goals.size()<=100;
+      }
+      function validPersonal(old,c){
+        let keys=c.diff(old).affectedKeys();
+        return keys.hasOnly(['favorites','goal','progress']) &&
+          (!keys.hasAny(['favorites']) || (c.favorites is list && c.favorites.size()<=300 &&
+            c.favorites.toSet().size()==c.favorites.size() && c.favorites.hasOnly(old.owned))) &&
+          (!keys.hasAny(['goal']) || (c.goal is map && c.goal.keys().hasOnly(['sid','kind','value','at']) &&
+            c.goal.sid==config().seasonId && c.goal.kind in ['rank','goals','streak'] &&
+            c.goal.value is int && c.goal.value>0 && c.goal.value<=999 &&
+            c.goal.at is int && c.goal.at>0 && c.goal.at<=clockMs()+60000)) &&
+          (!keys.hasAny(['progress']) || validCollection(c.progress));
+      }
+      allow update: if own(uid) && validPersonal(resource.data,request.resource.data);
+      function validCredits(old,c,owned,eligible){
+        let before=old.get('openedStandard',0);
+        let changed=c.diff(old).affectedKeys();
+        let counted=eligible && changed.hasAny(['openedStandard']);
+        return (!changed.hasAny(['progress']) || validCollection(c.progress)) &&
+          c.get('openedStandard',0)==before+(counted ? 1 : 0) &&
+          c.tickets==old.tickets+3-(owned.size()-old.owned.size())+(counted && before%10==9?1:0);
+      }
       function redeemRanked(old,c) {
         let id=c.lastRankedPack;
         let receipt=getAfter(rankedReceipt(uid,id)).data;
         let owned=old.owned.toSet().union(receipt.cards.toSet());
         return old.pendingPack=='' && !(id in old.receiptIds) && receipt.at==request.time &&
           c.receiptIds==old.receiptIds.concat([id]) && c.owned.toSet()==owned && c.owned.size()==owned.size() &&
-          c.tickets==old.tickets+3-(owned.size()-old.owned.size());
+          validCredits(old,c,owned,true);
       }
       match /seasonPacks/{id} {
         function validRankedPack(c) {
@@ -982,11 +1038,11 @@ service cloud.firestore {
         let next = getAfter(gift(uid,key.job)).data;
         let pack = prior.get('stockVersion','')!='' ? get(stockPack(uid,prior.stockVersion,string(prior.sequence))).data : get(giftPack(uid,key.job,string(key.index))).data;
         let owned = old.owned.toSet().union(pack.cards.toSet());
-        return changes(['owned','tickets','lastGift']) && key.keys().hasOnly(['job','index']) &&
+        return changes(['owned','tickets','lastGift','openedStandard','progress']) && key.keys().hasOnly(['job','index']) &&
           prior.pending==true && prior.remaining>0 && prior.opened==key.index &&
           next.pending==false && next.opened==prior.opened+1 && next.remaining==prior.remaining-1 &&
           c.owned.toSet()==owned && c.owned.size()==owned.size() &&
-          c.tickets==old.tickets+3-(owned.size()-old.owned.size());
+          validCredits(old,c,owned,true);
       }
       function renew(old,c) {
         let log = getAfter(contractLog(c.lastRenewal)).data;
@@ -1008,7 +1064,8 @@ service cloud.firestore {
       }
       function initial(c) {
         let assigned=get(seat(c.invite)).data;
-        return c.keys().hasOnly(['name','owner','nextName','nextOwner','invite','owned','tickets','receiptIds','pastPacks','pendingPack','createdAt','startingIds','rewardStockLow']) && c.get('rewardStockLow',true)==true &&
+        return c.keys().hasOnly(['name','owner','nextName','nextOwner','invite','owned','tickets','receiptIds','pastPacks','pendingPack','createdAt','startingIds','rewardStockLow','chooseFifth','progress']) && c.get('rewardStockLow',true)==true &&
+          c.get('chooseFifth',false)==assigned.get('chooseFifth',false) && (!('progress' in c)||validCollection(c.progress)) &&
           names(c.name,c.owner) && c.nextName=='' && c.nextOwner=='' &&
           c.invite is string && c.owned==assigned.get('startingIds',config().starterIds) &&
           c.get('startingIds',[])==assigned.get('startingIds',[]) && c.tickets==0 && c.receiptIds==[] && c.pastPacks==[] &&
@@ -1017,7 +1074,11 @@ service cloud.firestore {
       }
       function canOpen(old,c,pack) {
         return (pack.kind=='welcome' && config().get('signupPacks',true)) ||
-          (pack.kind=='first-login' && c.pendingPack in config().get('firstLoginPackIds',[])) ||
+          (pack.kind=='first-login' && c.pendingPack in config().get('firstLoginPackIds',[]) &&
+            (!old.get('chooseFifth',false)||c.pendingPack!='first-login-5')) ||
+          (pack.kind=='first-choice' && old.get('chooseFifth',false) && c.pendingPack.matches('welcome-pick-(GK|DF|MF|FW)') &&
+            old.receiptIds.hasAll(['first-login-1','first-login-2','first-login-3','first-login-4']) &&
+            !old.receiptIds.hasAny(['first-login-5','welcome-pick-GK','welcome-pick-DF','welcome-pick-MF','welcome-pick-FW'])) ||
           (pack.kind=='points' && c.pendingPack in old.pastPacks) ||
           (pack.kind=='expansion' && config().get('signupPacks',true) && c.pendingPack==config().get('expansionPack','')) ||
           (pack.kind=='reward' && (c.pendingPack in old.pastPacks ||
@@ -1036,8 +1097,8 @@ service cloud.firestore {
         let pack = deck(old.invite,old.pendingPack);
         let owned = old.owned.toSet().union(pack.cards.toSet());
         return pack.kind!='earned' && old.pendingPack!='' && c.pendingPack=='' && !(old.pendingPack in old.receiptIds) &&
-          changes(['owned','receiptIds','pendingPack','tickets']) && c.receiptIds==old.receiptIds.concat([old.pendingPack]) &&
-          c.owned.toSet()==owned && c.owned.size()==owned.size() && c.tickets==old.tickets+3-(owned.size()-old.owned.size());
+          changes(['owned','receiptIds','pendingPack','tickets','openedStandard','progress']) && c.receiptIds==old.receiptIds.concat([old.pendingPack]) &&
+          c.owned.toSet()==owned && c.owned.size()==owned.size() && validCredits(old,c,owned,!(pack.kind in ['position','first-choice']));
       }
       function eligibleMatchReward(claim,from) {
         let parts = claim.split('-');
@@ -1071,9 +1132,9 @@ service cloud.firestore {
         let owned = old.owned.toSet().union(pack.cards.toSet());
         return pack.kind=='earned' && pack.sequence==old.get('rewardOpened',0)+1 &&
           c.rewardOpened==pack.sequence && c.pendingPack=='' && c.pendingReward=='' && !(claim in old.receiptIds) &&
-          changes(['owned','tickets','pendingPack','pendingReward','receiptIds','rewardOpened','rewardStockLow']) && (!c.diff(old).affectedKeys().hasAny(['rewardStockLow']) || (c.rewardStockLow==true && old.get('earnedThrough',0)-c.rewardOpened<=4)) &&
+          changes(['owned','tickets','pendingPack','pendingReward','receiptIds','rewardOpened','rewardStockLow','openedStandard','progress']) && (!c.diff(old).affectedKeys().hasAny(['rewardStockLow']) || (c.rewardStockLow==true && old.get('earnedThrough',0)-c.rewardOpened<=4)) &&
           c.receiptIds==old.receiptIds.concat([claim]) && c.owned.toSet()==owned && c.owned.size()==owned.size() &&
-          c.tickets==old.tickets+3-(owned.size()-old.owned.size());
+          validCredits(old,c,owned,true);
       }
       function earnQuiz(old,c) {
         let answer = c.lastQuiz;
@@ -1089,7 +1150,7 @@ service cloud.firestore {
       }
       allow get: if own(uid) || operator() || (member() && contractsEnabled());
       allow create: if own(uid) && initial(request.resource.data);
-      allow update: if own(uid) && changes(['owned','tickets','receiptIds','lastRankedPack']) &&
+      allow update: if own(uid) && changes(['owned','tickets','receiptIds','lastRankedPack','openedStandard','progress']) &&
         request.resource.data.get('lastRankedPack','')!='' && redeemRanked(resource.data,request.resource.data) &&
         publishedChange(uid,resource.data,request.resource.data);
       allow update: if own(uid) && changes(['lastShopId','pastPacks']) && pointClub(uid,resource.data,request.resource.data);
@@ -1435,6 +1496,18 @@ service cloud.firestore {
           validRegularRow(c,old,f.home,mid) && validRegularRow(c,old,f.away,mid) :
           c.get('regularGames',{})==old.get('regularGames',{});
       }
+      // Detailed tactical settings are checked on lineup submission. The replay renderer
+      // normalizes them, so device results only need bounded shapes for those fields.
+      function replayLineup(l,strict) {
+        return lineupShape(l) && l.keys().hasOnly(['formation','tactic','ids','mentality','cells','roles','instructions']) &&
+          l.formation in ['4-4-2','4-3-3','4-2-3-1','3-5-2','3-4-3','4-1-4-1','4-4-2 다이아몬드','5-3-2','5-4-1'] &&
+          l.ids.join(',').size()<=600 &&
+          (!('cells' in l) || (l.cells is list && l.cells.size()==11 && (!strict ||
+            (l.cells.toSet().size()==11 && l.cells[0]==35 && l.cells.join(',').matches('35(,([0-9]|[12][0-9]|3[0-4])){10}'))))) &&
+          (!('roles' in l) || (strict ? replayRoles(l.roles) : l.roles is list && l.roles.size()==11)) &&
+          (!('instructions' in l) || (l.instructions is map &&
+            (strict ? legacyInstructions(l.instructions) : l.instructions.size()<=6)));
+      }
       function trackResult(c,old) {
         let mid = c.lastSavedMatch;
         let saved = getAfter(result(sid,mid)).data;
@@ -1442,7 +1515,8 @@ service cloud.firestore {
         return changes(['pending','lastSavedMatch','scoreIds','regularGames']) && regularDelta(c,old,mid) && old.pending>0 && c.pending==old.pending-1 &&
           ((saved.get('device',0)!=1 && c.get('scoreIds',[])==prior) || (c.scoreIds==prior.concat([mid]) &&
             getAfter(/databases/$(db)/documents/seasons/$(sid)/scores/$(mid)).data.settledAt==request.time)) &&
-          mid in old.byMatch && !exists(result(sid,mid)) && saved.settledAt==request.time;
+          mid in old.byMatch && !exists(result(sid,mid)) && saved.settledAt==request.time &&
+          (saved.engine!='4' || replayLineup(saved.awayLineup,true));
       }
       function endPlayoff(c,old) {
         return old.phase=='playoff' && old.playoff==2 && old.pending==0 && old.nextAt+120000<=clockMs() &&
@@ -1573,13 +1647,27 @@ service cloud.firestore {
             added is list && added.size()==2 &&
             added[0] is int && added[0] in [1,2,3] && added[1] is int && added[1] in [2,3,4,5];
         }
+        function validReport(c){
+          let r=c.get('ratings',{});
+          let v=get(seasonDoc(sid)).data.get('tacticalVersion',1);
+          return c.get('tacticalVersion',1)==v &&
+            (v==2 ? r is map && r.keys().hasOnly(['ids','positions','scores','loans','mvp','tactics']) &&
+             r.ids==c.homeLineup.ids.concat(c.awayLineup.ids) && r.positions is list && r.positions.size()==22 &&
+             r.positions.hasOnly(['GK','DF','MF','FW']) && r.scores is list && r.scores.size()==22 &&
+             r.scores.join(',').matches('([1-9][0-9]|100)(,([1-9][0-9]|100)){21}') &&
+             r.loans is list && r.loans.size()<=22 && r.loans.hasOnly([0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21]) &&
+             r.mvp is int && r.mvp>=0 && r.mvp<22 && r.tactics==[c.homeLineup.tactic,c.awayLineup.tactic] :
+             !('ratings' in c)) &&
+            (!('kits' in c) || (c.kits is map && c.kits.keys().hasOnly(['home','away']) && validKit(c.kits.home) && validKit(c.kits.away)));
+        }
         function validScore(c) {
           let m=getAfter(result(sid,mid)).data;
           return member() && m.device==1 && m.settledAt==request.time && c.settledAt==request.time &&
-            c.keys().hasOnly(['home','away','kickoff','broadcastAt','homeGoals','awayGoals','kicks','stats','settledAt']) &&
+            c.keys().hasOnly(['home','away','kickoff','broadcastAt','homeGoals','awayGoals','kicks','stats','settledAt','ratings','tacticalVersion']) &&
+            c.get('tacticalVersion',1)==m.get('tacticalVersion',1) && c.get('ratings',{})==m.get('ratings',{}) &&
             c.home==m.home && c.away==m.away && c.kickoff==m.kickoff && c.broadcastAt==m.broadcastAt &&
             c.homeGoals==m.homeGoals && c.awayGoals==m.awayGoals && c.get('kicks',[])==m.get('kicks',[]) &&
-            c.stats is list && c.stats.size()<=80 && c.stats==m.stats && validTiming(m);
+            c.stats is list && c.stats.size()<=80 && c.stats==m.stats && validTiming(m) && validReport(m);
         }
         allow read: if member();
         allow create: if validScore(request.resource.data);
@@ -1588,6 +1676,7 @@ service cloud.firestore {
         function directSide(c,uid,index){
           return getAfter(book(uid)).data=={'sid':sid,'mid':mid,'seq':c.sequence[index]};
         }
+
         function validDevice(c,f){
           let l=get(deviceLock(sid)).data;
           let cfg=config();
@@ -1597,7 +1686,7 @@ service cloud.firestore {
             c.engine=='5' && c.generation==l.generation && l.uid==request.auth.uid && c.tab==l.tab && l.get('mid',mid)==mid &&
             l.until>=at && c.settledAt==request.time &&
             c.keys().hasOnly(['home','away','kickoff','homeLineup','awayLineup','engine','homeGoals','awayGoals','shots','homePossession',
-              'events','moves','settledAt','tab','kicks','lineupPolicy','growth','enhancements','versions','device','generation','loans','sequence','broadcastAt','stats','movementVersion','stoppage']) &&
+              'events','moves','settledAt','tab','kicks','lineupPolicy','growth','enhancements','versions','device','generation','loans','sequence','broadcastAt','stats','movementVersion','stoppage','tacticalVersion','ratings','kits']) &&
             c.home==f.home && c.away==f.away && c.kickoff==kickoff && kickoff<=at &&
             c.broadcastAt>=kickoff && c.broadcastAt<=at+3000 && c.broadcastAt<=kickoff+600000 &&
             c.homeGoals is int && c.homeGoals>=0 && c.homeGoals<=40 && c.awayGoals is int && c.awayGoals>=0 && c.awayGoals<=40 &&
@@ -1643,23 +1732,12 @@ service cloud.firestore {
               c.kickoff>=config().get('trainingEffectiveAt',9000000000000))) &&
             (c.engine!='3' || (lineupShape(c.homeLineup) && lineupShape(c.awayLineup) &&
               lineupFields(c.homeLineup,false) && lineupFields(c.awayLineup,false))) &&
-            (c.engine!='4' || (replayLineup(c.homeLineup,true) && replayLineup(c.awayLineup,true))) &&
+            // For rolling seasons the required atomic trackResult checks the away lineup.
+            (c.engine!='4' || (replayLineup(c.homeLineup,true) &&
+              (get(seasonDoc(sid)).data.get('format',1) in [2,3] || replayLineup(c.awayLineup,true)))) &&
             validShootout(c,f) && counted(c,f);
         }
-        // Detailed tactical settings are checked on lineup submission. The replay renderer
-        // normalizes them, so device results only need bounded shapes for those fields.
-        function replayLineup(l,strict) {
-          return lineupShape(l) && l.keys().hasOnly(['formation','tactic','ids','mentality','cells','roles','instructions']) &&
-            l.formation in ['4-4-2','4-3-3','4-2-3-1','3-5-2','3-4-3','4-1-4-1','4-4-2 다이아몬드','5-3-2','5-4-1'] &&
-            l.ids.join(',').size()<=600 &&
-            (!('cells' in l) || (l.cells is list && l.cells.size()==11 && (!strict ||
-              (l.cells.toSet().size()==11 && l.cells[0]==35 && l.cells.join(',').matches('35(,([0-9]|[12][0-9]|3[0-4])){10}'))))) &&
-            (!('roles' in l) || (strict ? replayRoles(l.roles) : l.roles is list && l.roles.size()==11)) &&
-            (!('instructions' in l) || (l.instructions is map &&
-              (strict ? l.instructions.keys().hasOnly(['transition','width','pressure','tempo','corner']) &&
-                l.instructions.values().hasOnly(['공격 성향 따름','즉시 압박','대형 복귀','좁게','보통','넓게','전방','중원','우리 진영',
-                '느리게','빠르게','짧게','가까운 골대','먼 골대']) : l.instructions.size()<=5)));
-        }
+
         allow read: if member();
         allow create: if request.resource.data.get('device',0)!=1 && member() && current(sid) &&
           settled(request.resource.data,matchFixture(sid,mid),get(lease(sid,mid)).data);

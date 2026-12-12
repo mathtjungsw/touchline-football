@@ -32,9 +32,10 @@ export async function settleDirectSale(db,{uid,requestId,seasonId,cards,clock,lo
       if(deviceGames && ((await tx.get(doc(db,'matchBooks',uid))).data()?.seq||0)>(account.gameSeq||0))
         return {waiting:'출전 기록을 반영한 뒤 판매를 이어갑니다.'};
       const selected=pending.keys.slice(pending.processed,pending.processed+CHUNK);
-      const protectedIds=[...(club.lineupHead?.ids||carriedLineup(season,uid)?.lineup.ids||[]),...(staffDoc.data()?.slots||[])];
+      const starters=club.lineupHead?.ids||carriedLineup(season,uid)?.lineup.ids||season.teams?.find(team=>team.id===uid)?.lineup?.ids||[];
+      const protectedIds=[...starters,...(staffDoc.data()?.slots||[])];
       const checked=pending.processed ? selected : pending.keys;
-      const owned=new Set(club.owned), unavailable=new Set(protectedIds);
+      const owned=new Set(club.owned), unavailable=new Set([...protectedIds,...(club.favorites||[])]);
       if (checked.some(id=>!owned.has(id) || unavailable.has(id) || !cards.has(id))) {
         const result={status:pending.processed?'partial':'rejected',message:VALIDATION_ERROR};
         tx.update(requestRef,result);

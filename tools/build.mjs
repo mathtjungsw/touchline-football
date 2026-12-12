@@ -6,8 +6,11 @@ import {build} from 'esbuild';
 import {cardSeasons,originalSeason} from '../src/catalog.js';
 
 const root = new URL('..',import.meta.url);
-const base = await readFile(new URL('index.html',root),'utf8');
-const css = await readFile(new URL('src/style.css',root),'utf8');
+const markup = await readFile(new URL('index.html',root),'utf8');
+const layers=/<link rel="stylesheet" href="\.\/(src\/[a-z-]+\.css)" data-layer>/g;
+const base = markup.replace(layers,'');
+const css = (await Promise.all(['src/style.css',...Array.from(markup.matchAll(layers),m=>m[1])].map(name=>
+  readFile(new URL(name,root),'utf8')))).join('\n');
 const packDetails=cardSeasons.map(data=>{
   const summaries=data.cards.map(({attributes,starts,appearances,sourceLang,sourceRevision,...card})=>card);
   const leagues=Object.fromEntries(Object.keys(data.leagues).map(league=>[league,{
@@ -21,7 +24,8 @@ const packDetails=cardSeasons.map(data=>{
 const embedded=(data,league)=>data.season===originalSeason && league==='ENG-PL';
 const onlineData=packDetails.map(({data,detailVersion})=>({...data,detailVersion,
   cards:data.cards.map(({id,league,position,starts,appearances,sourceLang,sourceRevision,...card})=>
-    embedded(data,league)?{id,league,position,...card}:{id,league,position})}));
+    embedded(data,league)?{id,league,position,...card}:{id,league,position,extraTeam:card.clubId,extraTier:card.tier,
+      extraKorean:card.country==='KR'||card.scouting?.country==='KR'})}));
 const practiceData=cardSeasons.map(data=>({...data,cards:data.cards.map(({starts,appearances,sourceLang,sourceRevision,...card})=>card)}));
 const adminData=onlineData.map(({season,detailVersion,cards})=>({season,detailVersion,cards:cards.map(({id,league,position})=>({id,league,position})),clubs:[]}));
 const compactCatalog=datasets=>({
@@ -35,16 +39,16 @@ const compactCatalog=datasets=>({
       if(datasets===practiceData)return {contents:JSON.stringify(data),loader:'json'};
       const {cards,...header}=data,groups=[],full=[];
       const rows=cards.map(card=>{
-        if(Object.keys(card).length>3){full.push(card);return '!';}
+        if(card.nameKo){full.push(card);return '!';}
         const split=card.id.lastIndexOf('-')+1;
-        const group=[card.id.slice(0,split),card.league,card.position];
-        let index=groups.findIndex(g=>g[0]===group[0] && g[1]===group[1] && g[2]===group[2]);
+        const group=[card.id.slice(0,split),card.league,card.position,card.extraTeam,card.extraTier,card.extraKorean];
+        let index=groups.findIndex(g=>g.every((value,i)=>value===group[i]));
         if(index<0){index=groups.length;groups.push(group);}
         return index.toString(36)+'.'+card.id.slice(split);
       });
       const contents='const groups='+JSON.stringify(groups)+',full='+JSON.stringify(full)+';let next=0;'+
         'const cards='+JSON.stringify(rows.join(','))+'.split(",").map(row=>{if(row==="!")return full[next++];'+
-        'const at=row.indexOf("."),[prefix,league,position]=groups[parseInt(row.slice(0,at),36)];return {id:prefix+row.slice(at+1),league,position};});'+
+        'const at=row.indexOf("."),[prefix,league,position,extraTeam,extraTier,extraKorean]=groups[parseInt(row.slice(0,at),36)];return {id:prefix+row.slice(at+1),league,position,extraTeam,extraTier,extraKorean};});'+
         'export default {...'+JSON.stringify(header)+',cards};';
       return {contents,loader:'js'};
     });

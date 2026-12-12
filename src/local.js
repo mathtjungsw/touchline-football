@@ -11,6 +11,10 @@ import {drawStarterSquad} from './starter-squad.js';
 import {cardEnhancement} from './training.js';
 import {rankedPackLabel} from './season-prizes.js';
 
+import {acquiredProgress,mergeProgress} from './club-collection.js';
+import {kitFor} from './club-kits.js';
+import {packCredit} from './squad-rewards.js';
+
 const KEY = 'touchline-local-v1';
 const LEAGUE = [
   '서울 아틀라스','여의도 타이탄즈','성수 로버스','목동 애슬레틱',
@@ -98,14 +102,14 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
     const inherited=carriedLineup(season,'local');
     const submission=latest || inherited;
     listener({
-      club:state?.club,season,results:resultList(state,season),
+      club:state?.club,season,results:resultList(state,season),teamStyles:{local:state?.style},dataScope:'local',
       titleCounts:(state?.seasons || []).slice(0,-1).reduce((counts,old)=>
         addSeasonTitles(counts,seasonTitleWinners(old,resultList(state,old),nowFor(state))),{}),
       archives:(state?.seasons || []).slice(0,-1).map(s => ({id:s.id,number:s.number})).reverse(),
       submitted:submission?.lineup,submittedAt:submission?.at,inherited:!!inherited && !latest,
       error:readError,rewardsFrom:state?.rewardsFrom || 0,
       economy:economy && state?.club ? {wallet:state.wallet||blankWallet(),market:state.market,request:state.economyRequest,
-        randomUpgrade:true,steppedUpgrade:true} : null,
+        randomUpgrade:true,steppedUpgrade:true,starterIds:starters} : null,
     });
   }
   function updateEconomy(saved,now) {
@@ -130,6 +134,7 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
           bidders.push({uid:name,club:{name,owned:[]},wallet:other});
         }
         const items=settleMarket(saved.market,bidders,cards,opponentRandom,now);
+        saved.club.progress=acquiredProgress(saved.club);
         saved.marketHistory=[{...saved.market,items,status:'closed'},...(saved.marketHistory||[])].slice(0,6);
       }
       saved.market=madeMarket(dataset,now,randomFrom('practice-market-'+now),(saved.market?.number||0)+1,true);
@@ -162,6 +167,18 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
         cache.pointCredits?.some(({fixture})=>eligibleForPoints(fixture,now))));
     },
     pastMarkets:async()=>read()?.marketHistory||[],
+    async saveFavorites(ids){
+      await edit(saved=>{saved.club.favorites=ids.filter(id=>saved.club.owned.includes(id)).slice(0,300);return [saved]});publish();
+    },
+    async saveClubExtras({style,goal,progress}){
+      await edit(saved=>{
+        if(style)saved.style=style;
+        if(goal)saved.club.goal=goal;
+        if(progress)saved.club.progress=mergeProgress(saved.club.progress,progress);
+        return [saved];
+      });publish();
+    },
+    async seasonHistory(id){return this.archive(id);},
     async economyAction(action) {
       const message=await edit(saved=>{
         updateEconomy(saved,nowFor(saved));
@@ -169,7 +186,8 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
         const latest=history(saved,season).at(-1) || carriedLineup(season,'local');
         const id=crypto.randomUUID();
         const context={club:saved.club,wallet:saved.wallet,cards,deck:dataset,
-          market:saved.market,now:nowFor(saved),random:Math.random,protectedIds:action.kind==='sell' ? latest?.lineup?.ids||[] : [],
+          market:saved.market,now:nowFor(saved),random:Math.random,protectedIds:action.kind==='sell' ?
+            [...(latest?.lineup?.ids||season.teams.find(t=>t.id==='local')?.lineup.ids||[]),...(saved.club.favorites||[])] : [],
           weights:catalog.overallWeights,profileWeights:catalog.overallProfileWeights,randomUpgrade:action.kind==='upgrade',steppedUpgrade:true};
         let result;
         if (action.kind==='sell' && action.keys.length>SALE_BATCH) {
@@ -178,13 +196,19 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
           }
           result={message:action.keys.length+'장을 판매해 '+action.keys.reduce((total,key)=>total+SALE_PRICE[cards.get(key).tier],0)+'P를 받았습니다.'};
         } else {
+          const before=action.kind==='upgrade'?condition(saved.wallet,action.key):null;
           result=applyEconomyRequest({...context,request:{...action,id}});
+          if(before){
+            const outcome=result.removed?'destroyed':condition(saved.wallet,action.key).level>before.level?'success':'failure';
+            Object.assign(saved.wallet.ledger[0],{card:action.key,level:before.level,failures:before.failures,outcome,
+              skills:result.skills,beforeOverall:result.beforeOverall,afterOverall:result.afterOverall});
+          }
         }
         if (result.packId) (saved.pointPacks ||= {})[result.packId]=result.pack;
         const message=result.skills?result.message+' · '+result.skills.map(skill=>catalog.ratingLabelsKo[skill]+' +1').join(', ')+
           ' · 종합 '+result.beforeOverall+' → '+result.afterOverall:result.message;
         saved.economyRequest={status:'complete',message};
-        return [saved,result.skills?{...result,message}:message];
+        return [saved,action.kind==='upgrade'?{...saved.wallet.ledger[0],message}:message];
       });
       publish();
       return message;
@@ -216,6 +240,8 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
         if (saved) return [null];
         const club = {name,owner,nextName:'',nextOwner:'',owned:drawStarterSquad(dataset),tickets:0,receiptIds:[],pastPacks:[]};
         const season = makeSeason(1,teamList(club,1),clock());
+        season.tacticalVersion=2;
+        club.progress=acquiredProgress(club);
         const savedGame={version:1,offset:0,club,seasons:[season],lineups:{},results:{},
           ...(earnedRewards?{rewardsFrom:Math.floor(clock())}:{})};
         updateEconomy(savedGame,clock());
@@ -266,15 +292,20 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
           const ids=[fixture.home,fixture.away];
           const lineups=ids.map(clubLineup);
           let enhancements;
+          const matchLoans={home:[],away:[]};
           if (economy && ids.includes('local')) {
             const at=ids.indexOf('local');
             const {lineup,loans}=contractLineupFor(lineups[at],saved.club.owned,cards,saved.wallet,starters);
-            lineups[at]=lineup;
+            lineups[at]=lineup;matchLoans[at===0?'home':'away']=loans;
             enhancements=ids.map((id,i)=>i===at?Object.fromEntries(lineup.ids.filter(id=>!loans.includes(id) && condition(saved.wallet,id).level)
               .map(id=>[id,cardEnhancement(condition(saved.wallet,id))])):{});
             wearContracts(saved.wallet,lineup.ids,loans);
           }
           const result=simulateMatch({...season,engine:ENGINE_VERSION,movementVersion:2,matchTimingAt:1},fixture,...lineups,cards,undefined,enhancements);
+          result.loans=matchLoans;
+          if(result.ratings)result.ratings.loans=result.ratings.ids.flatMap((id,i)=>matchLoans[i<11?'home':'away'].includes(id)?[i]:[]);
+          const kits=kitFor({local:saved.style},fixture.home,fixture.away);
+          if(kits)result.kits=kits;
           results[fixture.id]=result;
           if (economy && ids.includes('local')) {
             (saved.pointCredits ||= []).push({id:season.id+'-'+fixture.id,fixture,points:matchPoints(result,'local')});
@@ -301,9 +332,11 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
         if (saved.pointPacks) delete saved.pointPacks[id];
         const {owned,duplicates} = applyPack(club.owned,selected);
         club.owned = owned;
-        club.tickets += duplicates - (option?.position ? 4 : 0);
+        const {fields,bonus}=packCredit(club,selected,duplicates,!option?.position);
+        Object.assign(club,fields);
+        if(option?.position)club.tickets-=4;
         club.receiptIds.push(id);
-        return [saved,{cards:selected,duplicates}];
+        return [saved,{cards:selected,duplicates,...(bonus?{bonus}:{})}];
       });
       publish();
       return opened;
@@ -363,6 +396,7 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
         club.nextName = club.nextOwner = '';
         const number = previous.number+1;
         const next = makeSeason(number,teamList(club,number),now);
+        next.tacticalVersion=2;
         const prior=history(saved,previous).at(-1) || carriedLineup(previous,'local');
         if (validateLineup(prior?.lineup,club.owned,cards)) {
           next.lineupEffectiveAt=now;

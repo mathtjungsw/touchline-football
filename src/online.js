@@ -1,3 +1,6 @@
+import {mergeProgress,acquiredProgress} from './club-collection.js';
+import {cardEnhancement} from './training.js';
+import {packCredit,CHOICES} from './squad-rewards.js';
 import { initializeApp } from 'firebase/app';
 import {
   browserLocalPersistence, browserPopupRedirectResolver, indexedDBLocalPersistence, connectAuthEmulator, initializeAuth, GoogleAuthProvider, onAuthStateChanged,
@@ -30,6 +33,7 @@ import {openRankedPack} from './ranked-packs.js';
 import {collectGameCredits,settleDeviceGame,writeMatchProjection} from './device-settlement.js';
 import {buyPointPack} from './point-packs.js';
 import {settleDeviceUpgrade,upgradeMessage} from './device-upgrades.js';
+import {confirmUpgrade} from './upgrade-recovery.js';
 import {compactMatchResult,runPreparedMatch} from './browser-match.js';
 import {readLocal,writeLocal,resultStore,withLocalTurn} from './match-sync.js';
 
@@ -67,7 +71,8 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
   const clubRef = () => doc(db,'clubs',auth.currentUser.uid);
   const tab = crypto.randomUUID();
   let profile, config, season, submitted, listener, subscriptions = [], seasonSubscriptions = [];
-  let boundSeasonId = '';
+  let boundSeasonId = '', teamStyles={}, cachedProfile=false;
+  const seasonCache=new Map();
   let members = {}, rosterStop, enrollment, rosterReady = false;
   let gifts=[],view='start',marketStop,giftStop;
   function watchDetails(){
@@ -88,10 +93,11 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
   let economyWallet, economyMarket, economyRequest, economyBound=false;
   let directWork,creditWork,bookStop,bookSeq=0,bookReady=false,creditRetry=0;
   const scope=()=> 'touchline:v2/'+web.projectId+'/'+activeUid();
+  const historyScope=()=>scope()+(profile?.squadResetId?'/'+profile.squadResetId:'');
   const gamesRunning=new Map(),inputs=new Map(),records=new Map();
   const recordFor=id=>{
-    const key=scope()+'/'+id;
-    if(!records.has(key))records.set(key,resultStore(db,scope(),id));
+    const key=historyScope()+'/'+id;
+    if(!records.has(key))records.set(key,resultStore(db,historyScope(),id));
     return records.get(key);
   };
   let seasonConfirmed=false,resultsReady=false,syncGeneration=0,syncTimer,syncFailures=0;
@@ -181,9 +187,9 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     if (config?.browserPacks && season && profile) purchase()?.catch(()=>{});
   }
   globalThis.addEventListener?.('online',recoverPurchase);
-  let upgradeWork,upgradeStatus='';
+  let upgradeWork,upgradeStatus='',upgradeRetry,upgradeReceipt,upgradePause;
   const upgradeKey=()=>scope()+'/upgrade';
-  function upgrade(action) {
+  function upgrade(action,manual=false) {
     const uid=activeUid(),seasonId=season?.id;
     if(!uid || !profile || !seasonId || !config?.browserUpgrades || !config.deviceGames)return;
     const key=upgradeKey();
@@ -191,50 +197,99 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     if(action && intent && intent.key!==action.key)throw Error('처리 중인 강화를 먼저 확인해 주세요.');
     if(upgradeWork?.uid===uid)return upgradeWork.promise;
     if(!intent && !action)return;
+    if(!manual && intent && upgradePause?.id===intent.id && performance.now()<upgradePause.until)return;
+    if(!action && globalThis.document?.hidden)return;
+    const restoring=!!intent;
+    const reset=profile.squadResetId||'';
     if(!intent){
-      intent={...action,id:crypto.randomUUID(),roll:crypto.getRandomValues(new Uint32Array(1))[0]/0x1_0000_0000};
+      intent={...action,reset,id:crypto.randomUUID(),roll:crypto.getRandomValues(new Uint32Array(1))[0]/0x1_0000_0000};
       writeLocal(key,intent);
+      if(readLocal(key)?.id!==intent.id)throw Error('강화 복구 정보를 저장할 수 없습니다. 기기 저장 공간을 확인해 주세요.');
     }
     if(globalThis.navigator?.onLine===false){
       upgradeStatus='연결 후 같은 강화를 다시 확인합니다.';
       publish();
       return Promise.resolve(upgradeStatus);
     }
+    clearTimeout(upgradeRetry);
     const task={uid};
     const randomUpgrade=!!config.randomUpgradeAt;
     const steppedUpgrade=!!config.steppedUpgradesAt;
-    const isCurrent=()=>activeUid()===uid && season?.id===seasonId && upgradeWork===task;
-    const clear=()=>{if(readLocal(key)?.id===intent.id)writeLocal(key,null);};
+    const isCurrent=()=>activeUid()===uid && season?.id===seasonId && upgradeWork===task && (profile?.squadResetId||'')===reset;
+    const clear=()=>{if(readLocal(key)?.id===intent.id)writeLocal(key,null);upgradePause=undefined;};
+    const readReceipt=async()=>{
+      const saved=await timeout(getDocFromServer(doc(db,'wallets',uid,'ledger',intent.id)));
+      return saved.exists()?saved.data():null;
+    };
     upgradeWork=task;
-    upgradeStatus='강화 결과 확인 중';
+    upgradeStatus=restoring?'같은 강화 요청의 저장 결과 확인 중':'강화 처리 중';
+    const slow=setTimeout(()=>{if(isCurrent()){upgradeStatus='저장 응답이 늦어지고 있습니다. 같은 요청을 확인하고 있어요.';publish();}},3000);
     task.promise=(async()=>{
       let receipt;
       try{
-        if(!clockReady || performance.now()-syncAt>TIME_VALID_MS)await syncClock();
-        await credits(true);
-        await (randomUpgrade?loadDetails:loadSummaries)([intent.key]);
+        // A confirmed receipt takes precedence over credits, player availability and season changes.
+        if(restoring)receipt=await readReceipt();
         if(!isCurrent())return;
-        const result=await timeout(settleDeviceUpgrade(db,{uid,seasonId,intent,cards,clock:now,randomUpgrade,steppedUpgrade,isCurrent}));
-        receipt=result.receipt;
-        if(receipt)clear();
-        if(isCurrent())upgradeStatus=result.waiting||upgradeMessage(receipt);
+        if(!receipt){
+          if((intent.reset||'')!==reset)throw Object.assign(Error('이전 선수단의 강화 요청입니다. 현재 선수를 다시 확인해 주세요.'),{upgradeRejected:true});
+          if(!clockReady || performance.now()-syncAt>TIME_VALID_MS)await syncClock();
+          await credits(true);
+          await (randomUpgrade?loadDetails:loadSummaries)([intent.key]);
+          if(!isCurrent())return;
+          const commit=settleDeviceUpgrade(db,{uid,seasonId,intent,cards,clock:now,randomUpgrade,steppedUpgrade,isCurrent});
+          const result=await confirmUpgrade(commit,readReceipt,{
+            isCurrent,canCheck:()=>!globalThis.document?.hidden && globalThis.navigator?.onLine!==false,
+            onWaiting:()=>{if(isCurrent()){upgradeStatus='저장된 강화 결과를 확인 중입니다.';publish();}}
+          });
+          if(!isCurrent())return;
+          receipt=result.receipt;
+          if(!receipt){
+            upgradeStatus=result.waiting;
+            upgradePause={id:intent.id,until:performance.now()+(result.uncertain?30000:4000)};
+            if(!result.uncertain)upgradeRetry=setTimeout(()=>{if(readLocal(key)?.id===intent.id)recoverUpgrade();},6000);
+            else void commit.then(done=>{
+              if(done.receipt && uid===activeUid() && readLocal(key)?.id===intent.id && !upgradeWork){
+                clear();upgradeReceipt=done.receipt;upgradeStatus=upgradeMessage(done.receipt);publish();
+              }
+            },()=>{});
+          }
+        }
+        if(receipt&&isCurrent()){
+          clear();
+          upgradeReceipt=receipt;
+          upgradeStatus=(cards.get(receipt.card)?.nameKo||'선수')+' · '+upgradeMessage(receipt);
+        }
       }catch(error){
-        if(error.upgradeRejected && isCurrent())clear();
-        if(isCurrent())upgradeStatus=error.upgradeRejected?error.message:
-          '강화 결과를 확인하지 못했습니다. 이어서 강화를 눌러 같은 요청을 확인해 주세요.';
-        if(!error.upgradeRejected)console.warn('강화 결과 확인 실패',error.code||error.message);
+        if(!isCurrent())return;
+        if(error.upgradeRejected){clear();upgradeStatus=error.message;}
+        else{
+          const limited=error.code==='resource-exhausted'||/quota exceeded/i.test(error.message||'');
+          const failures=upgradePause?.id===intent.id?(upgradePause.failures||0):0;
+          const delay=limited?[30000,120000,300000][Math.min(2,failures)]:30000;
+          upgradePause={id:intent.id,failures:failures+1,until:performance.now()+delay};
+          upgradeStatus=limited?'서버 요청 제한으로 강화 결과 확인 대기 중입니다.':
+            '결과 확인 대기 · 같은 요청 확인을 누르면 저장 결과를 확인합니다.';
+          if(limited)upgradeRetry=setTimeout(()=>{if(readLocal(key)?.id===intent.id)recoverUpgrade();},delay+100);
+          console.warn('강화 결과 확인 대기',error.code||error.message);
+        }
       }finally{
-        if(upgradeWork===task)upgradeWork=undefined;
+        clearTimeout(slow);
+        if(upgradeWork===task){
+          upgradeWork=undefined;
+          if(activeUid()===uid&&season?.id&&season.id!==seasonId)queueMicrotask(recoverUpgrade);
+        }
         if(activeUid()===uid)publish();
       }
       if(activeUid()!==uid)return;
-      return receipt?.skills?{...receipt,message:upgradeStatus}:upgradeStatus;
+      return receipt?{...receipt,message:upgradeStatus}:upgradeStatus;
     })();
     publish();
     return task.promise;
   }
   const recoverUpgrade=()=>void upgrade();
-  globalThis.addEventListener?.('online',recoverUpgrade);
+  const manualUpgrade=()=>void upgrade(undefined,true);
+  globalThis.addEventListener?.('online',manualUpgrade);
+  globalThis.document?.addEventListener('visibilitychange',()=>{if(!document.hidden)manualUpgrade();});
   const queued=new Set();
   const candidates=new Set();
   let matchInputs={}, matchInputStop;
@@ -290,11 +345,17 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       if(!isCurrent())return;
       console.warn('일괄 판매 확인 실패',error.code||error.message);
       const limited=error.code==='resource-exhausted' || /quota exceeded/i.test(error.message||'');
-      const delay=limited?60000:Math.min(30000,2000*2**Math.min(retry.failures++,4));
-      defer(limited?'서버 요청 한도에 도달했습니다. 같은 판매를 잠시 뒤 이어갑니다.':
+      const delay=limited?[30000,120000,300000][Math.min(2,retry.failures++)]:Math.min(30000,2000*2**Math.min(retry.failures++,4));
+      defer(limited?'서버 요청 제한으로 판매 대기 중입니다.':
         '판매 저장을 다시 확인하고 있습니다.',delay);
     }).finally(()=>{
-      if(directWork===work){directWork=undefined;if(uid===activeUid())publish();}
+      if(directWork===work){
+        directWork=undefined;
+        if(uid===activeUid()){
+          publish();
+          if(season?.id&&season.id!==seasonId)queueMicrotask(()=>resumeDirectSale(economyRequest,true));
+        }
+      }
     });
     publish();
   }
@@ -396,7 +457,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     const pastPacks=profile && [...new Set([...(profile.pastPacks||[]),...archivePacks,
       ...rankedPackIds(season,activeUid(),rankedPacksFrom,now())])];
     listener?.({
-      club:profile && {...profile,...(entry?.effectiveSeason && entry.effectiveSeason<=season?.number?namesFor(entry):{}),pastPacks},season:display,results:resultMap,gifts,submitted:selected?.lineup,submittedAt:selected?.at,
+      teamStyles, cachedProfile, dataScope:scope(), club:profile && {...profile,...(entry?.effectiveSeason && entry.effectiveSeason<=season?.number?namesFor(entry):{}),pastPacks},season:display,results:resultMap,gifts,submitted:selected?.lineup,submittedAt:selected?.at,
       inherited:!!inherited && !visibleSubmission,loading,error,schedulePending:!!scheduleDue(),
       trainingEnabled:!!config?.trainingEffectiveAt,matchTraining:config?.matchTraining===true,trainingGameSeq:bookSeq,
       trainingCoachesDisabled:config?.trainingCoachesDisabled===true,
@@ -406,7 +467,8 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       firstLoginPackIds:config?.firstLoginPackIds||[],
       titleCounts:config?.titleCounts || {},
       economy:season?.engine===POSITION_ENGINE_VERSION ? {wallet:economyWallet||blankWallet(),market:economyMarket,request:economyRequest,
-        packStatus,purchasing:purchases.has(activeUid()),upgradeStatus,saleStatus,selling:!!directWork,
+        packStatus,purchasing:purchases.has(activeUid()),upgradeStatus,upgradeReceipt,saleStatus,selling:!!directWork,
+        pendingWear:bookReady&&bookSeq>(economyWallet?.gameSeq||0),starterIds:config?.starterIds||[],
         randomUpgrade:!!config?.randomUpgradeAt,
         steppedUpgrade:!!config?.steppedUpgradesAt,
         upgradePending:!!config?.browserUpgrades && !!readLocal(upgradeKey()),upgrading:upgradeWork?.uid===activeUid() && !!upgradeWork} : null,
@@ -415,7 +477,8 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     });
   }
   function failed(err) {
-    error = err.code==='resource-exhausted' || /quota exceeded/i.test(err.message||'') ? 'Firebase 요청 한도에 도달했어요. 잠시 뒤 다시 접속해 주세요.' :
+    error = err.code==='resource-exhausted' || /quota exceeded/i.test(err.message||'') ? '서버 요청이 제한됐습니다. 저장 결과를 확인한 뒤 다시 시도해 주세요.' :
+      navigator.onLine===false?'연결이 끊겼습니다. 마지막으로 확인한 자료를 표시합니다.':
       err.code==='permission-denied' ? '이 구단이나 리그를 볼 권한이 없습니다.' : '서버에서 리그 정보를 불러오지 못했습니다.';
     loading = false;
     publish();
@@ -482,7 +545,8 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       resumeDirectSale();
       recoverUpgrade();
     },failed),()=>legacyStop?.());
-    seasonSubscriptions.push(onSnapshot(query(entries(id,activeUid()),orderBy('at','desc'),limit(1)),snap=>{
+    seasonSubscriptions.push(onSnapshot(query(entries(id,activeUid()),orderBy('at','desc'),limit(1)),{includeMetadataChanges:true},snap=>{
+      if(snap.metadata.hasPendingWrites)return;
       const latest=snap.docs[0]?.data();
       submitted=latest && {lineup:latest.lineup,at:latest.at?.toMillis(),entry:snap.docs[0].id};
       publish();
@@ -534,6 +598,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     return clockWork;
   }
   function bindUser(user) {
+    teamStyles={};seasonCache.clear();cachedProfile=false;
     marketStop?.();giftStop?.();marketStop=giftStop=undefined;
     subscriptions.forEach(stop=>stop());
     subscriptions = [];
@@ -550,6 +615,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     clearSaleRetry();
     packStatus='';
     upgradeWork=undefined;
+    clearTimeout(upgradeRetry);upgradePause=upgradeReceipt=undefined;
     upgradeStatus='';
     economyBound=false;
     queued.clear();
@@ -582,8 +648,19 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       },failed));
       watchDetails();
     };
-    subscriptions.push(onSnapshot(clubRef(),snap=>{
+    let stylesBound=false;
+    subscriptions.push(onSnapshot(clubRef(),{includeMetadataChanges:true},snap=>{
+      if(activeUid()!==user.uid || snap.metadata.hasPendingWrites)return;
+      cachedProfile=snap.metadata.fromCache;
       profile = snap.data();watchDetails();
+      if(profile && !stylesBound && !cachedProfile){
+        stylesBound=true;
+        subscriptions.push(onSnapshot(query(collection(db,'clubLooks'),limit(32)),rows=>{
+          if(activeUid()!==user.uid)return;
+          teamStyles=Object.fromEntries(rows.docs.map(row=>[row.id,row.data()]));
+          publish();
+        },()=>{stylesBound=false;}));
+      }
       recoverPurchase();
       recoverUpgrade();
       watchEconomy();
@@ -597,6 +674,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       watchEconomy();
       syncSeasonSubscription();
       if (!config) error = '아직 서버에 리그 설정이 없습니다.';
+      else if(error==='아직 서버에 리그 설정이 없습니다.')error='';
       configRead = true;
       ready();
       recoverUpgrade();
@@ -777,15 +855,56 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       if (snap.pendingPack!==deckId || (snap.pendingReward || snap.pendingPack)!==id) throw new Error('팩 개봉 상태가 바뀌었습니다.');
       const {owned,duplicates} = applyPack(snap.owned,pack.cards);
       if(config?.deviceGames && owned.length!==snap.owned.length) writeMatchProjection(db,tx,uid,owned,(await tx.get(doc(db,'wallets',uid))).data());
-      tx.update(profileRef,{owned,tickets:snap.tickets+duplicates,pendingPack:'',receiptIds:[...snap.receiptIds,id],
+      const {fields,bonus}=packCredit(snap,pack.cards,duplicates,!id.startsWith('p-')&&!CHOICES.includes(id));
+      tx.update(profileRef,{owned,...fields,pendingPack:'',receiptIds:[...snap.receiptIds,id],
         ...(earned?{pendingReward:'',rewardOpened:pack.sequence,...(snap.earnedThrough-pack.sequence<=4?{rewardStockLow:true}:{})}:{})});
-      return {cards:pack.cards,duplicates};
+      return {cards:pack.cards,duplicates,bonus};
     });
   }
   return {
     setView(page){view=page;watchDetails();},
+    async saveFavorites(ids){
+      if(!Array.isArray(ids)||ids.length>300||ids.some(id=>!profile?.owned.includes(id)))throw Error('보유 선수만 300명까지 보호할 수 있습니다.');
+      await timeout(updateDoc(clubRef(),{favorites:[...new Set(ids)]}));
+    },
+    async saveClubExtras({style,goal,progress}){
+      const uid=activeUid(), path=clubRef();
+      if(!uid||!profile)throw Error('구단을 먼저 확인해 주세요.');
+      if(style)await timeout(setDoc(doc(db,'clubLooks',uid),style));
+      if(goal||progress)await timeout(runTransaction(db,async tx=>{
+        const current=(await tx.get(path)).data();
+        if(!current||uid!==activeUid())throw Error('구단이 변경됐습니다.');
+        if(goal && goal.sid!==season?.id)throw Error('시즌이 변경됐습니다.');
+        const fields={};
+        if(goal)fields.goal=goal;
+        if(progress){
+          const merged=mergeProgress(current.progress,progress);
+          if(JSON.stringify(current.progress)!==JSON.stringify(merged))fields.progress=merged;
+        }
+        if(Object.keys(fields).length)tx.update(path,fields);
+      }));
+    },
+    async seasonHistory(id){
+      if(id===season?.id)return {season:viewSeason(),results:resultMap};
+      if(!/^s[1-9][0-9]*$/.test(id))throw Error('시즌을 확인하세요.');
+      const uid=activeUid(), key=historyScope()+'/archive-2/'+id;
+      if(!seasonCache.has(key))seasonCache.set(key,(async()=>{
+        let past=readLocal(key);
+        if(!past?.closedAt)past=(await getDocFromServer(doc(db,'seasons',id))).data();
+        if(!past||uid!==activeUid())throw Error('시즌 기록을 확인할 수 없습니다.');
+        if(past.closedAt)writeLocal(key,past);
+        const store=recordFor(id);await store.sync(past);
+        return {season:past,results:{...store.scores}};
+      })().catch(err=>{seasonCache.delete(key);throw err;}));
+      return seasonCache.get(key);
+    },
     resumeDirectSale:()=>resumeDirectSale(economyRequest,true),
-    resumeUpgrade:recoverUpgrade,
+    resumeUpgrade:manualUpgrade,
+    async upgradeHistory(card) {
+      const list=collection(db,'wallets',activeUid(),'ledger');
+      const snap=await timeout(getDocsFromServer(query(list,where('card','==',card),limit(20))));
+      return snap.docs.map(row=>row.data()).filter(row=>row.kind==='upgrade'&&row.outcome);
+    },
     readGrantNotices:()=>timeout(readGrantNotices(db,activeUid())),
     acknowledgeGrantNotices:notice=>timeout(acknowledgeGrantNotices(db,activeUid(),notice)),
     async economyAction(action) {
@@ -856,7 +975,9 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       ]);
       const players=versions?.docs[0]?.get('players')||{};
       const upgradeLevels=versions && Object.fromEntries(selection.lineup.ids.map(key=>[key,players[key]?.level||0]));
-      return {...selection,growth,upgradeLevels};
+      const enhancements=Object.fromEntries(selection.lineup.ids.filter(key=>players[key]?.level)
+        .map(key=>[key,cardEnhancement(players[key])]));
+      return {...selection,growth,upgradeLevels,enhancements};
     },
     async extendContract(id,materials,requestId) {
       if (!contracts()) throw new Error('계약 연장이 비활성 상태입니다.');
@@ -915,6 +1036,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
             tx.set(profileRef,{
               name,owner,nextName:'',nextOwner:'',invite:candidate.id,owned,...starterInfo,tickets:0,rewardStockLow:true,
               receiptIds:[],pastPacks:[],pendingPack:'',createdAt:serverTimestamp(),
+              ...(seat.data().chooseFifth?{chooseFifth:true}:{}),progress:acquiredProgress({owned}),
             });
             tx.set(rosterRef,{members:{[uid]:{name,owner,at:serverTimestamp(),...starterInfo}}},{merge:true});
             return true;
@@ -962,6 +1084,9 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
         tx.set(entry,{at:serverTimestamp(),lineup});
         tx.update(clubRef(),{lineupHead:{entry:entry.id,season:season.id,ids:lineup.ids}});
       }));
+      // The committed timestamp, not the response time, determines eligibility at kickoff.
+      if(submitted?.entry===entry.id && submitted.at)return submitted.at;
+      return (await timeout(getDocFromServer(entry))).data()?.at?.toMillis();
     },
     async settle(onProgress) {
       if (!profile || !config || !seasonConfirmed || !resultsReady) return;
@@ -980,7 +1105,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
         return result;
         }catch(error){
           if(error.code!=='resource-exhausted' && !/quota exceeded/i.test(error.message||''))throw error;
-          const delay=Math.min(900000,2*(cooldown?.delay||30000));
+          const delay=!cooldown?.delay?30000:cooldown.delay<120000?120000:300000;
           writeLocal(cooldownKey,{until:Date.now()+delay,delay,progress});
           return {cooldown:true,until:now()+delay,progress};
         }
@@ -994,7 +1119,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
         const current=season,final=resultMap.p2m1,teams=currentTeams(current,members),entryAt=nextSeasonOpening(current,final);
         const prizes=config.seasonPrizesFrom && current.number>=config.seasonPrizesFrom &&
           current.fixtures.every(f=>f.cancelled || resultMap[f.id]) ? seasonPrizes(current,resultMap,now(),config.rankedPacksFrom) : undefined;
-        await rollDeviceSeason({db,season:current,final,teams,now,prizes,tableFormat:config.nextTableFormat,movementVersion:config.nextMovementVersion,carry:async()=>{
+        await rollDeviceSeason({db,season:current,final,teams,now,prizes,tableFormat:config.nextTableFormat,movementVersion:config.nextMovementVersion,tacticalVersion:config.nextTacticalVersion,carry:async()=>{
           const carried=await Promise.all(teamsFor(members,Infinity).map(async team=>{
             const chosen=await lineupEntryAt(current,team,entryAt);
             return chosen.source==='default' ? null : [team.id,{at:chosen.at,lineup:chosen.lineup}];
@@ -1025,7 +1150,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
           onProgress(done,total,'device');
           const key=scope()+'/'+active.id+'/'+f.id;
           if(!gamesRunning.has(key)){
-            const work=settleDeviceGame({db,active:{...active,matchTimingAt:config.matchTimingAt},fixture:f,
+            const work=settleDeviceGame({db,teamStyles,active:{...active,matchTimingAt:config.matchTimingAt},fixture:f,
               uid:activeUid(),tab,now,cards,starters:config.starterIds,randomUpgradeAt:config.randomUpgradeAt,
               cache:{scope:scope(),inputs},owns,
               observed:noticed.get(active.id+'/'+f.id),loadDetails,onHeld:until=>{heldUntil=until;},

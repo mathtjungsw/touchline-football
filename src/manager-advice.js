@@ -17,6 +17,7 @@ const risks={
   측면:'중앙의 짧은 지원이 줄고 측면 복귀 거리가 길어질 수 있어요.',
 };
 const instructionEffects={
+  direction:{'자동 판단':'압박과 빈 공간을 살펴 공격할 곳을 골라요.','왼쪽 집중':'왼쪽 침투와 지원을 늘려요. 길이 막히면 다른 방향으로 돌립니다.','오른쪽 집중':'오른쪽 침투와 지원을 늘려요. 길이 막히면 다른 방향으로 돌립니다.','중앙 집중':'중앙에서 연결과 전진을 늘려요. 중앙이 밀집하면 측면으로 돌립니다.','양쪽 측면':'두 측면의 전진을 우선해요. 수비 전환 때 중앙 지원이 늦어질 수 있어요.'},
   transition:{'공격 성향 따름':'공격 성향에 맞춰 대응해요.','즉시 압박':'근처 선수가 공을 빼앗으러 움직여요. 압박이 풀리면 빈 공간이 생겨요.','대형 복귀':'선수들이 자리부터 지켜요. 상대가 첫 패스를 할 시간을 얻어요.'},
   width:{좁게:'선수 간 거리가 줄어요. 상대 수비가 중앙에 모이면 전개가 막힐 수 있어요.',보통:'중앙 연결과 측면 공간을 균형 있게 써요.',넓게:'측면으로 더 벌려요. 중앙 동료와 거리가 늘어요.'},
   pressure:{전방:'앞선에서 압박해 상대의 첫 패스를 방해해요. 뒤쪽 커버가 필요해요.',중원:'중앙에 들어온 상대의 패스 길을 좁혀요. 수비수의 첫 전개를 허용해요.','우리 진영':'뒤쪽 공간을 지켜요. 상대가 중원까지 공을 옮기기 쉬워요.'},
@@ -24,7 +25,7 @@ const instructionEffects={
   corner:{짧게:'가까운 동료에게 내줘 공을 다시 전개해요. 바로 슈팅할 기회는 줄어요.','가까운 골대':'가까운 골대 쪽 선수가 먼저 공을 노려요.','먼 골대':'먼 골대 쪽 선수를 겨냥해요. 긴 크로스와 공중볼 능력이 중요해요.'},
 };
 
-export function teamTacticalEffects(before,draft,cardFor){
+export function teamTacticalEffects(before,draft,cardFor,withDirection=false){
   const slots=lineupSlots(draft);
   const at=positions=>draft.ids.map((id,index)=>positions.includes(slots[index].pos) ? cardFor(id) : null).filter(Boolean);
   const midfield=at(['MF']), attackers=at(['FW']), defenders=at(['DF']);
@@ -45,15 +46,15 @@ export function teamTacticalEffects(before,draft,cardFor){
   const mentalRisk=mentality==='공격적'
     ? (defenseSpeed!==null && defenseSpeed<12 ? '수비수 속도 평균 '+defense+'로 높은 라인 뒤를 따라가는 데 부담이 있어요.' : '수비수 속도 평균 '+defense+'를 확인하고 높은 라인 뒤의 침투에 대비하세요.')
     : mentality==='수비적' ? '공격에 가담하는 선수가 줄어 전방이 고립될 수 있어요.' : '공격과 수비 중 한쪽에 숫자를 집중시키는 효과가 작아요.';
-  const previous=teamInstructions(before||{}), settings=teamInstructions(draft);
+  const previous=teamInstructions(before||{},withDirection), settings=teamInstructions(draft,withDirection);
   return [
     {label:tag(oldStyle,passNames[style]),effect:PASS_STYLES[style].help,fit:passingBenefit[style],risk:risks[style]},
     {label:tag(oldMentality,mentality),effect:MENTALITIES[mentality].help,risk:mentalRisk},
-    ...Object.entries(TEAM_INSTRUCTIONS).map(([key,item])=>({label:item.label+' · '+tag(previous[key],settings[key]),effect:instructionEffects[key][settings[key]],changed:previous[key]!==settings[key]})),
+    ...Object.entries(TEAM_INSTRUCTIONS).filter(([key])=>key in settings).map(([key,item])=>({label:item.label+' · '+tag(previous[key],settings[key]),effect:instructionEffects[key][settings[key]],changed:previous[key]!==settings[key]})),
   ];
 }
 
-export function opponentAdvice(opponent,draft,cardFor){
+export function opponentAdvice(opponent,draft,cardFor,withDirection=false){
   const opposition=lineupSlots(opponent);
   const own=lineupSlots(draft);
   const players=own.map((slot,index)=>({slot,card:cardFor(draft.ids[index])}));
@@ -71,7 +72,7 @@ export function opponentAdvice(opponent,draft,cardFor){
       const advantage=Math.max(crossing-12,speed-13);
       if(advantage<0)continue;
       const skill=crossing-12>=speed-13?'크로스 '+crossing:'스피드 '+speed;
-      choices.push({weight:2+advantage/2+(1.5-cover)+central*.18,tactic:'측면',instructions:{width:'넓게'},
+      choices.push({weight:2+advantage/2+(1.5-cover)+central*.18,tactic:'측면',instructions:{width:'넓게',...(withDirection?{direction:sideName+' 집중'}:{})},
         title:sideName+' 측면 전개와 넓은 공격 폭',
         reason:'상대 '+rivalSide+'의 수비 지원이 적어요. 우리 '+sideName+'의 '+(card.nameKo||'측면 선수')+'('+skill+')를 활용할 수 있어요.',
         risk:'공을 잃으면 측면 복귀 거리가 길어져요.'});
@@ -102,7 +103,14 @@ export function opponentAdvice(opponent,draft,cardFor){
       risk:'가까운 지원이 줄면 압박 속에서 패스가 끊길 수 있어요.'});
   }
   const recommendation=choices.sort((a,b)=>b.weight-a.weight)[0];
-  return recommendation || {tactic:'균형',instructions:{width:'보통'},title:'균형 전개',
+  if(withDirection && recommendation){
+    if(recommendation.tactic==='측면' && choices.some(c=>c.tactic==='측면' && c.instructions.direction!==recommendation.instructions.direction && recommendation.weight-c.weight<.35)){
+      recommendation.instructions.direction='양쪽 측면';
+      recommendation.title='양쪽 측면 전개와 넓은 공격 폭';
+      recommendation.reason='양쪽의 수비 지원이 부족해요. 빈 측면으로 번갈아 전진할 수 있어요.';
+    } else recommendation.instructions.direction??='자동 판단';
+  }
+  return recommendation || {tactic:'균형',instructions:{width:'보통',...(withDirection?{direction:'자동 판단'}:{})},title:'균형 전개',
     reason:'현재 배치의 중앙과 측면 중 한쪽에 전개를 집중할 근거가 충분하지 않아요.',risk:'경기 중 드러나는 상대 수비 간격에 맞춰 전개를 조정하세요.'};
 }
 
@@ -118,7 +126,7 @@ export function tacticalEdit(advice,draft,expanded=true){
     lineup.mentality=advice.mentality;
     changes.push('공격 성향 '+advice.mentality);
   }
-  const previous=teamInstructions(draft);
+  const previous=teamInstructions(draft,!!advice.instructions.direction);
   if(expanded)for(const [key,value] of Object.entries(advice.instructions)){
     if(previous[key]===value)continue;
     lineup.instructions={...lineup.instructions,[key]:value};

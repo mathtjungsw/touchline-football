@@ -1,0 +1,81 @@
+#touchline .tl-squad-head,#touchline .tl-squad-nav,#touchline .tl-squad-chips,#touchline .tl-squad-actions>div{
+  display:flex;align-items:center;gap:6px;min-width:0
+}
+#touchline .tl-squad-head{margin:0 0 8px}
+#touchline .tl-squad-head h1{font-size:23px;line-height:1.2;flex:1}
+#touchline #tl-roster-count{color:var(--accent);font-size:14px;display:inline-block;white-space:nowrap}
+#touchline .tl-squad{overflow:visible;position:relative;min-width:0}
+#touchline .tl-squad-nav{padding:10px 12px}
+#touchline .tl-squad-nav button{min-width:64px}
+#touchline .tl-squad-nav button[data-action=roster-select]{margin-left:auto}
+#touchline .tl-squad-chips{padding:0 12px;overflow:auto;scrollbar-width:none}
+#touchline .tl-squad-chips button{white-space:nowrap;background:none;color:var(--muted);font-size:13px;font-weight:650;
+  border:none;min-height:38px;border-bottom:2px solid transparent;padding:5px}
+#touchline .tl-squad-chips button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+#touchline .tl-squad-chips .tl-squad-reset{color:var(--gold)}
+#touchline .tl-squad-status{display:flex;align-items:center;flex-wrap:wrap;gap:5px;padding:0 12px}
+#touchline .tl-squad-status #tl-contract-status:not(:empty){padding:7px 9px;border-radius:7px;background:var(--soft);margin:4px 0;color:var(--text);font-size:13px}
+#touchline .tl-squad-status #tl-upgrade-status:not([hidden]){color:var(--accent);word-break:keep-all}
+#touchline .tl-squad-actions{position:sticky;bottom:0;z-index:4;background:var(--surface);border-top:1px solid var(--line);padding:8px;border-radius:0 0 12px 12px}
+#touchline .tl-squad-actions>div button{flex:1;min-width:0}
+#touchline #tl-squad-selection{font-size:12px;margin-bottom:6px;color:var(--accent)}
+#touchline .tl-squad .tl-roster-list{margin-top:3px}
+#touchline .tl-squad .tl-player-list{table-layout:fixed;width:100%}
+#touchline .tl-squad .tl-player-list :is(th,td){text-align:right;font-size:13px;white-space:nowrap;width:16%;padding:6px 4px}
+#touchline .tl-squad .tl-player-list :is(th,td):first-child{text-align:left;white-space:normal;width:52%;word-break:keep-all}
+#touchline .tl-squad .tl-player-list .tl-text-btn{min-height:43px;font-size:14px;display:block;white-space:normal;word-break:keep-all;
+  text-decoration:none;overflow-wrap:anywhere;font-weight:650;text-align:left;line-height:1.45}
+#touchline .tl-squad .tl-player-list small{display:block;color:var(--muted);font-size:12px;font-weight:500}
+#touchline .tl-squad .tl-grade{color:var(--tier);font-size:12px;margin-right:3px}
+#touchline .tl-squad [data-soon="true"]{color:var(--gold);font-weight:700}
+#touchline .tl-squad [data-selected="true"]{background:var(--soft)}
+#touchline .tl-squad-card{min-width:0;border-radius:9px}
+#touchline .tl-squad-card .tl-player-card{width:100%;height:auto}
+#touchline .tl-squad-card[data-selected="true"] .tl-player-card{border-color:var(--accent);box-shadow:inset 0 0 0 2px var(--accent)}
+#touchline .tl-squad-card .tl-card-detail{display:block;width:100%;min-height:42px;border:0;background:transparent;
+  font-weight:650;color:var(--muted);font-size:13px;word-break:keep-all}
+#touchline .tl-squad-card[data-selected="true"] .tl-card-detail{color:var(--accent)}
+#touchline .tl-squad-card .tl-card-detail:hover{color:var(--accent)}
+#touchline .tl-dialog:has(#tl-sale-list){width:min(100%,640px);grid-template-columns:minmax(0,1fr)}
+#touchline .tl-dialog .tl-sell-filters{display:grid;gap:6px;grid-template-columns:repeat(3,minmax(0,1fr))}
+#touchline .tl-dialog .tl-sell-filters .tl-select{display:grid;min-width:0;gap:2px;grid-template-columns:minmax(0,1fr)}
+#touchline .tl-dialog .tl-sell-filters select{width:100%;max-width:100%;min-height:40px;min-width:0;padding-inline:4px}
+#touchline .tl-dialog .tl-sell-controls{display:grid;gap:5px;grid-template-columns:repeat(4,minmax(0,1fr))}
+#touchline .tl-dialog .tl-sell-controls button{font-size:13px;padding-inline:2px;white-space:normal}
+#touchline .tl-dialog #tl-sale-list{max-height:min(42dvh,460px);min-height:68px;overflow:auto;overscroll-behavior:contain}
+#touchline .tl-dialog .tl-sale-item{display:grid;align-items:center;grid-template-columns:24px minmax(0,1fr) auto;gap:10px;
+  padding:8px 4px;line-height:1.4;border-bottom:1px solid var(--line);font-size:14px;color:var(--text)}
+#touchline .tl-dialog .tl-sale-item input[type=checkbox]{appearance:auto;display:block;min-width:20px;min-height:20px;width:20px;height:20px;padding:0;margin:0;accent-color:var(--action)}
+#touchline .tl-dialog .tl-sale-item small,#touchline .tl-money-ledger small{display:block;color:var(--muted);font-size:12px}
+#touchline .tl-dialog .tl-sale-item:has(input:checked){background:var(--soft)}
+#touchline .tl-dialog .tl-sale-item:has(input:disabled){opacity:.62}
+#touchline .tl-sale-foot{display:grid;gap:5px;position:sticky;bottom:-10px;background:var(--surface);padding:8px 0;border-top:1px solid var(--line)}
+#touchline .tl-sale-foot button{min-height:44px}
+#touchline .tl-warning{color:var(--gold);font-size:13px;word-break:keep-all}
+#touchline .tl-market-stats,#touchline .tl-cost-panel{border:1px solid var(--line);background:var(--surface-hi);font-size:13px;border-radius:9px;padding:10px;line-height:1.65;word-break:keep-all}
+#touchline .tl-cost-panel strong{color:var(--accent)}
+#touchline .tl-trade-note{position:fixed;bottom:12px;right:12px;z-index:22;max-width:min(420px,calc(100vw - 24px));
+  padding:10px 14px;border-radius:10px;border:1px solid var(--accent);color:var(--text);background:var(--surface);box-shadow:0 4px 18px #0004;pointer-events:none;font-size:13px}
+#touchline[data-phone] .tl-trade-note{bottom:calc(var(--dock) + 8px)}
+#touchline[data-phone][data-screen=roster] .tl-trade-note{bottom:calc(var(--dock) + 95px)}
+#touchline[data-phone] [data-page=roster]{padding-bottom:96px}
+#touchline[data-phone] .tl-squad-actions{position:fixed;bottom:var(--dock);left:0;right:0;border-radius:0;box-shadow:0 -4px 12px #0002;
+  padding:7px max(10px,env(safe-area-inset-right)) 7px max(10px,env(safe-area-inset-left))}
+#touchline[data-phone] :is(.tl-squad-nav,.tl-squad-actions,.tl-squad-head) button{font-size:13px;min-height:44px;padding:5px 9px}
+#touchline[data-phone] .tl-squad-nav button{flex:1 0 0;min-width:0;padding-inline:5px}
+#touchline[data-phone] .tl-squad-nav button[data-phone-sheet]{flex-grow:1.4}
+#touchline[data-phone] .tl-squad-nav{padding:6px;gap:4px}
+#touchline[data-phone] .tl-squad-chips{gap:5px;padding:0 6px}
+#touchline[data-phone] .tl-squad-chips button{padding-inline:4px;font-size:12px;min-height:40px}
+#touchline[data-phone] .tl-squad-status{padding:0 6px}
+#touchline[data-phone] .tl-squad .tl-roster,#touchline[data-phone] .tl-squad .tl-roster-list{padding-inline:6px;margin-top:4px}
+#touchline[data-phone] .tl-squad .tl-player-list :is(td,th){padding:4px 2px;font-size:13px}
+#touchline[data-phone] .tl-squad .tl-player-list :is(td,th):last-child{width:19%}
+#touchline[data-phone] .tl-squad .tl-player-list :is(td,th):first-child{width:49%}
+#touchline[data-phone] .tl-squad .tl-player-card{padding-inline:7px}
+#touchline[data-phone] .tl-squad-buttons{gap:5px}
+#touchline[data-phone] .tl-squad-buttons button{padding-inline:7px}
+@media(max-height:530px){
+  #touchline[data-phone] .tl-squad-status #tl-upgrade-status{max-height:36px;overflow:auto}
+  #touchline .tl-dialog #tl-sale-list{max-height:none}
+}

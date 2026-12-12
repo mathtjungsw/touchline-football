@@ -2,6 +2,7 @@ import {versionFor,catchUpWallet} from './device-games.mjs';
 import {randomBytes} from 'node:crypto';
 import {FieldValue,Timestamp} from 'firebase-admin/firestore';
 import {availableCards,dataset} from '../src/catalog.js';
+import {acquiredProgress} from '../src/club-collection.js';
 import {carriedLineup,defaultLineup,fixtureEngine,LEGACY_ODDS,lineupPolicy,LIVE_MS,ODDS,POSITION_ENGINE_VERSION,randomFrom} from '../src/game.js';
 import {growthAt} from '../src/training.js';
 import {compactMatchResult,runPreparedMatch} from '../src/browser-match.js';
@@ -268,7 +269,7 @@ async function marketTick(db,config,active,now) {
     for (const team of teams) {
       if (team.hadBid) saveWallet(tx,team.snapshot,team.wallet);
       if (team.club.owned.length!==team.owned) {
-        tx.update(team.clubRef,{owned:team.club.owned});
+        tx.update(team.clubRef,{owned:team.club.owned,progress:acquiredProgress(team.club)});
         if(config.deviceGames)versionFor(tx,db,team.uid,team.club.owned,team.wallet);
       }
     }

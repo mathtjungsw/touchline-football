@@ -1,0 +1,103 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {applyEconomyRequest,blankWallet,contractCost,condition,SALE_BATCH,SALE_PRICE} from '../src/economy.js';
+import {dataset} from '../src/catalog.js';
+import {createStarter,defaultLineup} from '../src/game.js';
+import {saleProtection,bulkEligible,marketPrices,marketFit,upgradeName,upgradeRange,budgetFor,replacementPlan} from '../src/squad-model.js';
+import {confirmUpgrade} from '../src/upgrade-recovery.js';
+
+const cards=new Map(dataset.cards.map(card=>[card.id,card]));
+const starter=createStarter(dataset.cards);
+const team=defaultLineup(starter,cards);
+test('계약 대비 잔액에서 보류액을 빼고 겹치는 선수를 한 번만 센다',()=>{
+  const wallet={...blankWallet(),balance:127,bids:{a:{amount:33}},players:{
+    a:{remaining:1},b:{remaining:0},c:{remaining:3},d:{remaining:4}}};
+  const forecast=budgetFor({ids:['a','a','b','c','d']},['a','b','c','d'],wallet,id=>
+    id==='a'?{tier:'S',overall:91,scouting:{trait:'x'}}:{tier:'A',overall:82});
+  assert.deepEqual([forecast.cost,forecast.free,forecast.expired,forecast.targets.length],[72,22,1,3]);
+  assert.equal(forecast.free-40,-18);
+});
+
+test('복수 만료의 대체 선수는 중복되지 않으며 원본 계약을 차감하지 않는다',()=>{
+  const wallet=blankWallet(),original=structuredClone(team);
+  wallet.players[team.ids[0]]={remaining:1};wallet.players[team.ids[1]]={remaining:1};
+  const plan=replacementPlan(team,starter,wallet,cards,starter,id=>cards.get(id),1);
+  assert.equal(plan.length,2);assert.equal(new Set(plan.map(row=>row.sub)).size,2);
+  assert.ok(plan.every(row=>!row.loan&&Number.isFinite(row.change)));
+  assert.deepEqual(team,original);
+  assert.equal(condition(wallet,team.ids[0]).remaining,1);
+  const loans=replacementPlan(team,team.ids,wallet,cards,starter,id=>cards.get(id),1);
+  assert.ok(loans.every(row=>row.loan));
+});
+
+test('강화 후보와 표본은 상한, 강화 단계와 원본을 보존한다',()=>{
+  const card=cards.get(starter[0]),copy=structuredClone(card);
+  const weights=dataset.overallProfileWeights[card.profile]||dataset.overallWeights[card.position];
+  const sample=upgradeRange(card,card,weights,4);
+  assert.equal(sample.count,7);assert.ok(sample.low>=card.overall&&sample.high>=sample.low);
+  assert.deepEqual(sample,upgradeRange(card,card,weights,4));
+  assert.deepEqual(card,copy);
+  const maxed={...card,attributes:Object.fromEntries(Object.keys(card.attributes).map(key=>[key,20]))};
+  assert.equal(upgradeRange(maxed,card,weights,0),null);
+  assert.match(upgradeName({outcome:'destroyed',level:2}),/소멸/);
+});
+
+test('판매 대상에서 보호·S·강화 선수를 제외하고 등급 조건을 지킨다',()=>{
+  const protectedIds=saleProtection(['a'],['b'],['c']);
+  const wallet={players:{d:{level:1}}};
+  for(const id of ['a','b','c','d'])assert.equal(bulkEligible({id,tier:'C'},wallet,protectedIds),false);
+  assert.equal(bulkEligible({id:'e',tier:'S'},wallet,protectedIds),false);
+  assert.equal(bulkEligible({id:'e',tier:'B'},wallet,protectedIds,'C'),false);
+  assert.equal(bulkEligible({id:'e',tier:'B'},wallet,protectedIds,'B'),true);
+  assert.equal(bulkEligible({id:'e',tier:'A'},wallet,protectedIds,'all'),true);
+});
+
+test('판매 경계 4·5·67·68·101장과 보호 중단 후 재검토에서 카드·가격이 중복되지 않는다',()=>{
+  const extras=dataset.cards.map(c=>c.id).filter(id=>!starter.includes(id));
+  for(const size of [4,5,67,68,101])for(const batch of [4,SALE_BATCH]){
+    const list=extras.slice(0,size);
+    const club={owned:[...starter,...list]},wallet=blankWallet(),removed=[];
+    let total=0;
+    for(let start=0;start<list.length;start+=batch) {
+      const keys=list.slice(start,start+batch);
+      const request={id:'test-'+start,kind:'sell',keys};
+      if(start===4){
+        assert.throws(()=>applyEconomyRequest({club,wallet,request,cards,protectedIds:[keys.at(-1)],now:start}));
+        assert.equal(wallet.balance,total);assert.equal(club.owned.length,starter.length+list.length-start);
+      }
+      const result=applyEconomyRequest({club,wallet,request,cards,protectedIds:team.ids,now:start});
+      removed.push(...result.removed);
+      total+=wallet.ledger[0].sold.reduce((sum,card)=>sum+card.price,0);
+      assert.throws(()=>applyEconomyRequest({club,wallet,request,cards,protectedIds:team.ids,now:start}));
+    }
+    assert.equal(wallet.balance,total);
+    assert.equal(total,list.reduce((n,id)=>n+SALE_PRICE[cards.get(id).tier],0));
+    assert.deepEqual(club.owned,starter);
+    assert.deepEqual(removed,list);
+  }
+});
+
+test('비공개 시장 진행중 입찰과 유찰은 참고가에 섞이지 않는다',()=>{
+  const card=cards.get(starter[0]);
+  const history=[{status:'open',items:[{card:card.id,amount:1000,uid:'other'}]},
+    {status:'closed',items:[{card:card.id,uid:'t',amount:50},{card:card.id,uid:'',amount:0},
+    {card:starter[1],uid:'u',amount:42},{card:card.id,uid:'j',amount:61}]}];
+  assert.ok(contractCost(card)>0);
+  const {same,similar}=marketPrices(card,history,cards);
+  assert.deepEqual(same,{count:2,unsold:1,min:50,max:61,median:55.5});
+  assert.equal(similar.count,1);assert.equal(marketFit(team,card,id=>cards.get(id)).position,'GK');
+});
+
+test('강화 저장 응답을 놓쳐도 기존 영수증만 조회하고 횟수를 제한한다',async()=>{
+  const work=new Promise(()=>{}),receipt={id:'initial',outcome:'success'};
+  let checks=0;
+  const recovered=await confirmUpgrade(work,async()=>++checks===2?receipt:null,{delays:[1,1,1]});
+  assert.deepEqual(recovered.receipt,receipt);assert.equal(checks,2);
+  checks=0;
+  const pending=await confirmUpgrade(work,async()=>{checks++;return null;},{delays:[1,1,1]});
+  assert.equal(pending.uncertain,true);assert.equal(checks,3);
+  const fast=await confirmUpgrade(Promise.resolve({receipt}),()=>{throw Error('no extra read');});
+  assert.deepEqual(fast.receipt,receipt);
+  const hidden=await confirmUpgrade(work,()=>{throw Error('no background read');},{canCheck:()=>false,delays:[1]});
+  assert.equal(hidden.uncertain,true);
+});

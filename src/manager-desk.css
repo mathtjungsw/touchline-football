@@ -1,0 +1,39 @@
+#touchline .tl-desk-buttons,#touchline .tl-pick-pack{display:flex;flex-wrap:wrap;gap:7px;margin-block:9px}
+#touchline .tl-desk-buttons button{flex:1 0 auto;min-height:44px}
+#touchline .tl-save-slot,#touchline #tl-ticket-meter{padding:12px 14px;border-radius:13px;background:linear-gradient(135deg,#1c3529,#15251f);border:1px solid #36523e;margin-block:12px;text-align:left}
+#touchline .tl-save-slot label,#touchline #tl-ticket-meter div,#touchline #tl-brief{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#touchline .tl-save-slot input{min-width:0;width:68%;padding:10px;border-radius:8px}
+#touchline .tl-presets-list{columns:2;padding-left:22px;font-size:14px}
+#touchline .tl-presets-list li{padding-block:6px;break-inside:avoid}
+#touchline .tl-recap{display:grid;gap:8px}
+#touchline #tl-brief{padding:5px 12px;background:linear-gradient(105deg,#223f2f,#172a22);border-bottom:1px solid #395242;flex:0 0 auto;order:-1}
+#touchline #tl-brief[hidden]{display:none}
+#touchline #tl-brief button{color:#cef998;background:transparent;border:0;border-radius:6px;min-height:36px;text-align:left;font-size:13px;font-weight:700;cursor:pointer;padding:3px}
+#touchline #tl-brief button:first-child{flex:1}
+#touchline #tl-brief button:last-child{color:#b1c5b6}
+#touchline #tl-ticket-meter{font-size:13px;width:100%;line-height:1.6}
+#touchline #tl-ticket-meter strong,#touchline .tl-desk-success{color:#c6f98d}
+#touchline #tl-ticket-meter small{display:block;color:#acc5b2}
+#touchline #tl-ticket-meter progress{width:100%;height:7px;accent-color:#bded83}
+#touchline .tl-pick-pack strong{flex-basis:100%}
+#touchline .tl-pick-pack button{flex:1;font-size:13px;padding-inline:5px}
+#touchline .tl-formation[data-channel]:not([data-channel=""])::after{content:attr(data-channel) " ↑";position:absolute;top:4px;right:6px;pointer-events:none;border-radius:4px;background:#132e24d9;font-weight:700;color:#d8ffad;font-size:11px;padding:3px 6px}
+#touchline .tl-formation[data-channel="왼쪽 집중"] .tl-fieldlines{background:linear-gradient(90deg,#c7f89033,transparent 42%)}
+#touchline .tl-formation[data-channel="오른쪽 집중"] .tl-fieldlines{background:linear-gradient(270deg,#c7f89033,transparent 42%)}
+#touchline .tl-formation[data-channel="양쪽 측면"] .tl-fieldlines{background:linear-gradient(90deg,#c7f89033,transparent 34% 66%,#c7f89033)}
+#touchline .tl-formation[data-channel="중앙 집중"] .tl-fieldlines{background:linear-gradient(90deg,transparent,#c7f89030,transparent)}
+#touchline .tl-route .tl-marker,#touchline .tl-route .tl-shirt{box-shadow:0 0 0 3px #c7ff86a8}
+#touchline #tl-lineup-saved{font-weight:700;color:#bcefc2}
+#touchline #tl-lineup-saved.tl-save-needed{color:#ffd18f}
+#touchline .tl-mini{min-height:34px;font-size:12px;padding:5px 8px}
+#touchline .tl-player-identity small{display:block;color:#ccfb96}
+#touchline[data-phone] #tl-lineup-saved{display:block;flex:1 1 140px;font-size:12px;line-height:1.4}
+#touchline[data-phone] .tl-pitch-foot{gap:5px;padding:4px 10px}
+#touchline[data-phone] .tl-pitch-foot #tl-lineup-hint{display:none}
+#touchline[data-phone] #tl-lineup-status{font-size:11px}
+#touchline[data-phone] .tl-select[hidden]{display:none!important}
+#touchline[data-phone] .tl-pagehead .tl-head-actions button{min-height:44px}
+#touchline[data-phone] .tl-player-identity{min-width:0}
+#touchline[data-phone] .tl-formation-panel{min-height:0}
+#touchline[data-phone] .tl-team-instructions select{max-width:100%}
+#touchline [hidden]{display:none!important}

@@ -13,6 +13,7 @@ export const MENTALITIES = {
 };
 
 export const TEAM_INSTRUCTIONS = {
+  direction:{label:'공격 방향',choices:['자동 판단','왼쪽 집중','중앙 집중','오른쪽 집중','양쪽 측면'],initial:'자동 판단'},
   transition:{label:'공을 잃은 직후',choices:['공격 성향 따름','즉시 압박','대형 복귀'],initial:'공격 성향 따름'},
   width:{label:'공격 폭',choices:['좁게','보통','넓게'],initial:'보통'},
   pressure:{label:'압박 시작 위치',choices:['전방','중원','우리 진영'],initial:'중원'},
@@ -20,8 +21,8 @@ export const TEAM_INSTRUCTIONS = {
   corner:{label:'코너킥 전개',choices:['짧게','가까운 골대','먼 골대'],initial:'가까운 골대'},
 };
 
-export function teamInstructions(lineup) {
-  return Object.fromEntries(Object.entries(TEAM_INSTRUCTIONS).map(([key,item])=>{
+export function teamInstructions(lineup,withDirection=!!lineup.instructions?.direction) {
+  return Object.fromEntries(Object.entries(TEAM_INSTRUCTIONS).filter(([key])=>key!=='direction'||withDirection===true).map(([key,item])=>{
     const saved=lineup.instructions?.[key];
     return [key,item.choices.includes(saved) ? saved : item.initial];
   }));
