@@ -203,6 +203,24 @@ export function planRegularRound(season,members) {
   };
 }
 
+export function previewRegularSchedule(season,members) {
+  if (season.phase!=='regular' || season.closedAt || (!season.published && season.openingDrawAt)) return null;
+  const next=planRegularRound(season,members);
+  if (!next) return null;
+  // Reuse the round planner without advancing the stored season or starting any matches.
+  let projected={...season,...next};
+  while (!projected.regularEnd) {
+    const round=planRegularRound(projected,members);
+    if (!round) break;
+    projected={...projected,...round};
+  }
+  return {
+    next,
+    fixtures:projected.fixtures.slice(season.fixtures.length),
+    byeSlots:projected.byeSlots.slice(season.byeSlots.length),
+  };
+}
+
 function planOpponentRound(season,members) {
   if (season.regularEnd) return null;
   const kickoff = regularSlot(season,members);

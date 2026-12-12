@@ -15,7 +15,7 @@ import {
   applyPack,carriedLineup,defaultLineup,expandedEngine,fixtureEngine,LEGACY_ENGINE_VERSION,lineupPolicy,matchState,nextMatchSlot,ONLINE_ROUNDS,planOnlineRound,POSITION_ENGINE_VERSION,roundKickoff,simulateMatch,validateLineup,packFor,ODDS,LEGACY_ODDS,
 } from './game.js';
 import {LEGACY_FORMATIONS} from './formation.js';
-import {decemberPreparationAt,decemberUpgrade,needsDecemberUpgrade,regularResultUpdate,nextSeasonOpening,seasonCompletedAt,advancePlayoff,phaseDue,planRegularRound,playoffResult,regularGameResumeAt,regularSlot,roundDrawTime,seasonMembers} from './league.js';
+import {decemberPreparationAt,decemberUpgrade,needsDecemberUpgrade,regularResultUpdate,nextSeasonOpening,seasonCompletedAt,advancePlayoff,phaseDue,planRegularRound,previewRegularSchedule,playoffResult,regularGameResumeAt,regularSlot,roundDrawTime,seasonMembers} from './league.js';
 import { emulatorProject, firebaseConfig } from './firebase-settings.js';
 import {catalogRelease} from './catalog.js';
 import {loadPackPool} from './card-data.js';
@@ -408,7 +408,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     const admitted = new Set(seasonMembers(active,roster));
     return teamsFor(roster).filter(team=>admitted.has(team.id));
   };
-  let plannedSeason, plannedRoster, plannedRound;
+  let plannedSeason, plannedRoster, plannedSchedule;
 
   function viewSeason() {
     if (!season?.rolling) return season;
@@ -417,15 +417,17 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       if (season!==plannedSeason || members!==plannedRoster) {
         plannedSeason=season;
         plannedRoster=members;
-        plannedRound=season.phase==='regular' && !season.closedAt && !(season.openingDrawAt && !season.published) ? planRegularRound(season,members) : null;
+        plannedSchedule=previewRegularSchedule(season,members);
       }
       const teams=currentTeams(season,members);
       const admitted=new Set(teams.map(team=>team.id));
       const waitingTeams=Object.entries(members).filter(([id])=>!admitted.has(id))
         .map(([id,member])=>({id,name:namesFor(member).name}));
       const resumeAt=regularGameResumeAt(season);
-      return {...season,teams,waitingTeams,resumeAt,nextAt:plannedRound?.roundFixtures[0].kickoff || resumeAt || season.nextAt,
-        fixtures:plannedRound?.fixtures || season.fixtures,byeSlots:plannedRound?.byeSlots || season.byeSlots};
+      const next=plannedSchedule?.next;
+      return {...season,teams,waitingTeams,resumeAt,nextAt:next?.roundFixtures[0].kickoff || resumeAt || season.nextAt,
+        fixtures:next?.fixtures || season.fixtures,byeSlots:next?.byeSlots || season.byeSlots,
+        schedulePreview:plannedSchedule && {fixtures:plannedSchedule.fixtures,byeSlots:plannedSchedule.byeSlots}};
     }
     const teams = teamsFor(members,roundKickoff(season.firstKickoff,season.rounds-1));
     const next = season.published<season.rounds ? planOnlineRound(season,members) : null;

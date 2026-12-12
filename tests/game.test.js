@@ -8,7 +8,7 @@ import {
 } from '../src/game.js';
 import {createLocalStore,packOptions} from '../src/local.js';
 import {regularGameResumeAt,roundDrawTime} from '../src/league.js';
-import {addSeasonTitles,advancePlayoff,bracketRounds,matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,planRegularRound,playoffResult,regularSlot,seasonCompletedAt,seasonTitleWinners} from '../src/league.js';
+import {addSeasonTitles,advancePlayoff,bracketRounds,matchWinner,newOnlineSeason,nextOnlineSlot,nextSeasonOpening,planRegularRound,previewRegularSchedule,playoffResult,regularSlot,seasonCompletedAt,seasonTitleWinners} from '../src/league.js';
 import {buildScene,sceneAt} from '../src/scene.js';
 import {FORMATIONS,legalCells,lineupSlots,moveLineupSlot,nearbyCells} from '../src/formation.js';
 import {contractLineup,quoteRenewal} from '../src/contracts.js';
@@ -554,6 +554,38 @@ test('new regular schedules respect kickoff hours and home/away caps at every ro
       for (const away of Object.keys(members).filter(id=>id!==home)) assert.equal(season.pairCounts[home][away],perVenue);
     }
   }
+});
+
+test('전체 일정 미리보기는 실제 라운드와 일치하고 확정 경기나 정산 상태를 변경하지 않는다',()=>{
+  const opening=Date.parse('2026-12-13T21:00:00+09:00');
+  const roster=count=>Object.fromEntries(teams.slice(0,count).map(team=>[team.id,{at:{toMillis:()=>opening-3600000}}]));
+  for (const count of [7,8]) {
+    const members=roster(count);
+    const initial=newOnlineSeason(2,opening-3600000,opening);
+    const preview=previewRegularSchedule(initial,members);
+    assert.equal(preview.fixtures.length,count*(count-1));
+    assert.equal(preview.fixtures.filter(f=>f.home===teams[0].id).length,count-1);
+    assert.equal(preview.fixtures.filter(f=>f.away===teams[0].id).length,count-1);
+    assert.equal(preview.byeSlots.length,count===7?14:0);
+    const dates=[...new Set(preview.fixtures.map(f=>f.kickoff))];
+    assert.equal(dates[0],opening);
+    assert.equal(dates[2],Date.parse('2026-12-14T08:00:00+09:00'));
+    const round=planRegularRound(initial,members);
+    assert.deepEqual(preview.next,round);
+    assert.deepEqual(previewRegularSchedule({...initial,...round},members).fixtures,preview.fixtures.slice(round.roundFixtures.length));
+    assert.deepEqual(initial.fixtures,[]);
+    assert.deepEqual(initial.byMatch,{});
+    assert.equal(initial.pending,0);
+    assert.equal(previewRegularSchedule({...initial,openingDrawAt:opening-1800000},members),null);
+    assert.equal(previewRegularSchedule({...initial,phase:'playoff'},members),null);
+  }
+  const season=newOnlineSeason(2,opening-3600000,opening);
+  const regular=roster(2);
+  const first=planRegularRound(season,regular);
+  const live={...season,...first};
+  const late={...regular,t2:{at:{toMillis:()=>live.nextAt-1}}};
+  assert.ok(previewRegularSchedule(live,late).next.roundFixtures.some(f=>f.home==='t2' || f.away==='t2'));
+  assert.deepEqual(live.fixtures,first.roundFixtures);
 });
 
 test('late joining teams can reach the playoffs with fewer regular games',()=>{

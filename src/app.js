@@ -10,7 +10,7 @@ import {
 } from './game.js';
 import {MENTALITIES,PASS_STYLES,TEAM_INSTRUCTIONS,teamInstructions} from './coaching.js';
 import {cellName,cellSlot,FORMATIONS,legalCells,LEGACY_FORMATIONS,lineupSlots,moveLineupSlot,rolesAt} from './formation.js';
-import {bracketRounds,nextSeasonOpening,playoffName,seasonTitleWinners} from './league.js';
+import {bracketRounds,HOME_AWAY_LIMIT,nextSeasonOpening,playoffName,seasonTitleWinners} from './league.js';
 import {createLocalStore, packOptions} from './local.js';
 import {createOnlineStore, onlineEnabled} from './online.js';
 import {headToHead,recentTeamResults,seedOutlook,teamMatchResult} from './matchday.js';
@@ -52,7 +52,7 @@ const teamName = (season,id) => season?.teams.find(team=>team.id===id)?.name || 
 const state = {
   page:'start',draft:null,club:null,season:null,results:{},archives:[],archive:null,privateKey:'',
   match:null,selected:0,editingPositions:false,dirty:false,pack:null,busy:false,settling:false,scheduleAll:false,leagueTab:'regular',bracketLevel:0,
-  packTab:'inventory',
+  packTab:'inventory',scheduleUpcoming:false,
 };
 let timelineKey = '', statusTimer=0, lastSettleAttempt=-Infinity, settleRetryAt=0, settleFailures=0, handoverTimer, dialogOpener, draggedSlot=null;
 let locked = new Set(), lockUid = '', swapFrom = null;
@@ -1359,7 +1359,12 @@ function renderLeague() {
   q('#tl-next-season-time').textContent=opensAt>now ? '다음 시즌 첫 경기 · '+dateTime(opensAt) : '다음 시즌 첫 경기를 준비 중입니다.';
   q('#tl-waiting-teams').hidden=!waiting.length;
   q('#tl-waiting-names').innerHTML=waiting.map(team=>'<li>'+clubButton(team.id,team.name)+titleBadge(team.id,currentWinners)+'</li>').join('');
-  q('#tl-regular-format').hidden=season?.format!==3;
+  const format=q('#tl-regular-format');
+  format.hidden=season?.format!==3;
+  if(!format.hidden){
+    const perVenue=season.gamesPerVenue ?? HOME_AWAY_LIMIT;
+    format.textContent='개막 참가 구단은 상대마다 홈 '+perVenue+'경기·원정 '+perVenue+'경기를 치릅니다.';
+  }
   q('#tl-league-tabs').hidden=!season;
   q('#tl-regular').hidden=showPlayoffs || showLeaders;
   const preview=q('#tl-phone-league-fixture');
@@ -1404,22 +1409,39 @@ function renderLeague() {
     return '<tr'+(row.id===store.uid?' class="tl-own"':'')+'><td>'+row.rank+'</td><td>'+(archived?escape(row.name):clubButton(row.id,row.name))+
       titleBadge(row.id,currentWinners)+badge+reward+'</td><td>'+row.p+'</td><td>'+row.w+'</td><td>'+row.d+'</td><td>'+row.l+'</td><td>'+row.pts+'</td></tr>';
   }).join('');
-  const own=ownFixtures(season).filter(f=>!f.playoff);
-  const rests=ownRest(season);
-  const all=state.scheduleAll || (!own.length && !rests.length);
+  const schedulePreview=season.schedulePreview;
+  const confirmed=entry=>!schedulePreview || entry.round<=season.published;
+  const asPreview=entry=>({...entry,projected:true});
+  const fixtures=season.fixtures.filter(f=>!f.playoff && confirmed(f)).concat(schedulePreview?.fixtures.map(asPreview) || []);
+  const rests=(season.byeSlots || []).filter(confirmed).concat(schedulePreview?.byeSlots.map(asPreview) || []);
+  const isOwn=entry=>store.uid===entry.home || store.uid===entry.away;
+  const own=fixtures.filter(isOwn);
+  const ownRests=rests.filter(rest=>rest.id===store.uid);
+  const all=state.scheduleAll || (!own.length && !ownRests.length);
   q('#tl-fixture-label').textContent=all?'전체 경기 일정':'내 경기 일정';
-  const filter='<div class="tl-controls"><label class="tl-select">보기 <select id="tl-schedule-filter"><option value="mine">내 경기</option><option value="all"'+(all?' selected':'')+'>전체 경기</option></select></label></div>';
-  const scheduleGroup=fixture=>fixture.cancelled ? 2 : Number(fixture.kickoff>now);
-  const entries=(all ? season.fixtures.filter(f=>!f.playoff) : own).concat((all ? season.byeSlots || [] : rests)
-    .filter(rest=>rest.id).map(rest=>({...rest,rest:true}))).sort((a,b)=>{
+  const games=all ? fixtures : own;
+  const scheduleGroup=fixture=>fixture.cancelled ? 2 : Number(fixture.projected || fixture.kickoff>now);
+  const upcoming=games.filter(f=>scheduleGroup(f)===1).length;
+  const filter='<div class="tl-controls tl-schedule-controls"><label class="tl-select">구단 <select id="tl-schedule-filter"><option value="mine">내 경기</option><option value="all"'+(all?' selected':'')+
+    '>전체 경기</option></select></label><label class="tl-select">기간 <select id="tl-schedule-period"><option value="all">모든 일정</option><option value="upcoming"'+
+    (state.scheduleUpcoming?' selected':'')+'>남은 경기 '+upcoming+'개</option></select></label></div>';
+  const entries=games.concat((all ? rests : ownRests).filter(rest=>rest.id).map(rest=>({...rest,rest:true})))
+    .filter(f=>!state.scheduleUpcoming || scheduleGroup(f)===1).sort((a,b)=>{
       const group=scheduleGroup(a);
       return group-scheduleGroup(b) || (group===1 ? a.kickoff-b.kickoff : b.kickoff-a.kickoff) ||
         Number(!!a.rest)-Number(!!b.rest);
     });
-  q('#tl-schedule').innerHTML=filter+(season.openingDrawAt && !season.published ? '<p>'+openingSchedule(season)+'</p>' : '')+entries.map(f=>{
-    if (f.rest) return '<div class="tl-fixture-line"><time class="tl-quiet">'+qDate.format(f.kickoff)+'<br>'+qTime.format(f.kickoff)+
-      '</time><span>'+escape(all?teamName(season,f.id):f.round+'라운드')+'</span><span class="tl-pill tl-neutral">휴식</span></div>';
-    const gameStatus=matchState(f,results[f.id],now);
+  const early=season.openingDrawAt && !season.published;
+  const note=early ? openingSchedule(season) : entries.some(f=>f.projected) ?
+    '예정 대진은 현재 참가 구단 기준이며, 새 구단이 합류하면 바뀔 수 있습니다.' :
+    !entries.length ? (state.scheduleUpcoming?'남은 정규 일정이 없습니다.':'표시할 정규 일정이 없습니다.') : '';
+  const schedule=q('#tl-schedule');
+  const focused=document.activeElement?.closest('#tl-schedule select')?.id;
+  schedule.innerHTML=filter+(note?'<p class="tl-quiet tl-schedule-note">'+escape(note)+'</p>':'')+entries.map(f=>{
+    const date='<time class="tl-quiet" datetime="'+new Date(f.kickoff).toISOString()+'">'+qDate.format(f.kickoff)+'<br>'+qTime.format(f.kickoff)+'</time>';
+    if (f.rest) return '<div class="tl-fixture-line">'+date+'<span>'+escape(all?teamName(season,f.id):f.round+'라운드')+
+      '</span><span class="tl-pill tl-neutral">'+(f.projected?'휴식 예정':'휴식')+'</span></div>';
+    const gameStatus=f.projected?'scheduled':matchState(f,results[f.id],now);
     const opponent=all?teamName(season,f.home)+' — '+teamName(season,f.away):teamName(season,f.home===store.uid?f.away:f.home);
     const current=results[f.id];
     const venue=all?'':(f.home===store.uid?'홈':'원정');
@@ -1430,10 +1452,11 @@ function renderLeague() {
       current.homeGoals+'–'+current.awayGoals+'</b>'+resultBadge(...outcome)+'<span>다시 보기</span></button>' :
       gameStatus==='live' || gameStatus==='pending' ?
         '<button type="button" class="tl-btn" data-action="watch" data-id="'+f.id+'">'+(gameStatus==='live'?'관전':'상태 보기')+'</button>' :
-        '<span class="tl-pill tl-neutral">'+gameWord[gameStatus]+'</span>';
-    return '<div class="tl-fixture-line"><time class="tl-quiet">'+qDate.format(f.kickoff)+'<br>'+qTime.format(f.kickoff)+'</time><span>'+
+        '<span class="tl-pill tl-neutral">'+(f.projected?'예정 대진':gameWord[gameStatus])+'</span>';
+    return '<div class="tl-fixture-line">'+date+'<span>'+
       escape(opponent)+(venue?' <small class="tl-quiet tl-fixture-venue">'+venue+'</small>':'')+'</span>'+action+'</div>';
   }).join('');
+  if(focused)q('#'+focused)?.focus({preventScroll:true});
   clubView.refresh();
 }
 function matchContext() {
@@ -2126,6 +2149,7 @@ root.addEventListener('change',event=>{
   else if (id==='tl-contract-target') renderContractMaterials();
   else if (event.target.dataset.contractCard) updateContractQuote();
   else if (id==='tl-schedule-filter') { state.scheduleAll=value==='all'; renderLeague(); }
+  else if (id==='tl-schedule-period') { state.scheduleUpcoming=value==='upcoming'; renderLeague(); }
   else if (id==='tl-archive-select') void perform(async()=>{
     state.archive=value===state.season.id ? null : await store.archive(value);
     renderLeague();

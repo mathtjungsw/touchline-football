@@ -257,6 +257,8 @@
   @media(max-width:1050px){#touchline .tl-leader-tables{grid-template-columns:repeat(2,minmax(0,1fr))}}
   @media(max-width:640px){#touchline .tl-leader-tables{grid-template-columns:minmax(0,1fr)}}
   #touchline .tl-fixture-line{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:5px;padding:11px 12px;border-top:1px solid var(--line);align-items:center;font-size:12px}
+  #touchline .tl-schedule-controls{display:flex;flex-wrap:wrap;gap:8px}
+  #touchline .tl-schedule-note{padding-inline:12px;font-size:12px}
   #touchline .tl-matchgrid{display:grid;grid-template-columns:minmax(0,1fr) minmax(214px,26%);gap:13px;align-items:start}
   #touchline .tl-scorehead{display:grid;grid-template-columns:minmax(0,1fr) max-content;gap:8px;align-items:center;padding:12px 10px}
   #touchline .tl-match-scoreboard{display:grid;grid-template-columns:minmax(0,1fr) max-content minmax(0,1fr);gap:8px;align-items:center;text-align:center}
