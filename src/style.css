@@ -464,7 +464,7 @@
 #touchline .tl-strength-lines div{background:var(--soft);text-align:center;padding:.25rem}
 #touchline .tl-strength-lines dt{font-size:.72rem}
 #touchline .tl-strength-lines dd{margin:0;font-weight:750}
-#touchline .tl-overlay:has(#tl-club-detail) .tl-dialog{width:min(100%,600px)}
+#touchline .tl-overlay:has(#tl-club-detail) .tl-dialog{width:min(100%,600px);grid-template-columns:minmax(0,1fr)}
 #touchline .tl-public-formation{--tl-marker-max:27px;min-height:max(330px,var(--tl-formation-height,0px));width:100%;margin:.45rem 0}
 #touchline .tl-public-formation .tl-token{min-height:0;cursor:default}
 @media(max-width:520px){

@@ -791,17 +791,23 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     startTraining:(id,skill)=>timeout(workshop.startTraining(id,skill)),
     claimTraining:id=>timeout(workshop.claimTraining(id)),
     cancelTraining:(id,started)=>timeout(workshop.cancelTraining(id,started)),
-    async publicLineup(id) {
+    async publicLineup(id,{withUpgradeLevels=false}={}) {
       const active=viewSeason();
       const team=active?.teams.find(candidate=>candidate.id===id);
       if (!team) return null;
       const cutoff=Math.floor(now())+1;
-      const selection=await timeout(lineupEntryAt(active,team,cutoff));
+      const [selection,versions]=await Promise.all([
+        timeout(lineupEntryAt(active,team,cutoff)),
+        withUpgradeLevels && config?.deviceGames ? timeout(getDocsFromServer(query(
+          collection(db,'matchBooks',id,'versions'),orderBy('at','desc'),limit(1)))) : null,
+      ]);
       const [growth]=await Promise.all([
         config?.trainingEffectiveAt ? timeout(workshop.matchGrowth(id,selection.lineup,cutoff)) : {},
         loadDetails(selection.lineup.ids),
       ]);
-      return {...selection,growth};
+      const players=versions?.docs[0]?.get('players')||{};
+      const upgradeLevels=versions && Object.fromEntries(selection.lineup.ids.map(key=>[key,players[key]?.level||0]));
+      return {...selection,growth,upgradeLevels};
     },
     async extendContract(id,materials,requestId) {
       if (!contracts()) throw new Error('계약 연장이 비활성 상태입니다.');

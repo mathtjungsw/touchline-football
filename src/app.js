@@ -551,12 +551,12 @@ async function clubDetail(id,refresh=false) {
   body.innerHTML='<p class="tl-quiet">라인업과 팀 전력을 불러오는 중입니다.</p>';
   const viewerUid=store.uid;
   try {
-    const details=store.online ? await store.publicLineup(id) :
+    const details=store.online ? await store.publicLineup(id,{withUpgradeLevels:true}) :
       id===store.uid && state.submitted ? {lineup:state.submitted,at:state.submittedAt,source:state.inherited?'carried':'submitted'} :
         {lineup:team?.lineup||defaultLineup(state.club.owned,cards),source:'default'};
     if (!body.isConnected || viewerUid!==store.uid) return;
     if (!details?.lineup) { body.textContent='다음 시즌 참가 대기'; return; }
-    const {lineup,growth,source,at}=details;
+    const {lineup,growth,source,at,upgradeLevels}=details;
     if (!store.online) await loadCardDetails(lineup.ids);
     if (!body.isConnected) return;
     const strength=lineupStrength(lineup,id=>{
@@ -574,9 +574,11 @@ async function clubDetail(id,refresh=false) {
       strength.players.map(({slot,card})=>{
         const mismatch=card && card.position!==slot.pos;
         const position=detailPosition(slot);
+        const level=card && (store.online?upgradeLevels?.[card.id]:id===store.uid?progress(card.id).level:0);
         const title=(card?.nameKo||'빈 자리')+' · '+position+' '+POSITION_DETAIL[position]+(card?' · 종합능력치 '+card.overall+' · '+card.tier+' 티어':'')+
+          (level?' · '+level+'강':'')+
           (mismatch?' · 주 포지션 '+POSITION_NAMES[card.position]:'');
-        const meta=card ? [card.tier+(mismatch?' *':'')] : [];
+        const meta=card ? [card.tier+(mismatch?' *':''),...(level?[level+'강']:[])] : [];
         return '<div class="tl-token'+(mismatch?' tl-out-of-position':'')+'" data-tier="'+(card?.tier||'')+'" style="'+spotStyle(slot,spots)+
           '" role="img" aria-label="'+escape(title)+'">'+ratingMarker(card?.overall)+
           tokenDetails(card?short(card):'빈 자리',position,meta)+'</div>';
