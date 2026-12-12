@@ -4,6 +4,17 @@ export const POSITION_DETAIL = {
   LW:'왼쪽 윙어', ST:'중앙 공격수', RW:'오른쪽 윙어',
 };
 
+const POSITION_SKILLS = {
+  GK:['reflexes','handling','oneOnOne'], CB:['positioning','tackling','aerialPlay'],
+  LB:['tackling','speed','stamina'], RB:['tackling','speed','stamina'],
+  CDM:['positioning','tackling','decisions'], CM:['passing','decisions','workRate'],
+  CAM:['vision','passing','ballControl'], LM:['crossing','passing','stamina'], RM:['crossing','passing','stamina'],
+  LW:['speed','acceleration','crossing'], RW:['speed','acceleration','crossing'],
+  ST:['finishing','positioning','composure'],
+};
+const ROLE_SKILL = {'오버래핑':'crossing','수비 대기':'positioning','바깥 유지':'crossing','안쪽 침투':'ballControl',
+  '연계':'passing','뒷공간 침투':'acceleration','패스 지원':'vision','수비 커버':'tackling'};
+
 export function detailPosition(slot) {
   const flank=slot.x<=.24 ? 'L' : slot.x>=.76 ? 'R' : '';
   if (slot.pos==='GK') return 'GK';
@@ -20,6 +31,18 @@ export function positionFit(card,slot) {
   if (card.scouting?.other?.includes(role)) return {role,factor:.96,label:'보조 포지션',suitable:true};
   return {role,factor:match ? (card.scouting?.complete ? .9 : 1) : .83,
     label:card.scouting?.complete?'낯선 자리':'미확인',suitable:match};
+}
+
+export function positionScore(card,slot,fit=card && positionFit(card,slot)) {
+  return Number.isFinite(card?.overall) ? card.overall*fit.factor : null;
+}
+
+export function positionSkills(slot) {
+  return POSITION_SKILLS[detailPosition(slot)];
+}
+
+export function roleSkill(slot) {
+  return ROLE_SKILL[slot.role];
 }
 
 // Rectangular minimum-cost assignment. Rows are the vacant slots and columns are unique players.

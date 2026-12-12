@@ -157,7 +157,7 @@
   #touchline .tl-fill{display:block;height:100%;background:var(--accent);border-radius:inherit}
   #touchline .tl-bench{padding-top:9px;border-top:1px solid var(--line);display:grid;gap:4px}
   #touchline .tl-bench p{margin-bottom:1px}
-  #touchline .tl-sub{display:grid;grid-template-columns:4em minmax(0,1fr) 23px;align-items:center;gap:6px;text-align:left;border:1px solid transparent;background:var(--surface-hi);border-radius:5px;min-height:29px;padding:3px 7px;font-size:11px}
+  #touchline .tl-sub{display:grid;grid-template-columns:4em minmax(0,1fr) auto;align-items:center;gap:6px;text-align:left;border:1px solid transparent;background:var(--surface-hi);border-radius:5px;min-height:29px;padding:3px 7px;font-size:11px}
   #touchline .tl-sub:hover:not(:disabled){border-color:var(--accent)}
   #touchline .tl-sub:disabled{opacity:.74}
   #touchline .tl-sub strong{font-weight:740}
@@ -649,6 +649,11 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 #touchline[data-phone] #tl-bench .tl-sub{min-height:44px}
 #touchline #tl-bench-list{display:grid;gap:4px}
 #touchline #tl-bench-list .tl-sub small{display:block}
+#touchline .tl-bench-score{display:grid;justify-items:end;white-space:nowrap;line-height:1.2}
+#touchline .tl-slot-report{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;padding:8px 0;margin-bottom:7px;border-bottom:1px solid var(--line)}
+#touchline .tl-slot-report p{flex-basis:100%}
+#touchline .tl-slot-report strong,#touchline .tl-slot-note[data-note="강점"]{color:var(--accent)}
+#touchline .tl-slot-note[data-note="보완"]{color:var(--gold)}
 #touchline .tl-tactic-effect h4,#touchline .tl-advice-section h3{margin:0 0 8px}
 #touchline .tl-tactic-effect,#touchline .tl-advice-section,#touchline #tl-season-awards{display:grid;gap:7px}
 #touchline .tl-tactic-effect{padding-top:8px;border-top:1px solid var(--line)}
@@ -656,6 +661,17 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 #touchline .tl-advice-row{padding:8px 10px;border:1px solid var(--line);border-radius:7px;background:var(--surface-hi)}
 #touchline .tl-advice-row p{margin:.26rem 0}
 #touchline .tl-advice-list{display:grid;gap:3px;padding-left:22px}
+#touchline .tl-recent-results{display:grid;gap:4px;padding:0;margin:7px 0 0;list-style:none}
+#touchline .tl-recent-results li{display:grid;grid-template-columns:2em 2.3em max-content minmax(0,1fr);gap:2px 5px;align-items:center;padding:4px 0;border-top:1px solid var(--line)}
+#touchline .tl-recent-results li>span:last-of-type{overflow-wrap:anywhere}
+#touchline .tl-recent-results li>small{grid-column:3/-1}
+#touchline .tl-result-badge{display:inline-block;justify-self:start;padding:1px 5px;border:1px solid currentColor;border-radius:5px;font-size:11px;line-height:1.2;font-weight:700;white-space:nowrap;color:var(--muted)}
+#touchline .tl-result-badge[data-outcome="승"]{color:var(--accent)}
+#touchline .tl-result-badge[data-outcome="패"]{color:var(--rose)}
+#touchline .tl-score-link{display:inline-flex;align-items:center;justify-content:center;gap:4px;white-space:nowrap}
+#touchline .tl-fixture-venue{display:block}
+#touchline .tl-bracket-score{display:grid;justify-items:center;gap:3px;text-align:center}
+#touchline .tl-bracket-score .tl-result-badge{justify-self:center}
 #touchline #tl-season-prize-banner{margin:.5rem 0;padding:.65rem}
 #touchline #tl-season-prize-banner p{margin:.3rem 0}
 #touchline #tl-award-form{display:grid;gap:12px}

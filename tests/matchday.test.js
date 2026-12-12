@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {matchReview,headToHead,seedOutlook} from '../src/matchday.js';
+import {matchReview,headToHead,recentTeamResults,seedOutlook,teamMatchResult} from '../src/matchday.js';
 import {earnedStockWaiting} from '../src/earned-rewards.js';
 import {catalogBuckets} from '../tools/card-release.mjs';
 import {cardSeasons} from '../src/catalog.js';
@@ -12,6 +12,9 @@ import {buildScene,sceneAt} from '../src/scene.js';
 import {contributions} from '../src/player-leaders.js';
 import {rankedPackIds,rankedPackLabel,rankedPlacements} from '../src/season-prizes.js';
 import {packOptions} from '../src/local.js';
+import {cellSlot,moveLineupSlot} from '../src/formation.js';
+import {positionScore,positionSkills,roleSkill} from '../src/player-positions.js';
+import {opponentAdvice,tacticalEdit,teamAnalysis} from '../src/manager-advice.js';
 
 test('earned rewards wait without blocking first-login packs or a previously reserved opening',()=>{
   const claim='q-123-1';
@@ -69,6 +72,66 @@ test('regular meetings exclude live, cancelled, playoff games and seven seeds ha
   assert.deepEqual([r.w,r.d,r.l,r.latest.id],[1,0,1,'1']);
   const rows=Array.from('abcdefg',(id,i)=>({id,name:id,pts:9-i}));
   assert.match(seedOutlook(rows,'a'),/부전승/);assert.match(seedOutlook(rows,'b'),/예상 상대 g/);
+});
+test('recent results use the selected club perspective and wait for public full time',()=>{
+  const now=1_000_000;
+  const fixtures=Array.from({length:6},(_,i)=>({id:String(i),home:'us',away:'other',kickoff:100+i}));
+  fixtures.push({id:'final',home:'other',away:'us',kickoff:500,playoff:2},
+    {id:'cancelled',home:'us',away:'other',kickoff:600,cancelled:true},
+    {id:'bye',home:'us',away:null,kickoff:700,playoff:4},
+    {id:'pending',home:'us',away:'other',kickoff:800},
+    {id:'live',home:'us',away:'other',kickoff:now-1000},
+    {id:'future',home:'us',away:'other',kickoff:now+1000});
+  const settled={homeGoals:1,awayGoals:0};
+  const results={...Object.fromEntries(fixtures.filter(f=>f.id!=='pending').map(f=>[f.id,settled])),
+    final:{homeGoals:2,awayGoals:2,kicks:[4,5]},'5':{homeGoals:0,awayGoals:0},live:{...settled,broadcastAt:now}};
+  const recent=recentTeamResults({fixtures},results,'us',now+LIVE_MS-1);
+  assert.deepEqual(recent.map(({id,outcome})=>[id,outcome]),[['final','승'],['5','무'],['4','승'],['3','승'],['2','승']]);
+  assert.deepEqual(recent[0],{id:'final',opponent:'other',home:false,scored:2,allowed:2,kicks:[5,4],outcome:'승'});
+  assert.equal(teamMatchResult(fixtures[0],settled,'other').outcome,'패');
+  assert.equal(recentTeamResults({fixtures},results,'us',now+LIVE_MS)[0].id,'live');
+  assert.deepEqual(recentTeamResults({fixtures:[]},results,'us',now),[]);
+});
+
+test('a starting player and a substitute use the same position fit and role skills',()=>{
+  const cm={...cellSlot(17),role:'패스 지원'}, cdm=cellSlot(24), forward=cellSlot(3);
+  const card={overall:80,position:'MF',scouting:{main:'CM',other:['CDM'],complete:true}};
+  assert.deepEqual([cm,cdm,forward].map(slot=>positionScore(card,slot).toFixed(1)),['80.0','76.8','66.4']);
+  assert.equal(positionScore({...card,overall:85},cm),85);
+  assert.equal(positionScore(undefined,cm),null);
+  assert.deepEqual(positionSkills(cm),['passing','decisions','workRate']);
+  assert.equal(roleSkill(cm),'vision');
+});
+
+test('tactical advice follows asymmetric coverage, opponent roles and local lineup skills',()=>{
+  const ids=Array.from({length:11},(_,i)=>'card-'+i);
+  const lineup={formation:'4-3-3',ids,tactic:'균형',instructions:{corner:'짧게'}};
+  const card=(id)=>({nameKo:id,attributes:{crossing:id===ids[8]?17:8,speed:10,passing:14,decisions:13,finishing:9}});
+  const symmetric={formation:lineup.formation,ids,tactic:'균형'};
+  assert.equal(opponentAdvice(symmetric,lineup,card).tactic,'균형');
+  const asymmetric=moveLineupSlot(symmetric,7,18);
+  const flank=opponentAdvice(asymmetric,lineup,card);
+  assert.equal(flank.tactic,'측면');
+  assert.match(flank.reason,/상대 오른쪽.*우리 왼쪽/);
+  const roles=Array(11).fill('기본');
+  roles[4]='오버래핑';
+  assert.equal(opponentAdvice({...symmetric,roles},lineup,card).tactic,'측면');
+  const pressing=opponentAdvice({...symmetric,instructions:{pressure:'전방'}},lineup,card);
+  const central=moveLineupSlot(moveLineupSlot(lineup,5,16),7,18);
+  assert.equal(pressing.tactic,'균형');
+  assert.equal(opponentAdvice({...symmetric,instructions:{pressure:'전방'}},central,card).tactic,'점유');
+  const counter=opponentAdvice({...symmetric,mentality:'공격적'},lineup,id=>{
+    const p=card(id);
+    return {...p,attributes:{...p.attributes,speed:ids.indexOf(id)>=8?16:8}};
+  });
+  assert.equal(counter.tactic,'역습');
+  const {lineup:edit,changes}=tacticalEdit(flank,lineup);
+  assert.deepEqual(edit.ids,ids);
+  assert.deepEqual(edit.instructions,{corner:'짧게',width:'넓게'});
+  assert.deepEqual(changes,['패스 전개 측면 전개','공격 폭 넓게']);
+  assert.deepEqual(tacticalEdit(flank,edit).changes,[]);
+  assert.equal(teamAnalysis(central,card)[0].value,14);
+  assert.equal(teamAnalysis(lineup,()=>null)[0].value,null);
 });
 test('card verification has deterministic, bounded buckets and one changed player affects one bucket',()=>{
   let count=0,bytes=0;

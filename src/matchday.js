@@ -3,13 +3,29 @@ import {matchTimeline} from './match-time.js';
 import {tacticalActions} from './tactical.js';
 import {bracketRounds} from './league.js';
 
+export function teamMatchResult(fixture,result,uid) {
+  const home=fixture.home===uid;
+  const scored=home ? result.homeGoals : result.awayGoals;
+  const allowed=home ? result.awayGoals : result.homeGoals;
+  const kicks=fixture.playoff && result.kicks;
+  const margin=scored-allowed || (kicks ? (kicks[0]-kicks[1])*(home?1:-1) : 0);
+  return {id:fixture.id,opponent:home?fixture.away:fixture.home,home,scored,allowed,
+    kicks:kicks?(home?kicks:[kicks[1],kicks[0]]):null,outcome:margin>0?'승':margin<0?'패':'무'};
+}
+
+export function recentTeamResults(season,results,uid,now) {
+  return (season?.fixtures||[]).filter(f=>f.home && f.away && (f.home===uid || f.away===uid) &&
+    matchState(f,results[f.id],now)==='past').sort((a,b)=>b.kickoff-a.kickoff).slice(0,5)
+    .map(f=>teamMatchResult(f,results[f.id],uid));
+}
+
 export function headToHead(season,results,uid,opponent,now){
   const games=(season?.fixtures||[]).filter(f=>!f.playoff && [f.home,f.away].includes(uid) &&
     [f.home,f.away].includes(opponent) && matchState(f,results[f.id],now)==='past').sort((a,b)=>b.kickoff-a.kickoff);
   const record={w:0,d:0,l:0,latest:games[0]};
   for(const f of games){
-    const result=results[f.id],gap=(result.homeGoals-result.awayGoals)*(f.home===uid?1:-1);
-    record[gap>0?'w':gap<0?'l':'d']++;
+    const {outcome}=teamMatchResult(f,results[f.id],uid);
+    record[outcome==='승'?'w':outcome==='패'?'l':'d']++;
   }
   return record;
 }

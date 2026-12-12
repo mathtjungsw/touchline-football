@@ -1,6 +1,6 @@
 import {MENTALITIES,PASS_STYLES,TEAM_INSTRUCTIONS,teamInstructions} from './coaching.js';
-import {matchState} from './game.js';
 import {lineupSlots} from './formation.js';
+import {detailPosition} from './player-positions.js';
 
 const average=(players,skill)=>{
   const values=players.map(player=>player?.attributes?.[skill]).filter(Number.isFinite);
@@ -56,27 +56,89 @@ export function teamTacticalEffects(before,draft,cardFor){
 export function opponentAdvice(opponent,draft,cardFor){
   const opposition=lineupSlots(opponent);
   const own=lineupSlots(draft);
-  const central=opposition.filter(slot=>slot.pos!=='GK' && slot.y>=.43 && slot.x>.25 && slot.x<.75).length;
-  const flank=own.flatMap((slot,index)=>slot.pos!=='GK' && (slot.x<=.25 || slot.x>=.75) ? [cardFor(draft.ids[index])] : []);
-  const wideThreat=(average(flank,'crossing')||0)>=11 || (average(flank,'speed')||0)>=13;
-  const forwards=draft.ids.flatMap((id,index)=>own[index].pos==='FW' ? [cardFor(id)] : []);
-  if (central>=4 && wideThreat) return {tactic:'측면',instructions:{width:'넓게'},title:'측면 전개와 넓은 공격 폭',
-    reason:'상대가 수비·중원 중앙에 '+central+'명을 배치했고, 우리 측면에 크로스나 속도가 강한 선수가 있어요.',risk:'공을 잃으면 측면 복귀 거리가 길어져요.'};
-  if (opposition.filter(slot=>slot.pos!=='GK' && slot.y<.42).length>=4 && (average(forwards,'speed')||0)>=12) {
-    return {tactic:'역습',instructions:{transition:'대형 복귀'},title:'대형 복귀 후 역습',
-      reason:'상대 선수가 전방에 많이 배치돼 있어 공을 되찾은 뒤 빠른 공격수로 뒷공간을 볼 수 있어요.',risk:'상대가 뒤로 물러나면 전방에 달려들 공간이 줄어요.'};
+  const players=own.map((slot,index)=>({slot,card:cardFor(draft.ids[index])}));
+  const central=opposition.filter(slot=>slot.pos!=='GK' && slot.y>=.43 && !flankOf(slot)).length;
+  const choices=[];
+
+  for(const side of [-1,1]){
+    const sideName=side===-1?'왼쪽':'오른쪽', rivalSide=side===-1?'오른쪽':'왼쪽';
+    const cover=opposition.filter(slot=>flankOf(slot)===-side && slot.y>=.32).reduce((sum,slot)=>
+      sum+(slot.role==='오버래핑'?.4:slot.role==='수비 대기'?1.25:slot.pos==='DF'?1:.65),0);
+    if(cover>=1.5 || (!central && cover>=1))continue;
+    const attackers=players.filter(({slot,card})=>card?.attributes && flankOf(slot)===side && slot.role!=='수비 대기');
+    for(const {card} of attackers){
+      const {crossing=0,speed=0}=card.attributes;
+      const advantage=Math.max(crossing-12,speed-13);
+      if(advantage<0)continue;
+      const skill=crossing-12>=speed-13?'크로스 '+crossing:'스피드 '+speed;
+      choices.push({weight:2+advantage/2+(1.5-cover)+central*.18,tactic:'측면',instructions:{width:'넓게'},
+        title:sideName+' 측면 전개와 넓은 공격 폭',
+        reason:'상대 '+rivalSide+'의 수비 지원이 적어요. 우리 '+sideName+'의 '+(card.nameKo||'측면 선수')+'('+skill+')를 활용할 수 있어요.',
+        risk:'공을 잃으면 측면 복귀 거리가 길어져요.'});
+    }
   }
-  return {tactic:'균형',instructions:{width:'보통'},title:'균형 전개',
+
+  const front=opposition.filter(slot=>slot.y<.42).length;
+  const highLine=opponent.mentality==='공격적';
+  const speed=average(players.filter(({slot})=>slot.pos==='FW').map(({card})=>card),'speed');
+  if ((front>=4 || highLine) && speed>=12) {
+    const defenders=players.filter(({slot})=>slot.pos==='DF').map(({card})=>card);
+    const recovery=average(defenders,'speed');
+    const defensive=front>=4 && (defenders.length<5 || (recovery!==null && recovery<12));
+    choices.push({weight:2+Math.max(0,front-3)*.75+(highLine?1:0)+(speed-12)/2,tactic:'역습',
+      ...(defensive?{mentality:'수비적'}:{}),instructions:{transition:'대형 복귀'},
+      title:defensive?'수비적 대형 복귀 후 역습':'대형 복귀 후 역습',
+      reason:(highLine?'상대가 공격적으로 수비 라인을 올려요.':'상대가 앞쪽에 '+front+'명을 배치했어요.')+
+        ' 공을 되찾으면 공격수의 스피드 평균 '+rating(speed)+'로 뒷공간을 노릴 수 있어요.',
+      risk:'상대가 뒤로 물러나면 전방에서 달려들 공간이 줄어요.'});
+  }
+
+  const midfield=players.filter(({slot,card})=>slot.pos==='MF' && !flankOf(slot) && card?.attributes).map(({card})=>card);
+  const passing=average(midfield,'passing'), decision=average(midfield,'decisions');
+  if(teamInstructions(opponent).pressure==='전방' && midfield.length>=2 && passing>=13 && decision>=12){
+    choices.push({weight:3+(passing-13+decision-12)/2,tactic:'점유',instructions:{tempo:'보통'},
+      title:'티키타카로 전방 압박 통과',
+      reason:'상대가 전방부터 압박해요. 우리 중앙의 패스 '+rating(passing)+' · 판단력 '+rating(decision)+'으로 짧게 연결할 수 있어요.',
+      risk:'가까운 지원이 줄면 압박 속에서 패스가 끊길 수 있어요.'});
+  }
+  const recommendation=choices.sort((a,b)=>b.weight-a.weight)[0];
+  return recommendation || {tactic:'균형',instructions:{width:'보통'},title:'균형 전개',
     reason:'현재 배치의 중앙과 측면 중 한쪽에 전개를 집중할 근거가 충분하지 않아요.',risk:'경기 중 드러나는 상대 수비 간격에 맞춰 전개를 조정하세요.'};
 }
 
-export function opponentForm(season,results,uid,now){
-  return (season?.fixtures||[]).filter(f=>[f.home,f.away].includes(uid) && matchState(f,results[f.id],now)==='past')
-    .sort((a,b)=>b.kickoff-a.kickoff).slice(0,3).map(f=>{
-      const result=results[f.id], home=f.home===uid;
-      const scored=home ? result.homeGoals : result.awayGoals, allowed=home ? result.awayGoals : result.homeGoals;
-      const kicks=result.kicks, difference=scored-allowed || (kicks ? (home ? kicks[0]-kicks[1] : kicks[1]-kicks[0]) : 0);
-      return {opponent:home ? f.away : f.home, kickoff:f.kickoff, scored,allowed, outcome:difference>0?'승':difference<0?'패':'무'};
-    });
+const flankOf=slot=>slot.x<=.25?-1:slot.x>=.75?1:0;
+
+export function tacticalEdit(advice,draft,expanded=true){
+  const lineup={...draft}, changes=[];
+  if(draft.tactic!==advice.tactic){
+    lineup.tactic=advice.tactic;
+    changes.push('패스 전개 '+passNames[advice.tactic]);
+  }
+  if(advice.mentality && (draft.mentality||'균형')!==advice.mentality){
+    lineup.mentality=advice.mentality;
+    changes.push('공격 성향 '+advice.mentality);
+  }
+  const previous=teamInstructions(draft);
+  if(expanded)for(const [key,value] of Object.entries(advice.instructions)){
+    if(previous[key]===value)continue;
+    lineup.instructions={...lineup.instructions,[key]:value};
+    changes.push(TEAM_INSTRUCTIONS[key].label+' '+value);
+  }
+  return {lineup,changes};
+}
+
+export function teamAnalysis(draft,cardFor){
+  const players=lineupSlots(draft).map((slot,index)=>({slot,card:cardFor(draft.ids[index])}));
+  const insight=(label,unit,include,skill)=>{
+    const group=players.filter(({slot})=>include(slot)).map(({card})=>card);
+    const value=average(group,skill);
+    return {label,unit,skill,value};
+  };
+  return [
+    insight('중원 연결','CM·CDM',slot=>['CM','CDM'].includes(detailPosition(slot)),'passing'),
+    insight('측면 전개','측면 선수',slot=>!!flankOf(slot) && slot.role!=='수비 대기','crossing'),
+    insight('수비 복귀','수비수',slot=>slot.pos==='DF','speed'),
+    insight('전방 마무리','공격수',slot=>slot.pos==='FW','finishing'),
+  ];
 }
 
