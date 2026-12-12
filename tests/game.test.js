@@ -475,9 +475,9 @@ test('new regular schedules respect kickoff hours and home/away caps at every ro
   assert.equal(nextOnlineSlot(opening-1),opening);
   assert.equal(nextOnlineSlot(Date.parse('2026-12-07T22:00:00+09:00')),opening+86400000);
   assert.equal(regularSlot(newOnlineSeason(2,opening-1,opening),{a:member(opening-5),b:member(opening)}),opening+3600000);
-  for (let count=2;count<=8;count++) {
+  for (const [number,perVenue] of [[1,2],[2,1]]) for (let count=2;count<=8;count++) {
     const members=Object.fromEntries(teams.slice(0,count).map(team=>[team.id,member(opening-1)]));
-    let season=newOnlineSeason(2,opening-1,opening);
+    let season=newOnlineSeason(number,opening-1,opening);
     for (let index=0;index<32 && !season.regularEnd;index++) {
       const plan=planRegularRound(season,members);
       assert(plan,'The remaining matches are schedulable');
@@ -486,11 +486,11 @@ test('new regular schedules respect kickoff hours and home/away caps at every ro
       season={...season,...plan};
     }
     assert(season.regularEnd);
-    assert.equal(season.fixtures.length,count*(count-1)*2);
+    assert.equal(season.fixtures.length,count*(count-1)*perVenue);
     assert.equal(season.requiredPlayed,season.fixtures.length);
-    assert(Object.values(season.counts).every(([home,away])=>home===2*(count-1) && away===2*(count-1)));
+    assert(Object.values(season.counts).every(([home,away])=>home===perVenue*(count-1) && away===perVenue*(count-1)));
     for (const home of Object.keys(members)) {
-      for (const away of Object.keys(members).filter(id=>id!==home)) assert.equal(season.pairCounts[home][away],2);
+      for (const away of Object.keys(members).filter(id=>id!==home)) assert.equal(season.pairCounts[home][away],perVenue);
     }
   }
 });
@@ -500,14 +500,14 @@ test('late joining teams can reach the playoffs with fewer regular games',()=>{
   const member=at=>({at:{toMillis:()=>at}});
   const roster={t0:member(opening-1),t1:member(opening-1)};
   let season=newOnlineSeason(2,opening-1,opening);
-  for (let round=0;round<3;round++) season={...season,...planRegularRound(season,roster)};
+  season={...season,...planRegularRound(season,roster)};
   const late={...roster,t2:member(season.nextAt-1)};
   const next=planRegularRound(season,late);
   assert(next.roundFixtures.some(game=>game.home==='t2' || game.away==='t2'));
   season={...season,...next,...planRegularRound({...season,...next},late),pending:0};
-  assert.equal(season.requiredPlayed,4);
-  assert.equal(season.pairCounts.t0.t1,2);
-  assert.equal(season.pairCounts.t1.t0,2);
+  assert.equal(season.requiredPlayed,2);
+  assert.equal(season.pairCounts.t0.t1,1);
+  assert.equal(season.pairCounts.t1.t0,1);
   assert.equal(season.counts.t2.reduce((sum,count)=>sum+count,0),1);
   const finalTeams=teams.slice(0,4);
   const results=Object.fromEntries(season.fixtures.map(f=>[f.id,{...f,homeGoals:0,awayGoals:0}]));

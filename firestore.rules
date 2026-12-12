@@ -8,8 +8,8 @@
 // firstLoginPackIds lists the pre-sealed first-login packs on each invite. Pack receipts persist after opening.
 // Economy wallets and request status are club-private. A direct sale binds club, wallet,
 // training cleanup, request progress and an immutable per-batch ledger receipt.
-// A point-pack purchase advances the invite's admin-prepared stock, charges the wallet,
-// grants the next sealed pack and creates a unique private wallet receipt in one commit.
+// A point purchase binds the sealed pack to a wallet debit and its unique receipt.
+// Device upgrades bind the wallet, the private receipt and any changed match projection.
 // The current FA market and completed auctions are member-readable; open bid amounts stay in each wallet.
 // Economy match queues contain immutable requests for a scheduled engine 5 fixture.
 // The trusted verifier pins matchInputs; a member can offer one bounded matchCandidate for it.
@@ -158,6 +158,47 @@ service cloud.firestore {
       let rounds = s.roundFixtures;
       return s.pending==0 || (saleFixtureReady(uid,sid,rounds,0) && saleFixtureReady(uid,sid,rounds,1) &&
         saleFixtureReady(uid,sid,rounds,2) && saleFixtureReady(uid,sid,rounds,3));
+    }
+    function upgradeProof(uid) {
+      let id=getAfter(wallet(uid)).data.ledger[0].id;
+      return getAfter(saleReceipt(uid,id)).data;
+    }
+    function upgradeSummary(r) {
+      return {'kind':'upgrade','id':r.id,'label':'선수 카드 강화 도전','at':r.at,'delta':r.delta,'available':r.available};
+    }
+    function upgradeCardState(old,c,r) {
+      let previous=old.players.get(r.card,{'remaining':30,'level':0,'failures':0});
+      let next={
+        'remaining':previous.remaining,
+        'level':previous.level+(r.outcome=='success' ? 1 : 0),
+        'failures':previous.failures+(r.outcome=='success' ? 0 : 1)
+      };
+      return previous.level==r.level && previous.failures==r.failures &&
+        c.players.diff(old.players).affectedKeys().hasOnly([r.card]) &&
+        (r.outcome=='destroyed' ? !(r.card in c.players) && !(r.card in getAfter(club(request.auth.uid)).data.owned) :
+          c.players.get(r.card,null)==next);
+    }
+    function validUpgradeWallet(uid,old,c) {
+      let r=upgradeProof(uid);
+      let cfg=config();
+      let s=get(seasonDoc(cfg.seasonId)).data;
+      let recent=old.ledger.size()>19 ? old.ledger[0:19] : old.ledger;
+      let held=old.bids.get('1',{}).get('amount',0)+old.bids.get('2',{}).get('amount',0);
+      return cfg.get('browserUpgrades',false) && cfg.get('deviceGames',false) && s.engine=='5' &&
+        s.get('closedAt',0)==0 && saleLineupReady(uid,cfg.seasonId,s) &&
+        (!exists(book(uid)) || get(book(uid)).data.seq<=old.get('gameSeq',0)) &&
+        r.kind=='upgrade' && r.committed==request.time && c.balance==old.balance+r.delta &&
+        c.balance-held==r.available && r.available>=0 &&
+        c.ledger==[upgradeSummary(r)].concat(recent) && upgradeCardState(old,c,r) &&
+        (r.outcome=='failure' ||
+          getAfter(/databases/$(db)/documents/matchBooks/$(uid)/source/current).data.at==request.time);
+    }
+    function validUpgradeDrop(uid,old,c) {
+      let r=upgradeProof(uid);
+      return r.kind=='upgrade' && r.committed==request.time && r.outcome=='destroyed' &&
+        r.card in old.owned && c.owned.size()==old.owned.size()-1 &&
+        c.owned.toSet()==old.owned.toSet().difference([r.card].toSet()) &&
+        !existsAfter(training(uid,r.card));
     }
     function validSaleClub(uid,old,c,r) {
       let sid = config().seasonId;
@@ -400,14 +441,14 @@ service cloud.firestore {
       let dayTime=(old.closedAt+32400000)%86400000;
       let top=old.closedAt-old.closedAt%3600000;
       return c.previousId==config().seasonId && old.closedAt==c.openedAt && c.number==old.number+1 && sid=='s'+string(c.number) &&
-        c.id==sid && c.engine=='5' && c.rolling==true && c.seed==c.openedAt && c.format==3 &&
+        c.id==sid && c.engine=='5' && c.rolling==true && c.seed==c.openedAt && c.format==3 && c.gamesPerVenue==1 &&
         opening==(dayTime<28800000 ? old.closedAt-dayTime+28800000 : dayTime>=79200000 ? old.closedAt-dayTime+115200000 : top+3600000) && c.nextAt==opening && c.lineupEffectiveAt==opening &&
         c.phase=='regular' && c.published==0 && c.counts=={} && c.pairCounts=={} && c.requiredPlayed==0 &&
         c.champion=='' && c.playoff==0 && c.regularEnd==0 && c.pending==0 && c.lastSavedMatch=='' &&
         c.fixtures==[] && c.byMatch=={} && c.byeSlots==[] && c.founders==[] && c.roundFixtures==[] && c.activeIds==[] && c.seeds==[] &&
         c.carriedLineups is map && c.carriedLineups.size()<=8 && c.keys().hasOnly(['id','number','format','engine','seed','rolling',
           'openedAt','firstKickoff','nextAt','phase','published','founders','counts','fixtures','byMatch','byeSlots','regularEnd','pending',
-          'lastSavedMatch','roundFixtures','activeIds','seeds','playoff','champion','pairCounts','requiredPlayed','lineupEffectiveAt','carriedLineups','previousId','movementVersion','tableFormat','regularGames']) && c.get('movementVersion',1) in [1,2] && (c.get('tableFormat',1) in [1,2]) && c.get('regularGames',{})=={} && (c.get('tableFormat',1)!=2 || c.regularGames=={}) &&
+          'lastSavedMatch','roundFixtures','activeIds','seeds','playoff','champion','pairCounts','requiredPlayed','gamesPerVenue','lineupEffectiveAt','carriedLineups','previousId','movementVersion','tableFormat','regularGames']) && c.get('movementVersion',1) in [1,2] && (c.get('tableFormat',1) in [1,2]) && c.get('regularGames',{})=={} && (c.get('tableFormat',1)!=2 || c.regularGames=={}) &&
         getAfter(/databases/$(db)/documents/system/league).data.seasonId==sid;
     }
     function advanceDevicePointer(old,c){
@@ -449,9 +490,13 @@ service cloud.firestore {
       allow create: if own(uid) && 'paidGameSeq' in request.resource.data && deviceReward(uid,emptyWallet(),request.resource.data);
       allow update: if own(uid) && changes(['gameSeq','paidGameSeq','players','ledger','balance']) && request.resource.data.get('paidGameSeq',0)>resource.data.get('paidGameSeq',0) && deviceReward(uid,resource.data,request.resource.data);
       allow get: if own(uid) && member();
-      allow update: if own(uid) && changes(['balance','ledger']) && pointWallet(uid,resource.data,request.resource.data);
-      allow create: if own(uid) && validSaleWallet(uid,emptyWallet(),request.resource.data,saleProof(uid));
-      allow update: if own(uid) && changes(['balance','players','ledger']) &&
+      allow update: if own(uid) && request.resource.data.ledger[0].kind=='pack' && changes(['balance','ledger']) &&
+        pointWallet(uid,resource.data,request.resource.data);
+      allow update: if own(uid) && request.resource.data.ledger[0].kind=='upgrade' && changes(['balance','ledger','players']) &&
+        validUpgradeWallet(uid,resource.data,request.resource.data);
+      allow create: if own(uid) && request.resource.data.ledger[0].kind=='sell' &&
+        validSaleWallet(uid,emptyWallet(),request.resource.data,saleProof(uid));
+      allow update: if own(uid) && request.resource.data.ledger[0].kind=='sell' && changes(['balance','players','ledger']) &&
         validSaleWallet(uid,resource.data,request.resource.data,saleProof(uid));
       match /ledger/{id} {
         allow create: if own(uid) && request.resource.data.kind=='season' && id.matches('s[0-9]{1,7}') && request.resource.data.id==id &&
@@ -466,6 +511,25 @@ service cloud.firestore {
             c.id==id && c.label=='경기 보상' && c.at is int && c.at<=clockMs()+5000 && c.available==w.balance-w.bids.get('1',{}).get('amount',0)-w.bids.get('2',{}).get('amount',0) && w.ledger[0]==c;
         }
         allow create: if own(uid) && request.resource.data.kind=='pack' && packsOpen() && validPackPurchase(uid,id,request.resource.data);
+        function validUpgradeEntry(r) {
+          let release=config().get('catalogRelease','');
+          let tier=release=='' ? get(/databases/$(db)/documents/system/cardTiers).data.cards.get(r.card,'') : releaseTier(release,r.card);
+          let limit={'C':2,'B':3,'A':4,'S':5}.get(tier,0);
+          let danger=r.failures+1==limit;
+          let busy=exists(workshop(uid)) && r.card in get(workshop(uid)).data.slots;
+          let now=clockMs();
+          return r.keys().hasOnly(['kind','id','label','at','delta','available','card','outcome','level','failures','confirmed','committed']) &&
+            r.id==id && id.matches('[a-f0-9-]{36}') && r.committed==request.time && r.label=='선수 카드 강화 도전' &&
+            r.at is int && r.at>=now-30000 && r.at<=now+5000 &&
+            r.level is int && r.level>=0 && r.level<5 && r.delta==-[12,20,30,45,65][r.level] &&
+            r.failures is int && r.failures>=0 && r.failures<limit && r.confirmed==danger &&
+            (r.outcome=='success' || r.outcome==(danger ? 'destroyed' : 'failure')) &&
+            r.card in get(club(uid)).data.owned && !busy &&
+            (!exists(economyRequest(uid)) || get(economyRequest(uid)).data.status!='pending') &&
+            getAfter(wallet(uid)).data.ledger[0].id==id &&
+            getAfter(wallet(uid)).data.balance==get(wallet(uid)).data.balance+r.delta;
+        }
+        allow create: if own(uid) && request.resource.data.kind=='upgrade' && validUpgradeEntry(request.resource.data);
         function validReceipt(r) {
           let pending = get(economyRequest(uid)).data;
           let old = exists(wallet(uid)) ? get(wallet(uid)).data : emptyWallet();
@@ -481,7 +545,7 @@ service cloud.firestore {
         }
         allow get: if own(uid) && member();
         allow list: if own(uid) && member() && request.query.limit>0 && request.query.limit<=20;
-        allow create: if own(uid) && validReceipt(request.resource.data);
+        allow create: if own(uid) && request.resource.data.kind=='sell' && validReceipt(request.resource.data);
       }
     }
     match /economyRequests/{uid} {
@@ -496,6 +560,7 @@ service cloud.firestore {
           requestFields(c) &&
           c.id is string && c.id.matches('[a-f0-9-]{36}') &&
           c.kind in ['renew','upgrade','sell','pack','bid','cancelBid'] &&
+          (c.kind!='upgrade' || !config().get('browserUpgrades',false)) &&
           (c.kind!='pack' || packsOpen()) &&
           c.key is string && c.key.size()<=60 && c.keys is list && c.keys.size()<=6000 &&
           c.keys.size()==c.keys.toSet().size() && c.amount is int && c.amount>=0 && c.amount<=10000000 &&
@@ -740,6 +805,9 @@ service cloud.firestore {
               (canCancel(resource.data,request.resource.data) || canClaim(resource.data,request.resource.data)) :
               canStart(resource.data,request.resource.data)));
         allow delete: if own(uid) && saleProof(uid).committed==request.time && id in saleProof(uid).keys;
+        allow delete: if own(uid) && upgradeProof(uid).committed==request.time && upgradeProof(uid).kind=='upgrade' &&
+          upgradeProof(uid).outcome=='destroyed' && upgradeProof(uid).card==id &&
+          !(id in getAfter(club(uid)).data.owned);
       }
     }
     match /awardClaims/{uid}/cards/{key} {
@@ -917,6 +985,7 @@ service cloud.firestore {
       allow get: if own(uid) || operator() || (member() && contractsEnabled());
       allow create: if own(uid) && initial(request.resource.data);
       allow update: if own(uid) && changes(['lastShopId','pastPacks']) && pointClub(uid,resource.data,request.resource.data);
+      allow update: if own(uid) && changes(['owned']) && validUpgradeDrop(uid,resource.data,request.resource.data);
       allow update: if own(uid) && changes(['owned','lastCardSale']) &&
         validSaleClub(uid,resource.data,request.resource.data,saleProof(uid)) && publishedChange(uid,resource.data,request.resource.data);
       allow update: if own(uid) && (
@@ -1132,7 +1201,7 @@ service cloud.firestore {
         let previous = old.pairCounts.get(f.home,{});
         let updated = c.pairCounts[f.home];
         let games = previous.get(f.away,0);
-        return games<2 && updated[f.away]==games+1 && updated.diff(previous).affectedKeys()==[f.away].toSet() &&
+        return games<old.get('gamesPerVenue',2) && updated[f.away]==games+1 && updated.diff(previous).affectedKeys()==[f.away].toSet() &&
           f.required==(f.home in c.founders && f.away in c.founders);
       }
       function opponentAccounting(c,old,at) {
@@ -1142,7 +1211,7 @@ service cloud.firestore {
           .concat(n>2 ? [c.activeIds[4]] : []).concat(n>3 ? [c.activeIds[6]] : []);
         let required = (games[0].required ? 1 : 0) + (n>1 && games[1].required ? 1 : 0) +
           (n>2 && games[2].required ? 1 : 0) + (n>3 && games[3].required ? 1 : 0);
-        let target = 2*c.founders.size()*(c.founders.size()-1);
+        let target = old.get('gamesPerVenue',2)*c.founders.size()*(c.founders.size()-1);
         return c.pairCounts.diff(old.pairCounts).affectedKeys()==hosts.toSet() &&
           c.requiredPlayed==old.requiredPlayed+required && c.requiredPlayed<=target &&
           c.regularEnd==(c.requiredPlayed==target ? at+120000 : 0);

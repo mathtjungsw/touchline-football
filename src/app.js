@@ -723,6 +723,12 @@ function renderRoster() {
   q('[data-action=money-resume-sale]').hidden=!salePending;
   q('#tl-sale-progress').hidden=!salePending;
   q('#tl-sale-progress').textContent=salePending ? '판매 처리 중 · '+trade.processed+' / '+trade.keys.length+'장 완료' : '';
+  const upgradeStatus=state.economy?.upgradeStatus;
+  q('#tl-upgrade-status').hidden=!upgradeStatus;
+  q('#tl-upgrade-status').textContent=upgradeStatus||'';
+  const resumeUpgrade=q('[data-action=money-resume-upgrade]');
+  resumeUpgrade.hidden=!state.economy?.upgradePending;
+  resumeUpgrade.disabled=!!state.economy?.upgrading;
   q('#tl-contract-status').textContent=state.economy?'선수 정보에서 남은 계약, 연장, 강화를 확인하세요.':state.contractsAt?'시험 중인 선수 계약 · 각 카드 뒷면에서 만료일을 확인할 수 있습니다.':
     '테스트 운영 중에는 모든 선수가 무기계약입니다.';
   q('#tl-photo-credits').innerHTML=cardView?photoCredits(list):'';

@@ -137,7 +137,7 @@ async function finalCredits(db,seasonRef,now) {
   });
 }
 
-async function playerRequest(db,job,seasonRef,config,now,expectedPackId) {
+async function playerRequest(db,job,seasonRef,config,now,expected) {
   const marketRef=db.doc('system/faMarket');
   const uid=job.id;
   const seed=initialRandom();
@@ -147,7 +147,7 @@ async function playerRequest(db,job,seasonRef,config,now,expectedPackId) {
       tx.get(marketRef),tx.get(seasonRef),
     ]);
     const request=entry.data(), season=seasonDoc.data();
-    if (expectedPackId && (request?.id!==expectedPackId || request.kind!=='pack')) return;
+    if(expected && (request?.id!==expected.id || request.kind!==expected.kind))return;
     if (request?.status!=='pending' || request.route==='direct' || !club.exists ||
         season?.engine!==POSITION_ENGINE_VERSION || season.closedAt) return;
     const receipt=db.doc('economyReceipts/'+uid+'_'+request.id);
@@ -279,8 +279,30 @@ async function marketTick(db,config,active,now) {
 export async function finishPendingPacks(db,config) {
   const jobs=await db.collection('economyRequests').where('status','==','pending').get();
   for (const job of jobs.docs.filter(row=>row.get('kind')==='pack')) {
-    await playerRequest(db,job,db.doc('seasons/'+config.seasonId),config,Date.now(),job.get('id'));
+    await playerRequest(db,job,db.doc('seasons/'+config.seasonId),config,Date.now(),{id:job.get('id'),kind:'pack'});
   }
+}
+
+export async function configureBrowserUpgrades(db,enabled){
+  const settings=db.doc('system/league'),pending=db.collection('economyRequests').where('status','==','pending');
+  const config=(await settings.get()).data();
+  if(enabled){
+    if(!config?.deviceGames || !config.seasonId)throw Error('기기 정산이 활성화된 리그를 지정해 주세요.');
+    const season=db.doc('seasons/'+config.seasonId);
+    for(const job of (await pending.get()).docs.filter(row=>row.get('kind')==='upgrade')){
+      const now=Date.now();
+      await catchUpWallet(db,job.id,now);
+      await playerRequest(db,job,season,config,now,{id:job.get('id'),kind:'upgrade'});
+    }
+  }
+  return db.runTransaction(async tx=>{
+    const current=(await tx.get(settings)).data();
+    if(enabled && (current?.seasonId!==config.seasonId || !current.deviceGames ||
+        (await tx.get(pending)).docs.some(job=>job.get('kind')==='upgrade')))
+      throw Error('기존 강화 요청이 끝난 뒤 다시 적용해 주세요.');
+    if(current.browserUpgrades!==enabled)tx.update(settings,{browserUpgrades:enabled});
+    return enabled;
+  });
 }
 
 export async function tickEconomy(db,config,now=Date.now()) {

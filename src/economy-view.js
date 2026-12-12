@@ -112,7 +112,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
       button('renew','연장',id,true,locked||current.remaining>CONTRACT_STEP||spendable(wallet())<price)+'</div>'+
       (current.level<UPGRADE_COST.length?'<div><div class="tl-split"><span>'+(current.level+1)+'강 도전 · '+
         UPGRADE_CHANCE[current.level]+'% · '+points(UPGRADE_COST[current.level])+'</span>'+
-        button('upgrade','강화',id,true,training||locked||spendable(wallet())<UPGRADE_COST[current.level])+'</div>'+
+        button('upgrade','강화',id,true,training||locked||money()?.upgradePending||spendable(wallet())<UPGRADE_COST[current.level])+'</div>'+
         (training?'<p class="tl-quiet">훈련을 완료하거나 취소하면 강화할 수 있습니다.</p>':'')+
         (endangered?'<p class="tl-status">다음 실패 시 카드가 소멸합니다.</p>':'')+'</div>':'<p>최대 강화에 도달했습니다.</p>')+'</div>');
   }
@@ -177,6 +177,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     switch (action) {
       case 'sale': showSale(); break;
       case 'resume-sale': store.resumeDirectSale?.(); break;
+      case 'resume-upgrade': store.resumeUpgrade?.(); break;
       case 'select-sale': {
         const allowed=new Set(allowedSales());
         for (const card of saleSearch()) if (allowed.has(card.id) && selected.size<SALE_LIMIT) selected.add(card.id);
@@ -204,8 +205,10 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
         const danger=current.failures+1>=FAILURE_LIMIT[card.tier];
         confirm('선수 강화','<p>'+escape(card.nameKo)+' · '+current.level+'강 → '+(current.level+1)+'강</p>'+
           '<p>성공률 '+UPGRADE_CHANCE[current.level]+'% · '+points(UPGRADE_COST[current.level])+' 소모</p>'+
+          '<p class="tl-quiet">누적 실패 '+current.failures+'/'+FAILURE_LIMIT[card.tier]+'회 · 도전 후 사용 가능 '+
+          points(spendable(wallet())-UPGRADE_COST[current.level])+'</p>'+
           (danger?'<p class="tl-status">이번 강화에 실패하면 선수 카드가 사라집니다.</p>':''),
-          {kind:'upgrade',key:id,amount:current.level,confirmed:danger},'강화 도전');
+          {kind:'upgrade',key:id,amount:current.level,failures:current.failures,confirmed:danger},'강화 도전');
         break;
       }
       case 'commit': if (proposal) void send(proposal); break;

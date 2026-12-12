@@ -13,7 +13,7 @@ import {matchRewardIds} from '../src/earned-rewards.js';
 import {activateRewards,prepareOutstandingGiftPacks,refillGiftStock,refillEarnedPacks,stageRewards} from './rewards.mjs';
 import {enableDeviceGames} from './device-games.mjs';
 import {drawStarterSquad} from '../src/starter-squad.js';
-import {finishPendingPacks,tickEconomy} from './economy.mjs';
+import {configureBrowserUpgrades,finishPendingPacks,tickEconomy} from './economy.mjs';
 import {activateCardRelease,stageCardRelease,stageSeasonRegistry} from './card-release.mjs';
 import {finishMatchdayRollout,prepareDecemberSeason} from './matchday-rollout.mjs';
 import {resetOpeningSquads} from './opening-reset.mjs';
@@ -586,6 +586,7 @@ try {
     console.log(JSON.stringify(outcome));
   }
   else if (command==='browser-sales') await configureBrowserSales();
+  else if (command==='browser-upgrades') console.log({browserUpgrades:await configureBrowserUpgrades(db,!argv.includes('--disable'))});
   else if (command==='browser-packs') {
     const config=(await system.get()).data();
     if (!argv.includes('--disable')) {

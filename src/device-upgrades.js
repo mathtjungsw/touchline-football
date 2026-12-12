@@ -1,0 +1,65 @@
+import {collection,doc,getDocFromServer,runTransaction,serverTimestamp} from 'firebase/firestore';
+import {applyEconomyRequest,blankWallet,condition} from './economy.js';
+import {writeMatchProjection} from './device-settlement.js';
+
+const rejected=message=>Object.assign(new Error(message),{upgradeRejected:true});
+
+export function upgradeMessage(r){
+  const outcome=r.outcome==='success'?'강화 성공 · '+(r.level+1)+'강':
+    r.outcome==='destroyed'?'강화 실패 · 카드 소멸':'강화 실패 · 누적 '+(r.failures+1)+'회';
+  return outcome+' · '+(-r.delta)+'P 사용 · 잔액 '+r.available+'P';
+}
+
+export function settleDeviceUpgrade(db,{uid,seasonId,intent,cards,clock,isCurrent=()=>true}){
+  const wallet=doc(db,'wallets',uid),club=doc(db,'clubs',uid),root=doc(db,'seasons',seasonId);
+  const book=doc(db,'matchBooks',uid),staff=doc(db,'workshops',uid);
+  const receipt=doc(wallet,'ledger',intent.id),card=intent.key;
+  return runTransaction(db,async tx=>{
+    const saved=await tx.get(receipt);
+    if(saved.exists())return {receipt:saved.data()};
+    if(!isCurrent())throw rejected('구단이 변경됐습니다.');
+    const [team,funds,season,head,workshop,job]=await Promise.all([
+      tx.get(club),tx.get(wallet),tx.get(root),tx.get(book),tx.get(staff),tx.get(doc(db,'economyRequests',uid)),
+    ]);
+    const account=funds.data()||blankWallet(),profile=team.data(),active=season.data();
+    const now=Math.floor(clock());
+    if(!profile || active?.engine!=='5' || active.closedAt)throw rejected('현재 시즌을 다시 확인해 주세요.');
+    if(job.data()?.status==='pending')return {waiting:'처리 중인 거래가 끝나면 같은 강화를 이어갑니다.'};
+    const game=active.roundFixtures?.find(f=>!f.cancelled && f.kickoff<=now && (f.home===uid || f.away===uid));
+    if(active.pending>0 && game && !(await tx.get(doc(root,'results',game.id))).exists())
+      return {waiting:'경기 정산이 끝나면 같은 강화를 이어갑니다.'};
+    if((head.data()?.seq||0)>(account.gameSeq||0))return {waiting:'출전 기록을 반영한 뒤 강화를 이어갑니다.'};
+    const before=condition(account,card);
+    if(before.level!==intent.amount || before.failures!==intent.failures)throw rejected('선수의 강화 상태가 바뀌었습니다. 다시 확인해 주세요.');
+    let outcome;
+    try {
+      const result=applyEconomyRequest({
+        request:intent,club:profile,wallet:account,cards,now,
+        random:()=>intent.roll,protectedIds:workshop.data()?.slots||[],
+      });
+      outcome=result.removed?.length?'destroyed':condition(account,card).level>before.level?'success':'failure';
+    } catch(error){throw rejected(error.message);}
+    const history=outcome==='destroyed'?await tx.get(doc(staff,'players',card)):null;
+    if(!isCurrent())throw rejected('구단이 변경됐습니다.');
+    const summary={...account.ledger[0],label:'선수 카드 강화 도전'};
+    const row={...summary,card,outcome,level:before.level,failures:before.failures,
+      confirmed:intent.confirmed,committed:serverTimestamp()};
+    tx.set(receipt,row);
+    tx.update(wallet,{balance:account.balance,players:account.players,ledger:[summary,...account.ledger.slice(1,20)]});
+    if(outcome!=='failure')writeMatchProjection(db,tx,uid,profile.owned,account);
+    if(outcome==='destroyed'){
+      tx.update(club,{owned:profile.owned});
+      if(history?.exists()){
+        const stamps=history.data().stamps||{};
+        if(Object.keys(stamps).length)tx.set(doc(collection(book,'departures'),intent.id),{card,stamps,at:serverTimestamp()});
+        tx.delete(history.ref);
+      }
+    }
+    return {receipt:row};
+  }).catch(async error=>{
+    if(error.code!=='permission-denied')throw error;
+    const saved=await getDocFromServer(receipt);
+    if(saved.exists())return {receipt:saved.data()};
+    throw error;
+  });
+}

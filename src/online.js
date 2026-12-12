@@ -28,6 +28,7 @@ import {archivedClub,archivedSeason,redeemSeasonAward,rollDeviceSeason} from './
 import {seasonPrizes} from './season-prizes.js';
 import {collectGameCredits,settleDeviceGame,writeMatchProjection} from './device-settlement.js';
 import {buyPointPack} from './point-packs.js';
+import {settleDeviceUpgrade,upgradeMessage} from './device-upgrades.js';
 import {compactMatchResult,runPreparedMatch} from './browser-match.js';
 import {readLocal,writeLocal,resultStore,withLocalTurn} from './match-sync.js';
 
@@ -179,6 +180,55 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     if (config?.browserPacks && season && profile) purchase()?.catch(()=>{});
   }
   globalThis.addEventListener?.('online',recoverPurchase);
+  let upgradeWork,upgradeStatus='';
+  const upgradeKey=()=>scope()+'/upgrade';
+  function upgrade(action) {
+    const uid=activeUid(),seasonId=season?.id;
+    if(!uid || !profile || !seasonId || !config?.browserUpgrades || !config.deviceGames)return;
+    const key=upgradeKey();
+    let intent=readLocal(key);
+    if(action && intent && intent.key!==action.key)throw Error('처리 중인 강화를 먼저 확인해 주세요.');
+    if(upgradeWork?.uid===uid)return upgradeWork.promise;
+    if(!intent && !action)return;
+    if(!intent){
+      intent={...action,id:crypto.randomUUID(),roll:crypto.getRandomValues(new Uint32Array(1))[0]/0x1_0000_0000};
+      writeLocal(key,intent);
+    }
+    if(globalThis.navigator?.onLine===false){
+      upgradeStatus='연결 후 같은 강화를 다시 확인합니다.';
+      publish();
+      return Promise.resolve(upgradeStatus);
+    }
+    const task={uid};
+    const isCurrent=()=>activeUid()===uid && season?.id===seasonId && upgradeWork===task;
+    const clear=()=>{if(readLocal(key)?.id===intent.id)writeLocal(key,null);};
+    upgradeWork=task;
+    upgradeStatus='강화 결과 확인 중';
+    task.promise=(async()=>{
+      try{
+        if(!clockReady || performance.now()-syncAt>TIME_VALID_MS)await syncClock();
+        await credits(true);
+        await loadSummaries([intent.key]);
+        if(!isCurrent())return;
+        const result=await timeout(settleDeviceUpgrade(db,{uid,seasonId,intent,cards,clock:now,isCurrent}));
+        if(result.receipt)clear();
+        if(isCurrent())upgradeStatus=result.waiting||upgradeMessage(result.receipt);
+      }catch(error){
+        if(error.upgradeRejected && isCurrent())clear();
+        if(isCurrent())upgradeStatus=error.upgradeRejected?error.message:
+          '강화 결과를 확인하지 못했습니다. 이어서 강화를 눌러 같은 요청을 확인해 주세요.';
+        if(!error.upgradeRejected)console.warn('강화 결과 확인 실패',error.code||error.message);
+      }finally{
+        if(upgradeWork===task)upgradeWork=undefined;
+        if(activeUid()===uid)publish();
+      }
+      return activeUid()===uid?upgradeStatus:undefined;
+    })();
+    publish();
+    return task.promise;
+  }
+  const recoverUpgrade=()=>void upgrade();
+  globalThis.addEventListener?.('online',recoverUpgrade);
   const queued=new Set();
   const candidates=new Set();
   let matchInputs={}, matchInputStop;
@@ -306,7 +356,8 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       firstLoginPackIds:config?.firstLoginPackIds||[],
       titleCounts:config?.titleCounts || {},
       economy:season?.engine===POSITION_ENGINE_VERSION ? {wallet:economyWallet||blankWallet(),market:economyMarket,request:economyRequest,
-        packStatus,purchasing:purchases.has(activeUid())} : null,
+        packStatus,purchasing:purchases.has(activeUid()),upgradeStatus,
+        upgradePending:!!config?.browserUpgrades && !!readLocal(upgradeKey()),upgrading:upgradeWork?.uid===activeUid() && !!upgradeWork} : null,
       needsLogin:!activeUid() && !loading, waiting:!!profile && !display?.teams?.some(team=>team.id===activeUid()),
       archives:season ? Array.from({length:season.number-1},(_,i)=>({id:'s'+(season.number-i-1),number:season.number-i-1})) : [],
     });
@@ -377,6 +428,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       recoverPurchase();
       publish();
       resumeDirectSale();
+      recoverUpgrade();
     },failed),()=>legacyStop?.());
     seasonSubscriptions.push(onSnapshot(query(entries(id,activeUid()),orderBy('at','desc'),limit(1)),snap=>{
       const latest=snap.docs[0]?.data();
@@ -444,6 +496,8 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     economyWallet=economyMarket=economyRequest=undefined;
     directWork=undefined;
     packStatus='';
+    upgradeWork=undefined;
+    upgradeStatus='';
     economyBound=false;
     queued.clear();
     profile = config = undefined;
@@ -465,17 +519,19 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       }
       if (!profile || !config?.economySeason || economyBound) return;
       economyBound=true;
-      subscriptions.push(onSnapshot(doc(db,'wallets',user.uid),snap=>{economyWallet=snap.data();watchDetails(); publish();resumeDirectSale();},failed));
+      subscriptions.push(onSnapshot(doc(db,'wallets',user.uid),snap=>{economyWallet=snap.data();watchDetails(); publish();resumeDirectSale();recoverUpgrade();},failed));
       subscriptions.push(onSnapshot(doc(db,'economyRequests',user.uid),snap=>{
         economyRequest=snap.data();watchDetails();
         publish();
         resumeDirectSale();
+        recoverUpgrade();
       },failed));
       watchDetails();
     };
     subscriptions.push(onSnapshot(clubRef(),snap=>{
       profile = snap.data();watchDetails();
       recoverPurchase();
+      recoverUpgrade();
       watchEconomy();
       syncRosterSubscription();
       syncSeasonSubscription();
@@ -489,6 +545,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       if (!config) error = '아직 서버에 리그 설정이 없습니다.';
       configRead = true;
       ready();
+      recoverUpgrade();
     },failed));
     watchDetails();
     syncClock().catch(()=>{});
@@ -674,11 +731,13 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
   return {
     setView(page){view=page;watchDetails();},
     resumeDirectSale,
+    resumeUpgrade:recoverUpgrade,
     readGrantNotices:()=>timeout(readGrantNotices(db,activeUid())),
     acknowledgeGrantNotices:notice=>timeout(acknowledgeGrantNotices(db,activeUid(),notice)),
     async economyAction(action) {
       if(action.kind==='pack' && config?.packsPaused)throw Error('카드팩 구매가 일시 중지되었습니다.');
       if (season?.engine!==POSITION_ENGINE_VERSION) throw new Error('구단 포인트 기능은 새 시즌부터 이용할 수 있습니다.');
+      if(action.kind==='upgrade' && config?.browserUpgrades && config.deviceGames)return upgrade(action);
       await credits(true);
       if (action.kind==='pack' && config?.browserPacks) {
         await purchase(true);

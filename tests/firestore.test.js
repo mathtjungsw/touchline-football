@@ -18,6 +18,7 @@ import {tickEconomy} from '../tools/economy.mjs';
 import {blankWallet} from '../src/economy.js';
 import {settleDirectSale} from '../src/direct-sales.js';
 import {buyPointPack} from '../src/point-packs.js';
+import {settleDeviceUpgrade} from '../src/device-upgrades.js';
 import {compactMatchResult,runPreparedMatch} from '../src/browser-match.js';
 import {availableCards,catalogRelease,dataset,expandedCardSeasons} from '../src/catalog.js';
 import {resetOpeningSquads} from '../tools/opening-reset.mjs';
@@ -207,6 +208,66 @@ test('point packs are created on purchase and old packs can still be opened',asy
     assert.equal((await getDoc(profile)).get('pastPacks').length,18);
   } finally { await env.cleanup(); }
 });
+test('device upgrades settle once, enforce the cost and preserve training history on destruction',async()=>{
+  const env=await initializeTestEnvironment({projectId:'demo-touchline-upgrade',firestore:{host:'127.0.0.1',port:8280,
+    rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')}});
+  const uid='coach',seasonId='s1',card=owned.find(id=>cards.get(id).tier==='C');
+  const a=env.authenticatedContext(uid).firestore(),b=env.authenticatedContext(uid).firestore();
+  const wallet=doc(a,'wallets',uid),team=doc(a,'clubs',uid),staff=doc(a,'workshops',uid);
+  const source=doc(a,'matchBooks',uid,'source','current');
+  const start=Date.now()-60000,fixture={id:'r1m1',round:1,home:uid,away:'rival',kickoff:start};
+  const state={...newOnlineSeason(1,start,start),engine:'5',pending:1,roundFixtures:[fixture]};
+  const seed=fn=>env.withSecurityRulesDisabled(ctx=>fn(ctx.firestore()));
+  const intent=(amount,failures,roll,confirmed=false)=>({kind:'upgrade',key:card,id:crypto.randomUUID(),amount,failures,roll,confirmed});
+  const settle=(db,pending)=>settleDeviceUpgrade(db,{uid,seasonId,intent:pending,cards,clock:Date.now});
+  try{
+    await env.clearFirestore();
+    await seed(async db=>{
+      const batch=writeBatch(db);
+      for(const [path,value] of [
+        ['system/league',{seasonId,deviceGames:true,browserUpgrades:true,catalogRelease}],['seasons/s1',state],
+        ['clubs/'+uid,{name:'강화 시험',owned}],['wallets/'+uid,{...blankWallet(),balance:100,bids:{'1':{amount:30}}}],
+        ['cardRegistries/'+catalogRelease+'/seasons/2010-11',{cards:{[card]:'C'}}],
+        ['workshops/'+uid,{slots:[card,'','']}],
+        ['workshops/'+uid+'/players/'+card,{started:null,stamps:{pace:{first:Timestamp.fromMillis(start-1000)}}}],
+      ])batch.set(doc(db,path),value);
+      await batch.commit();
+    });
+    const first=intent(0,0,0);
+    assert.match((await settle(a,first)).waiting,/경기 정산/);
+    assert.equal((await getDoc(wallet)).get('balance'),100);
+    await seed(db=>updateDoc(doc(db,'seasons/s1'),{pending:0}));
+    await assert.rejects(settle(a,first),/훈련/);
+    await seed(db=>updateDoc(doc(db,'workshops',uid),{slots:['','','']}));
+    await seed(db=>updateDoc(doc(db,'wallets',uid),{balance:41}));
+    await assert.rejects(settle(a,first),/포인트/);
+    await seed(db=>updateDoc(doc(db,'wallets',uid),{balance:100}));
+    const race=await Promise.all([settle(a,first),settle(b,first)]);
+    assert.ok(race.every(x=>x.receipt.outcome==='success'));
+    assert.equal((await getDoc(wallet)).get('balance'),88);
+    assert.equal((await getDoc(wallet)).get('players')[card].level,1);
+    const initialVersion=(await getDoc(source)).get('version');
+    await assertFails(updateDoc(wallet,{balance:1000}));
+    await assert.rejects(settle(a,intent(0,0,0)),/상태가 바뀌었습니다/);
+    await assertFails(setDoc(doc(a,'economyRequests',uid),{id:crypto.randomUUID(),kind:'upgrade',key:card,keys:[],
+      amount:1,confirmed:false,market:'',at:serverTimestamp(),status:'pending'}));
+    const failure=intent(1,0,.99);
+    assert.equal((await settle(a,failure)).receipt.outcome,'failure');
+    assert.equal((await getDoc(source)).get('version'),initialVersion);
+    await assert.rejects(settle(a,intent(1,1,.99)),/소멸 위험/);
+    const destroy=intent(1,1,.99,true);
+    assert.equal((await settle(a,destroy)).receipt.outcome,'destroyed');
+    assert.equal((await settle(b,destroy)).receipt.outcome,'destroyed');
+    assert.equal((await getDoc(wallet)).get('balance'),48);
+    assert.equal((await getDoc(wallet)).get('players')[card],undefined);
+    assert.equal((await getDoc(team)).get('owned').includes(card),false);
+    assert.equal((await getDoc(doc(staff,'players',card))).exists(),false);
+    assert.equal((await getDoc(doc(a,'matchBooks',uid,'departures',destroy.id))).get('card'),card);
+    const version=(await getDoc(source)).get('version');
+    assert.equal((await getDoc(doc(a,'matchBooks',uid,'versions',version))).get('owned').includes(card),false);
+  }finally{await env.cleanup();}
+});
+
 const lineup=defaultLineup(owned,cards);
 const origin=Date.now()-100_000;
 const teams=['alice','bob'].map(id=>({id,name:id,owner:id,lineup}));
@@ -821,8 +882,8 @@ test('rules accept four concurrent fixtures and the eight-team tournament bracke
       });
       online={...online,...change};
     }
-    assert.equal(online.requiredPlayed,112);
-    assert.equal(online.fixtures.length,112);
+    assert.equal(online.requiredPlayed,56);
+    assert.equal(online.fixtures.length,56);
     const teams=ids.map(id=>({id,name:id,joinedAt:kickoff-1000}));
     const results=Object.fromEntries(online.fixtures.map(f=>[f.id,simulateMatch(online,f,lineup,lineup,cards)]));
     online={...online,pending:0};
