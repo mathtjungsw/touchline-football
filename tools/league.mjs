@@ -588,6 +588,19 @@ try {
   else if (command==='browser-sales') await configureBrowserSales();
   else if (command==='browser-upgrades') console.log({browserUpgrades:await configureBrowserUpgrades(db,!argv.includes('--disable'))});
   else if (command==='random-upgrades') console.log(await activateRandomUpgrades(db));
+  else if (command==='ranked-packs') {
+    const rankedPacksFrom=await db.runTransaction(async tx=>{
+      const settings=(await tx.get(system)).data();
+      if(settings?.rankedPacksFrom)return settings.rankedPacksFrom;
+      if(!settings?.deviceGames || !settings.seasonId)throw Error('기기 정산이 활성화된 리그를 지정해 주세요.');
+      const season=(await tx.get(db.doc('seasons/'+settings.seasonId))).data();
+      if(!season?.number)throw Error('현재 시즌을 확인해 주세요.');
+      const first=season.number+Number(season.phase!=='regular' || !!season.closedAt || !!season.seeds?.length);
+      tx.update(system,{rankedPacksFrom:first});
+      return first;
+    });
+    console.log({rankedPacksFrom});
+  }
   else if (command==='match-timing') {
     const matchTimingAt=await db.runTransaction(async tx=>{
       const snapshot=await tx.get(system),settings=snapshot.data();

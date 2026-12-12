@@ -31,7 +31,7 @@ import {detailPosition,positionFit,POSITION_DETAIL} from './player-positions.js'
 import {createEconomyView} from './economy-view.js';
 import {GRANT_NOTICE_PAGE_SIZE} from './card-grant-notices.js';
 import {opponentAdvice,opponentForm,teamTacticalEffects} from './manager-advice.js';
-import {AWARD_NAMES} from './season-prizes.js';
+import {AWARD_NAMES,isRankedPack,rankedPlacements} from './season-prizes.js';
 import {firstServerKickoff} from './firebase-settings.js';
 
 const root = document.getElementById('touchline');
@@ -912,6 +912,7 @@ function renderPacks() {
   const now=store.clock();
   const count=state.season && !state.rewardsFrom ? standings(state.season,state.results,now).find(team=>team.id===store.uid)?.p || 0 : 0;
   const packs=packOptions(state.club,state.season,count,state.expansionPack,state.rewardsFrom,state.signupPacks!==false,state.firstLoginPackIds);
+  const rankedCount=packs.filter(p=>isRankedPack(p.id)).length;
   const firstLoginPacks=packs.filter(pack=>pack.firstLogin);
   const latest=packs.findLast(pack=>pack.id.startsWith('shop-'));
   const openPurchase=q('[data-action=open-purchase]');
@@ -921,7 +922,8 @@ function renderPacks() {
   const amount=(state.gifts||[]).reduce((sum,gift)=>sum+gift.remaining,0);
   const gift=state.gifts?.[0];
   q('#tl-inventory').textContent=(firstLoginPacks.length?'첫 로그인 보상 '+firstLoginPacks.length+'개 · ':'')+
-    '일반 팩 '+packs.filter(pack=>!pack.position && !pack.firstLogin).length+'개 · 선물 팩 '+amount+'개'+
+    '일반 팩 '+packs.filter(pack=>!pack.position && !pack.firstLogin && !isRankedPack(pack.id)).length+'개 · 선물 팩 '+amount+'개'+
+    (rankedCount?' · 시즌 보상 '+rankedCount+'개':'')+
     (state.rewardsFrom?' · 경기 보상 '+earned.matches.length+'개 · 퀴즈 보상 '+earned.quizzes.length+'개':'')+
     (earned.support.length?' · 구단 지원 '+earned.support.length+'개':'')+' · 교환권 '+state.club.tickets+'장';
   const quests=!!state.rewardsFrom && state.packTab==='quests';
@@ -1026,6 +1028,8 @@ function revealPackCards(all=false) {
     renderPacks();
   }
 }
+const rankedRewardText=({rankPacks,growthPacks})=>'순위 팩 '+rankPacks+'개'+(growthPacks?' · 성장 격려 '+growthPacks+'개':'');
+
 function renderPlayoffs(season,results,now) {
   const panel = q('#tl-playoffs');
   if (!season?.seeds?.length) {
@@ -1057,9 +1061,13 @@ function renderPlayoffs(season,results,now) {
           (round.level===2 ? ' 우승' : ' 진출')+'</p>' : '')+action+'</article>';
   };
   const rememberedScroll=panel.querySelector('.tl-tree-scroll')?.scrollLeft||0;
+  const placements=rankedPlacements(season,'playoff',state.rankedPacksFrom,now);
+  const finalRanks=placements.length?'<section class="tl-panel tl-playoff-rewards"><h3>플레이오프 최종 순위</h3><ol>'+
+    placements.map(row=>'<li><strong>'+escape(teamName(season,row.id))+'</strong><small>'+rankedRewardText(row)+'</small></li>').join('')+
+    '</ol></section>':'';
   const controls='<div class="tl-panel-head"><h2>플레이오프 대진표</h2><div class="tl-chips">'+
     [['tree','그림 보기'],['list','라운드별 보기']].map(([id,name])=>'<button type="button" class="tl-btn" data-action="bracket-view" data-id="'+
-      id+'" aria-pressed="'+(id===bracketView)+'">'+name+'</button>').join('')+'</div></div>';
+      id+'" aria-pressed="'+(id===bracketView)+'">'+name+'</button>').join('')+'</div></div>'+finalRanks;
   if (bracketView==='list') {
     panel.innerHTML=controls+'<div class="tl-chips tl-bracket-nav">'+rounds.map(round=>
       '<button class="tl-btn" type="button" data-action="bracket-level" data-id="'+round.level+'" aria-pressed="'+
@@ -1196,6 +1204,7 @@ function renderLeague() {
   }
   const rows=standings(season,results,now);
   const ranks=confirmedRanks(season,rows,results,now);
+  const placements=new Map(rankedPlacements(season,'regular',state.rankedPacksFrom,now).map(row=>[row.id,row]));
   q('#tl-seed-outlook').textContent=season.format>=2?(season.seeds?.length?'정규 순위 확정 · 플레이오프 탭에서 대진을 확인하세요.':seedOutlook(rows,store.uid)):'';
   const winners=(archived ? seasonTitleWinners(season,results,now) : currentWinners).map(id=>teamName(season,id));
   q('#tl-champions').hidden=!finished || (!winners.length && !season.earlyClose);
@@ -1205,8 +1214,11 @@ function renderLeague() {
   q('#tl-standings').innerHTML=rows.map(row=>{
     const rank=ranks.get(row.id);
     const badge=rank?'<span class="tl-rank-confirmed">정규시즌 '+(rank.shared?'공동 ':'')+rank.rank+'위 확정</span>':'';
+    const prize=placements.get(row.id);
+    const reward=prize?'<small class="tl-rank-pack">'+
+      (rank?.shared?'보상 시드 '+prize.rank+' · ':'')+rankedRewardText(prize)+'</small>':'';
     return '<tr'+(row.id===store.uid?' class="tl-own"':'')+'><td>'+row.rank+'</td><td>'+(archived?escape(row.name):clubButton(row.id,row.name))+
-      titleBadge(row.id,currentWinners)+badge+'</td><td>'+row.p+'</td><td>'+row.w+'</td><td>'+row.d+'</td><td>'+row.l+'</td><td>'+row.pts+'</td></tr>';
+      titleBadge(row.id,currentWinners)+badge+reward+'</td><td>'+row.p+'</td><td>'+row.w+'</td><td>'+row.d+'</td><td>'+row.l+'</td><td>'+row.pts+'</td></tr>';
   }).join('');
   const own=ownFixtures(season).filter(f=>!f.playoff);
   const rests=ownRest(season);

@@ -243,6 +243,10 @@
   #touchline .tl-table tr.tl-own td{background:var(--soft);font-weight:730}
   #touchline .tl-rank-confirmed{display:block;width:fit-content;margin-top:3px;padding:2px 5px;border-radius:4px;background:var(--soft);
     color:var(--accent);font-size:.68rem;font-weight:720;overflow-wrap:normal;word-break:keep-all}
+  #touchline .tl-rank-pack{display:block;margin-top:3px;color:var(--muted);font-size:.7rem;word-break:keep-all}
+  #touchline .tl-playoff-rewards{margin:0 0 .7rem;padding:.65rem .8rem}
+  #touchline .tl-playoff-rewards ol{display:grid;gap:.3rem;margin:.4rem 0 0;padding-inline-start:1.35rem}
+  #touchline .tl-playoff-rewards small{display:inline-block;color:var(--muted);margin-inline-start:.5rem}
   #touchline .tl-leader-tables{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px;align-items:start}
   #touchline .tl-leaders-note{margin-bottom:10px}
   #touchline .tl-player-table :is(th,td):nth-child(3){text-align:left;overflow-wrap:anywhere}

@@ -15,12 +15,63 @@ import {cardSeasons,catalogRelease} from '../src/catalog.js';
 import {defaultLineup,createStarter} from '../src/game.js';
 import {decemberPreparationAt,decemberResumeAt,decemberUpgrade,newOnlineSeason,planRegularRound} from '../src/league.js';
 import {settleDeviceGame} from '../src/device-settlement.js';
+import {openRankedPack} from '../src/ranked-packs.js';
 import {finishMatchdayRollout,prepareDecemberSeason} from '../tools/matchday-rollout.mjs';
 
 const projectId='demo-touchline-matchday';
 process.env.FIRESTORE_EMULATOR_HOST='127.0.0.1:8280';
 const productionRules=readFileSync(new URL('../firestore.rules',import.meta.url),'utf8');
 const makeEnv=(rules=productionRules)=>initializeTestEnvironment({projectId,firestore:{host:'127.0.0.1',port:8280,rules}});
+test('the tenth regular reward and both playoff consolation packs open with no stock or double credit',async()=>{
+  const env=await makeEnv();
+  try {
+    await env.clearFirestore();
+    const a=env.authenticatedContext('a').firestore(),same=env.authenticatedContext('a').firestore();
+    const g=env.authenticatedContext('g').firestore(),outsider=env.authenticatedContext('outsider').firestore();
+    const now=Date.now(),seed=fn=>env.withSecurityRulesDisabled(ctx=>fn(ctx.firestore()));
+    const card=(edition)=>cardSeasons.find(s=>s.season===edition).cards[0];
+    const display=[card('2010-11'),card('2011-12'),card('2017-18')];
+    const cards=display.map(c=>c.id);
+    const byMatch={p4m1:{home:'a',away:'h'},p4m2:{home:'b',away:'c'},p2m1:{home:'a',away:'c'}};
+    await seed(async db=>{
+      const batch=writeBatch(db);
+      batch.set(doc(db,'system/league'),{seasonId:'s1',rankedPacksFrom:1,deviceGames:true,catalogRelease});
+      for(const c of display){
+        const season=c.id.split('-').slice(1,3).join('-');
+        batch.set(doc(db,'cardRegistries',catalogRelease,'seasons',season),{cards:{[c.id]:'B'}});
+      }
+      batch.set(doc(db,'seasons/s1'),{id:'s1',number:1,format:3,phase:'playoff',regularEnd:now-60000,seeds:[...'abcdefgh'],byMatch});
+      for(const uid of ['a','g','outsider'])batch.set(doc(db,'clubs',uid),{owned:[cards[0]],tickets:0,receiptIds:[],pendingPack:'',rewardStockLow:true});
+      await batch.commit();
+    });
+    const open=(db,uid,id,selection=cards)=>openRankedPack(db,{uid,id,deviceGames:true,draw:async()=>selection});
+    await assertFails(open(a,'a','z-s1-p-1'));
+    await assertFails(open(a,'a','z-s1-g-1'));
+    await assertFails(open(outsider,'outsider','z-s1-r-1'));
+    const [first,retried]=await Promise.all([open(a,'a','z-s1-r-10'),open(same,'a','z-s1-r-10',[cards[0],cards[0],cards[0]])]);
+    assert.equal([first,retried].filter(r=>r.alreadyRedeemed).length,1);
+    assert.deepEqual(first.cards,retried.cards);
+    const after=(await getDoc(doc(a,'clubs/a'))).data();
+    assert.equal(after.tickets,4-new Set(first.cards).size);
+    assert.deepEqual(after.receiptIds,['z-s1-r-10']);
+    await assertFails(getDoc(doc(g,'clubs/a/seasonPacks/z-s1-r-10')));
+    await assertFails(setDoc(doc(a,'clubs/a/seasonPacks/z-s1-r-9'),{at:serverTimestamp(),cards}));
+    await assertFails(open(g,'g','z-s1-r-3'));
+    await open(g,'g','z-s1-g-2');
+    const source=(await getDoc(doc(g,'matchBooks/g/source/current'))).get('version');
+    assert.deepEqual((await getDoc(doc(g,'matchBooks/g/versions',source))).get('owned'),cards);
+    await seed(db=>updateDoc(doc(db,'seasons/s1'),{phase:'finished',closedAt:now,champion:'c'}));
+    await open(a,'a','z-s1-p-4');
+    await assertFails(open(a,'a','z-s1-p-5'));
+    await open(g,'g','z-s1-h-1');
+    await open(g,'g','z-s1-h-2');
+    await assertFails(open(g,'g','z-s1-h-3'));
+    await assertFails(open(g,'g','z-s1-p-2'));
+    await seed(db=>updateDoc(doc(db,'system/league'),{packsPaused:true}));
+    await assertFails(open(g,'g','z-s1-p-1'));
+  }finally{await env.cleanup();}
+});
+
 test('large gifts open immediately and previously issued stock gifts can be fully covered',async()=>{
   const env=await makeEnv(),app=initializeApp({projectId},'matchday-pack'),admin=getFirestore(app);
   try{

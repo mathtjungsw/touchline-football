@@ -25,7 +25,8 @@ import {quizDay,quizQuestion,quizRewardId} from './daily-quiz.js';
 import {blankWallet,condition} from './economy.js';
 import {settleDirectSale} from './direct-sales.js';
 import {archivedClub,archivedSeason,redeemSeasonAward,rollDeviceSeason} from './device-season.js';
-import {seasonPrizes} from './season-prizes.js';
+import {isRankedPack,rankedPackIds,seasonPrizes} from './season-prizes.js';
+import {openRankedPack} from './ranked-packs.js';
 import {collectGameCredits,settleDeviceGame,writeMatchProjection} from './device-settlement.js';
 import {buyPointPack} from './point-packs.js';
 import {settleDeviceUpgrade,upgradeMessage} from './device-upgrades.js';
@@ -261,18 +262,20 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
   let archiveLookup='',archivePacks=[],archivePrizes=[],nameSeason=0;
   async function refreshArchives(uid,id,number) {
     if(!config.deviceGames || !config.deviceFirstSeason || !number)return;
-    const key=uid+'/'+id+'/'+(config.seasonPrizesFrom||0);
+    const prizesFrom=config.seasonPrizesFrom||0, rankedFrom=config.rankedPacksFrom||0;
+    const key=[uid,id,prizesFrom,rankedFrom].join('/');
     if(archiveLookup===key) return;
     archiveLookup=key;
     const found=[],prizes=[];
     try {
       for(let n=config.deviceFirstSeason;n<number;n++){
-        const cacheKey='touchline:archived-rewards:'+web.projectId+':'+uid+':s'+n+':'+(config.seasonPrizesFrom||0);
+        const cacheKey='touchline:archived-rewards:'+web.projectId+':'+uid+':s'+n+':'+prizesFrom+
+          (rankedFrom && n>=rankedFrom?':ranked':'');
         let saved;
         try{saved=JSON.parse(localStorage.getItem(cacheKey));}catch{}
         if(!Array.isArray(saved?.ids)){
           saved={};
-          saved.ids=await archivedClub(db,uid,'s'+n,now,config.seasonPrizesFrom,prize=>{saved.prize=prize;});
+          saved.ids=await archivedClub(db,uid,'s'+n,now,prizesFrom,prize=>{saved.prize=prize;},rankedFrom);
           try{localStorage.setItem(cacheKey,JSON.stringify(saved));}catch{}
         }
         if(saved.prize) prizes.push(saved.prize);
@@ -349,12 +352,15 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     const inherited=carriedLineup(season,activeUid());
     const visibleSubmission=profile?.squadResetId && submitted?.entry!==profile.lineupHead?.entry ? null : submitted;
     const selected=visibleSubmission || inherited;
+    const rankedPacksFrom=config?.rankedPacksFrom||0;
+    const pastPacks=profile && [...new Set([...(profile.pastPacks||[]),...archivePacks,
+      ...rankedPackIds(season,activeUid(),rankedPacksFrom,now())])];
     listener?.({
-      club:profile && {...profile,...(entry?.effectiveSeason && entry.effectiveSeason<=season?.number?namesFor(entry):{}),pastPacks:[...new Set([...(profile.pastPacks||[]),...archivePacks])]},season:display,results:resultMap,gifts,submitted:selected?.lineup,submittedAt:selected?.at,
+      club:profile && {...profile,...(entry?.effectiveSeason && entry.effectiveSeason<=season?.number?namesFor(entry):{}),pastPacks},season:display,results:resultMap,gifts,submitted:selected?.lineup,submittedAt:selected?.at,
       inherited:!!inherited && !visibleSubmission,loading,error,schedulePending:!!scheduleDue(),
       trainingEnabled:!!config?.trainingEffectiveAt,matchTraining:config?.matchTraining===true,trainingGameSeq:bookSeq,
       trainingCoachesDisabled:config?.trainingCoachesDisabled===true,
-      seasonPrizesFrom:config?.seasonPrizesFrom||0,archivePrizes,contractsAt:contracts(),expansionPack:config?.expansionPack,
+      seasonPrizesFrom:config?.seasonPrizesFrom||0,rankedPacksFrom,archivePrizes,contractsAt:contracts(),expansionPack:config?.expansionPack,
       rewardsFrom:config?.rewardsFrom || 0,
       packsPaused:config?.packsPaused===true,signupPacks:config?.signupPacks!==false,cardRelease:config?.catalogRelease===catalogRelease,
       firstLoginPackIds:config?.firstLoginPackIds||[],
@@ -944,7 +950,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       if(canRoll()){
         const current=season,final=resultMap.p2m1,teams=currentTeams(current,members),entryAt=nextSeasonOpening(current,final);
         const prizes=config.seasonPrizesFrom && current.number>=config.seasonPrizesFrom &&
-          current.fixtures.every(f=>f.cancelled || resultMap[f.id]) ? seasonPrizes(current,resultMap,now()) : undefined;
+          current.fixtures.every(f=>f.cancelled || resultMap[f.id]) ? seasonPrizes(current,resultMap,now(),config.rankedPacksFrom) : undefined;
         await rollDeviceSeason({db,season:current,final,teams,now,prizes,tableFormat:config.nextTableFormat,movementVersion:config.nextMovementVersion,carry:async()=>{
           const carried=await Promise.all(teamsFor(members,Infinity).map(async team=>{
             const chosen=await lineupEntryAt(current,team,entryAt);
@@ -1013,6 +1019,12 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     },
     async openPack(id) {
       if(config?.packsPaused || (config?.signupPacks===false && (id==='welcome' || id===config.expansionPack)))throw Error('현재 이 팩을 열 수 없습니다.');
+      if(isRankedPack(id)){
+        const uid=activeUid(),settings=config;
+        return timeout(openRankedPack(db,{uid,id,deviceGames:settings.deviceGames,isCurrent:()=>activeUid()===uid,
+          draw:async()=>packFor(await loadPackPool(settings),()=>crypto.getRandomValues(new Uint32Array(1))[0]/0x1_0000_0000,
+            '',settings.catalogRelease?ODDS:LEGACY_ODDS)}),PACK_OPEN_LIMIT);
+      }
       return timeout(revealPack(id),PACK_OPEN_LIMIT);
     },
     async openGift(id,index) {
@@ -1026,7 +1038,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       const old=await getDocFromServer(path),store=recordFor(id);
       await store.sync({...old.data(),pending:undefined});
       const results={...store.scores};
-      const final=await archivedSeason(db,path,old.data(),config.seasonPrizesFrom,results);
+      const final=await archivedSeason(db,path,old.data(),config.seasonPrizesFrom,results,config.rankedPacksFrom);
       const ownAwards=final.prizes?.awards?.[uid]||{};
       const claims=Object.keys(ownAwards).length ? await getDocsFromServer(query(collection(db,'awardClaims',uid,'cards'),where('sid','==',id))) : null;
       return {season:final,results,awards:ownAwards,claims:Object.fromEntries((claims?.docs||[]).map(row=>[row.get('card'),row.get('skill')]))};

@@ -10,6 +10,8 @@ import {matchTimeline,matchTimeLabel} from '../src/match-time.js';
 import {confirmedRanks} from '../src/rank-certainty.js';
 import {buildScene,sceneAt} from '../src/scene.js';
 import {contributions} from '../src/player-leaders.js';
+import {rankedPackIds,rankedPackLabel,rankedPlacements} from '../src/season-prizes.js';
+import {packOptions} from '../src/local.js';
 
 test('earned rewards wait without blocking first-login packs or a previously reserved opening',()=>{
   const claim='q-123-1';
@@ -18,6 +20,36 @@ test('earned rewards wait without blocking first-login packs or a previously res
   assert.equal(earnedStockWaiting({earnedThrough:12,rewardOpened:12},claim),true);
   assert.equal(earnedStockWaiting({earnedThrough:12,rewardOpened:12,pendingReward:claim},claim),false);
   assert.equal(earnedStockWaiting({},claim),false);
+});
+
+test('season packs keep separate ranks and growth rewards across seasons and bracket sizes',()=>{
+  const now=1_000_000;
+  const match=(home,away)=>({home,away});
+  const seeds=[...'abcdefgh'],byMatch={p4m1:match('a','h'),p4m2:match('b','c'),p2m1:match('a','c')};
+  const season={id:'s2',number:2,format:3,phase:'playoff',regularEnd:now-10000,seeds,byMatch};
+  assert.deepEqual(rankedPackIds(season,'a',3,now),[]);
+  assert.deepEqual(rankedPackIds({...season,phase:'regular'},'a',2,now),[]);
+  assert.deepEqual(rankedPackIds(season,'late',2,now),[]);
+  assert.equal(rankedPackIds(season,'a',2,now).length,10);
+  assert.equal(rankedPackIds(season,'a',2,now).at(-1),'z-s2-r-10');
+  assert.deepEqual(rankedPlacements(season,'playoff',2,now),[]);
+  const closed={...season,phase:'finished',closedAt:now,champion:'c'};
+  assert.deepEqual(rankedPlacements(closed,'playoff',2,now).map(r=>[r.id,r.rankPacks,r.growthPacks]),
+    [['c',6,0],['a',4,0],['b',3,0],['h',3,0],['d',2,0],['e',2,0],['f',1,2],['g',1,2]]);
+  const seven=rankedPackIds(closed,'g',2,now);
+  assert.equal(seven.length,7);
+  assert.equal(seven.filter(id=>/-(g|h)-/.test(id)).length,4);
+  const remaining=packOptions({receiptIds:[seven[0]],pastPacks:seven},null,0,'',0,false);
+  assert.equal(remaining.length,6);
+  assert.equal(rankedPackLabel('z-s2-h-1'),'시즌 2 플레이오프 성장 격려');
+  assert.equal(earnedStockWaiting({rewardStockLow:true},'z-s2-h-1'),false);
+  assert.equal(rankedPackIds({...closed,earlyClose:true},'g',2,now).length,4);
+  const short={...closed,seeds:['a','c'],byMatch:{p2m1:match('a','c')}};
+  assert.deepEqual(rankedPlacements(short,'playoff',2,now).map(r=>[r.id,r.rankPacks,r.growthPacks]),[['c',6,2],['a',4,2]]);
+  const three={...closed,seeds:['a','b','c'],byMatch:{p4m2:match('b','c'),p2m1:match('a','c')}};
+  assert.deepEqual(rankedPlacements(three,'playoff',2,now).map(r=>[r.id,r.rankPacks,r.growthPacks]),[['c',6,0],['a',4,2],['b',1,2]]);
+  const five={...closed,seeds:['a','b','c','d','e'],byMatch:{p4m1:match('a','e'),p4m2:match('b','c'),p2m1:match('a','c')}};
+  assert.deepEqual(rankedPlacements(five,'playoff',2,now).map(r=>r.id),['c','a','b','e','d']);
 });
 test('review selects the actual winner, preserves chronological order and supports older replays',()=>{
   const events=[0,1,1,0,1].map((side,i)=>({side,kind:'goal',at:(i+1)*500}));

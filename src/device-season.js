@@ -2,7 +2,7 @@ import {collection,doc,getDocFromServer,getDocsFromServer,runTransaction,serverT
 import {addSeasonTitles,matchWinner,newOnlineSeason,nextSeasonOpening,seasonCompletedAt} from './league.js';
 import {blankWallet,condition,seasonPoints,walletEntry} from './economy.js';
 
-import {seasonPrizes,supportPackIds} from './season-prizes.js';
+import {rankedPackIds,seasonPrizes,supportPackIds} from './season-prizes.js';
 import {addGrowthStamp} from './training.js';
 
 export async function rollDeviceSeason({db,season,final,teams,carry,now,prizes,tableFormat=2,movementVersion=2}) {
@@ -24,14 +24,14 @@ export async function rollDeviceSeason({db,season,final,teams,carry,now,prizes,t
   });
 }
 
-export async function archivedSeason(db,ref,season,prizesFrom,results){
+export async function archivedSeason(db,ref,season,prizesFrom,results,rankedPacksFrom=0){
   if(!prizesFrom || season.number<prizesFrom || !season.closedAt || season.earlyClose || season.prizes) return season;
   const source=results||Object.fromEntries((await getDocsFromServer(collection(ref,'results'))).docs.map(r=>[r.id,r.data()]));
   if(season.fixtures.some(f=>!f.cancelled && !source[f.id])) return season;
   return runTransaction(db,async tx=>{
     const current=(await tx.get(ref)).data();
     if(current.prizes) return current;
-    const prizes=seasonPrizes(current,source,current.closedAt);
+    const prizes=seasonPrizes(current,source,current.closedAt,rankedPacksFrom);
     tx.update(ref,{prizes});
     return {...current,prizes};
   });
@@ -60,10 +60,12 @@ export async function redeemSeasonAward(db,uid,sid,card,skill){
   });
 }
 
-export async function archivedClub(db,uid,sid,now,prizesFrom=0,report=()=>{}){
+export async function archivedClub(db,uid,sid,now,prizesFrom=0,report=()=>{},rankedPacksFrom=0){
   const root=doc(db,'seasons',sid),account=doc(db,'wallets',uid);
   let s=(await getDocFromServer(root)).data();
-  if(!s?.closedAt || !s.fixtures.some(f=>!f.cancelled && (f.home===uid || f.away===uid)))return [];
+  if(!s?.closedAt)return [];
+  const ranked=rankedPackIds(s,uid,rankedPacksFrom,now());
+  if(!s.fixtures.some(f=>!f.cancelled && (f.home===uid || f.away===uid)))return ranked;
   const ids=s.fixtures.filter(f=>!f.cancelled && (f.home===uid || f.away===uid)).map(f=>'m-'+sid+'-'+f.id);
   await runTransaction(db,async tx=>{
     const receipt=doc(account,'ledger',sid);
@@ -73,8 +75,8 @@ export async function archivedClub(db,uid,sid,now,prizesFrom=0,report=()=>{}){
     const entry=walletEntry(w,sid,Math.floor(now()),'season','시즌 마감 보상',seasonPoints(s,final.data(),uid));
     w.ledger=w.ledger.slice(0,20);tx.set(account,w);tx.set(receipt,entry);
   });
-  s=await archivedSeason(db,root,s,prizesFrom);
+  s=await archivedSeason(db,root,s,prizesFrom,undefined,rankedPacksFrom);
   const support=s.prizes?.support===uid, awards=s.prizes?.awards?.[uid]||{};
   if(support || Object.keys(awards).length) report({sid,number:s.number,awards,support});
-  return support ? ids.concat(supportPackIds(sid)) : ids;
+  return ids.concat(ranked,support?supportPackIds(sid):[]);
 }

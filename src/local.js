@@ -9,6 +9,7 @@ import {applyEconomyRequest,blankWallet,condition,contractLineupFor,eligibleForP
 import {dataset as catalog} from './catalog.js';
 import {drawStarterSquad} from './starter-squad.js';
 import {cardEnhancement} from './training.js';
+import {rankedPackLabel} from './season-prizes.js';
 
 const KEY = 'touchline-local-v1';
 const LEAGUE = [
@@ -24,7 +25,8 @@ export function packOptions(club, season, played, expansionPack='',rewardsFrom=0
   if (signupPacks && !used.has('welcome')) options.push({id:'welcome',label:'가입 일반 팩'});
   if (signupPacks && expansionPack && !used.has(expansionPack)) options.push({id:expansionPack,label:'5개 리그 출시 팩'});
   for (const id of club.pastPacks || []) {
-    if (!used.has(id) && !isEarnedReward(id)) options.push({id,label:id.startsWith('shop-')?'포인트 구매 팩':'지난 경기 일반 팩'});
+    if (!used.has(id) && !isEarnedReward(id)) options.push({id,label:rankedPackLabel(id) ||
+      (id.startsWith('shop-')?'포인트 구매 팩':'지난 경기 일반 팩')});
   }
   if (season) {
     for (const count of rewardsFrom ? [] : season.format>=2 ? [4] : MILESTONES) {

@@ -9,6 +9,7 @@
 // Economy wallets and request status are club-private. A direct sale binds club, wallet,
 // training cleanup, request progress and an immutable per-batch ledger receipt.
 // A point purchase binds the sealed pack to a wallet debit and its unique receipt.
+// clubs/{uid}/seasonPacks/{id} stores one ranked reward and commits with the owner's roster update.
 // Device upgrades bind the wallet, the private receipt and any changed match projection.
 // The current FA market and completed auctions are member-readable; open bid amounts stay in each wallet.
 // Economy match queues contain immutable requests for a scheduled engine 5 fixture.
@@ -63,6 +64,10 @@ service cloud.firestore {
       let parts = id.split('-');
       let edition = parts[1]+'-'+parts[2];
       return get(/databases/$(db)/documents/cardRegistries/$(version)/seasons/$(edition)).data.cards.get(id,'');
+    }
+    function validDrawCards(cards,release) {
+      return cards is list && cards.size()==3 && (release=='' ? cards.hasOnly(grantCatalog()) :
+        releaseTier(release,cards[0])!='' && releaseTier(release,cards[1])!='' && releaseTier(release,cards[2])!='');
     }
     function gift(uid,id) { return /databases/$(db)/documents/clubs/$(uid)/gifts/$(id); }
     function stock(uid,v) { return /databases/$(db)/documents/clubs/$(uid)/giftStock/$(v); }
@@ -418,9 +423,13 @@ service cloud.firestore {
       let first=config().get('seasonPrizesFrom',0);
       return first>0 && s.number>=first && s.get('earlyClose',false)==false;
     }
+    function rankedSeason(s,cfg) {
+      let first=cfg.get('rankedPacksFrom',0);
+      return first>0 && s.get('format',1)>=2 && s.number>=first;
+    }
     function validSeasonPrizes(s,p) {
       let last=s.seeds.size()>0 ? s.seeds[s.seeds.size()-1] : '';
-      let games=last!='' ? regularRow(s,last).p : 0;
+      let games=last!='' && !rankedSeason(s,config()) ? regularRow(s,last).p : 0;
       let eligible=s.founders.size()>=4 && last!='' && games>=2*(s.founders.size()-1);
       return prizeSeason(s) && p.keys().hasOnly(['awards','support']) &&
         p.awards is map && p.awards.keys().hasOnly(s.seeds) &&
@@ -436,6 +445,42 @@ service cloud.firestore {
       return /databases/$(db)/documents/awardClaims/$(uid)/cards/$(sid+'-'+id);
     }
     function deviceFinal(m){return m.homeGoals==m.awayGoals ? (m.kicks[0]>m.kicks[1] ? m.home : m.away) : (m.homeGoals>m.awayGoals ? m.home : m.away);}
+    function seedAt(seeds,index) { return seeds.size()>=index ? seeds[index-1] : ''; }
+    function seedPosition(seeds,id) {
+      return seedAt(seeds,1)==id ? 1 : seedAt(seeds,2)==id ? 2 :
+        seedAt(seeds,3)==id ? 3 : seedAt(seeds,4)==id ? 4 :
+        seedAt(seeds,5)==id ? 5 : seedAt(seeds,6)==id ? 6 :
+        seedAt(seeds,7)==id ? 7 : 8;
+    }
+    function rankedReceipt(uid,id) {
+      return /databases/$(db)/documents/clubs/$(uid)/seasonPacks/$(id);
+    }
+    function gameClubs(s,key) {
+      let f=s.byMatch.get(key,null);
+      return f==null ? [] : [f.home,f.away];
+    }
+    function playoffPackOrder(s) {
+      let finalists=gameClubs(s,'p2m1');
+      let semis=gameClubs(s,'p4m1').concat(gameClubs(s,'p4m2'));
+      let earlier=s.seeds.removeAll(finalists.concat(semis));
+      return [s.champion].concat(finalists.removeAll([s.champion])).concat(s.seeds.removeAll(finalists.concat(earlier))).concat(earlier);
+    }
+    function rankedPackLimit(order,uid,stage) {
+      let p=seedPosition(order,uid);
+      let bottom=p>order.size()-2;
+      return stage in ['g','h'] ? (bottom ? 2 : 0) :
+        stage=='r' ? (p==1 ? 10 : p==2 ? 6 : bottom ? 2 : 4) :
+        (p==1 ? 6 : p==2 ? 4 : bottom ? 1 : p<=4 ? 3 : 2);
+    }
+    function rankedPackRight(uid,parts,cfg) {
+      let s=get(seasonDoc(parts[1])).data;
+      let stage=parts[2];
+      let playoffs=stage in ['p','h'];
+      return rankedSeason(s,cfg) && s.seeds.size()>=2 && s.phase!='regular' &&
+        s.regularEnd>0 && s.regularEnd<=clockMs() && uid in s.seeds &&
+        (!playoffs || (s.get('closedAt',0)>0 && s.closedAt<=clockMs() && !s.get('earlyClose',false) && s.champion in gameClubs(s,'p2m1'))) &&
+        int(parts[3])<=rankedPackLimit(playoffs?playoffPackOrder(s):s.seeds,uid,stage);
+    }
     function closeDeviceSeason(sid,old,c) {
       let m=get(result(sid,'p2m1')).data;
       let next='s'+string(old.number+1);
@@ -892,10 +937,9 @@ service cloud.firestore {
           let purchase = getAfter(club(u)).data.lastShopId;
           let release = config().get('catalogRelease','');
           return get(club(u)).data.invite==code && id=='shop-'+purchase &&
-            p.keys().hasOnly(['kind','cards']) && p.kind=='points' && p.cards is list && p.cards.size()==3 &&
+            p.keys().hasOnly(['kind','cards']) && p.kind=='points' &&
             pointReceipt(u,purchase) && getAfter(saleReceipt(u,purchase)).data.pack==id &&
-            (release=='' ? p.cards.hasOnly(grantCatalog()) :
-              releaseTier(release,p.cards[0])!='' && releaseTier(release,p.cards[1])!='' && releaseTier(release,p.cards[2])!='');
+            validDrawCards(p.cards,release);
         }
         allow get: if member() && packsOpen() && get(club(request.auth.uid)).data.invite==code &&
           get(club(request.auth.uid)).data.pendingPack==id;
@@ -903,6 +947,26 @@ service cloud.firestore {
       }
     }
     match /clubs/{uid} {
+      function redeemRanked(old,c) {
+        let id=c.lastRankedPack;
+        let receipt=getAfter(rankedReceipt(uid,id)).data;
+        let owned=old.owned.toSet().union(receipt.cards.toSet());
+        return old.pendingPack=='' && !(id in old.receiptIds) && receipt.at==request.time &&
+          c.receiptIds==old.receiptIds.concat([id]) && c.owned.toSet()==owned && c.owned.size()==owned.size() &&
+          c.tickets==old.tickets+3-(owned.size()-old.owned.size());
+      }
+      match /seasonPacks/{id} {
+        function validRankedPack(c) {
+          let cfg=config();
+          return id.matches('z-s[1-9][0-9]{0,6}-[rpgh]-([1-9]|10)') && !cfg.get('packsPaused',false) &&
+            c.keys().hasOnly(['cards','at']) && c.at==request.time &&
+            getAfter(club(uid)).data.get('lastRankedPack','')==id &&
+            !(id in get(club(uid)).data.receiptIds) && id in getAfter(club(uid)).data.receiptIds &&
+            rankedPackRight(uid,id.split('-'),cfg) && validDrawCards(c.cards,cfg.get('catalogRelease',''));
+        }
+        allow get: if own(uid);
+        allow create: if own(uid) && validRankedPack(request.resource.data);
+      }
       function redeemGift(old,c) {
         let key = c.lastGift;
         let prior = get(gift(uid,key.job)).data;
@@ -1016,6 +1080,9 @@ service cloud.firestore {
       }
       allow get: if own(uid) || operator() || (member() && contractsEnabled());
       allow create: if own(uid) && initial(request.resource.data);
+      allow update: if own(uid) && changes(['owned','tickets','receiptIds','lastRankedPack']) &&
+        request.resource.data.get('lastRankedPack','')!='' && redeemRanked(resource.data,request.resource.data) &&
+        publishedChange(uid,resource.data,request.resource.data);
       allow update: if own(uid) && changes(['lastShopId','pastPacks']) && pointClub(uid,resource.data,request.resource.data);
       allow update: if own(uid) && changes(['owned']) && validUpgradeDrop(uid,resource.data,request.resource.data);
       allow update: if own(uid) && changes(['owned','lastCardSale']) &&
@@ -1105,8 +1172,7 @@ service cloud.firestore {
             let release = get(grantJob(job)).data.get('catalogRelease','');
             return p.keys().hasOnly(['index','cards']) && p.index is int && index==string(p.index) &&
               p.index>=before.prepared && p.index<after.prepared &&
-              p.cards is list && p.cards.size()==3 && (release=='' ? p.cards.hasOnly(grantCatalog()) :
-                releaseTier(release,p.cards[0])!='' && releaseTier(release,p.cards[1])!='' && releaseTier(release,p.cards[2])!='');
+              validDrawCards(p.cards,release);
           }
           function canReveal() {
             let g = get(gift(uid,job)).data;
@@ -1300,18 +1366,12 @@ service cloud.firestore {
       function regularCutoff(old,at) {
         return old.published==0 && 'openingDrawAt' in old ? at-old.firstKickoff+old.openingDrawAt : at;
       }
-      function seedAt(seeds,index) { return seeds.size()>=index ? seeds[index-1] : ''; }
       function winnerOf(game) {
         return game.homeGoals==game.awayGoals ? (game.kicks[0]>game.kicks[1] ? game.home : game.away) :
           (game.homeGoals>game.awayGoals ? game.home : game.away);
       }
       function advances(old,id,bye) {
         return id in old.byMatch ? winnerOf(get(result(sid,id)).data) : bye;
-      }
-      function seedPosition(seeds,id) {
-        return seedAt(seeds,1)==id ? 1 : seedAt(seeds,2)==id ? 2 :
-          seedAt(seeds,3)==id ? 3 : seedAt(seeds,4)==id ? 4 : seedAt(seeds,5)==id ? 5 :
-          seedAt(seeds,6)==id ? 6 : seedAt(seeds,7)==id ? 7 : 8;
       }
       function seededPair(c,id,a,b) {
         return a=='' || b=='' ? !(id in c.byMatch) :
