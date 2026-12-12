@@ -637,16 +637,21 @@ async function managerReport(target){
   if(managerRequest===request && target===q('#tl-manager-content'))refreshManagerReport();
 }
 
-function changeDraft(lineup,message='라인업을 변경했습니다.') {
-  editSnapshot={lineup:structuredClone(state.draft),pins:[...locked]};
+function changeDraft(lineup,message='라인업을 변경했습니다.',unchangedMessage='현재 편집안과 같습니다.') {
   if(!directionOn()&&lineup.instructions?.direction){
     lineup={...lineup,instructions:{...lineup.instructions}};delete lineup.instructions.direction;
   }
-  state.draft=lineup;
-  state.dirty=true;
-  setLocks([...locked].filter(id=>lineup.ids.includes(id)));
+  const {players,edits}=changes(state.draft,lineup,directionOn());
+  const changed=players>0 || edits>0;
+  if(changed){
+    editSnapshot={lineup:structuredClone(state.draft),pins:[...locked]};
+    state.draft=lineup;
+    setLocks([...locked].filter(id=>lineup.ids.includes(id)));
+  }
   renderLineup();
-  q('#tl-lineup-status').textContent=message;
+  const keepsSubmission=state.submitted && !state.dirty;
+  q('#tl-lineup-status').textContent=keepsSubmission?'마지막으로 제출한 라인업을 유지합니다.':
+    changed?message:unchangedMessage;
 }
 async function clubDetail(id,refresh=false) {
   const active=state.season;
@@ -1834,8 +1839,9 @@ root.addEventListener('click',event=>{
       const choose=expandedTactics() ? detailedAutoLineup : autoLineup;
       const lineup=choose(state.draft,eligible,{get:ownCard,has:id=>cards.has(id)},locked);
       const missing=lineupSlots(lineup).flatMap((slot,i)=>lineup.ids[i] ? [] : [POSITION_NAMES[slot.pos]]);
-      changeDraft(lineup,missing.length ? '선수가 부족한 자리 · '+[...new Set(missing)].join(', ') :
-        '자동 배치했습니다. 선발을 확인한 뒤 제출하세요.');
+      const missingMessage=missing.length ? '선수가 부족한 자리 · '+[...new Set(missing)].join(', ') : '';
+      changeDraft(lineup,missingMessage || '자동 배치했습니다. 선발을 확인한 뒤 제출하세요.',
+        missingMessage || '자동 배치 결과가 현재 선발과 같습니다.');
       break;
     }
     case 'position-mode':
