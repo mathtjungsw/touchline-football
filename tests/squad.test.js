@@ -5,8 +5,25 @@ import {dataset} from '../src/catalog.js';
 import {createStarter,defaultLineup} from '../src/game.js';
 import {saleProtection,bulkEligible,marketPrices,marketFit,upgradeName,upgradeRange,budgetFor,replacementPlan} from '../src/squad-model.js';
 import {confirmUpgrade} from '../src/upgrade-recovery.js';
+import {previewRenewal} from '../src/device-renewals.js';
 
 const cards=new Map(dataset.cards.map(card=>[card.id,card]));
+
+test('계약 연장 미리보기는 화면만 반영하고 확정 영수증 수신 후 중복 적용하지 않는다',()=>{
+  const wallet={...blankWallet(),balance:50,bids:{'1':{amount:10}},
+    players:{x:{remaining:9,level:2,failures:0}}};
+  const intent={id:'renew-x',key:'x',remaining:9,amount:18};
+  const draft=previewRenewal(wallet,intent,['x']);
+  assert.deepEqual(draft.players.x,{remaining:19,level:2,failures:0});
+  assert.equal(draft.balance,32);
+  assert.equal(wallet.players.x.remaining,9);
+  assert.equal(wallet.balance,50);
+  const committed={...draft,ledger:[{id:intent.id,kind:'renew'}]};
+  assert.equal(previewRenewal(committed,intent,['x']),committed);
+  assert.equal(previewRenewal(wallet,intent,[]),wallet);
+  assert.equal(previewRenewal(wallet,{...intent,amount:41},['x']),wallet);
+  assert.equal(previewRenewal(wallet,{...intent,remaining:8},['x']),wallet);
+});
 const starter=createStarter(dataset.cards);
 const team=defaultLineup(starter,cards);
 test('계약 대비 잔액에서 보류액을 빼고 겹치는 선수를 한 번만 센다',()=>{

@@ -281,7 +281,8 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     const capped=money()?.randomUpgrade && Object.values(card.attributes).every(value=>value>=20);
     const prev=protectedIds().includes(id)&&!training;
     const preview=current.level<UPGRADE_COST.length&&money().randomUpgrade?upgradeRange(card,cards.get(id),weights(card),current.level,money().steppedUpgrade):null;
-    openDialog(escape(card.nameKo)+' · '+escape(cardSeason(card)),'<p class="tl-status">계약 '+current.remaining+'경기 · '+current.level+'강 · 누적 실패 '+
+    openDialog(escape(card.nameKo)+' · '+escape(cardSeason(card)),'<p class="tl-status">계약 '+current.remaining+'경기'+
+      (money().renewalCard===id?' · 서버 확인 중':'')+' · '+current.level+'강 · 누적 실패 '+
       current.failures+'/'+FAILURE_LIMIT[card.tier]+'회</p><div class="tl-money-ledger">'+
       '<div class="tl-split"><span>계약 10경기 연장 · '+points(price)+'</span>'+
       (money().renewalPending ? button('resume-renewal','연장 결과 확인','',true,money().renewing):
@@ -382,11 +383,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
       case 'resume-sale': store.resumeDirectSale?.(); break;
       case 'review-remaining': void perform(reviewRemaining); break;
       case 'resume-upgrade': store.resumeUpgrade?.(); break;
-      case 'resume-renewal': void perform(async()=>{
-        const uid=store.uid;
-        const message=await store.resumeRenewal();
-        if(uid===store.uid)system(message,undefined,undefined,false);
-      }); break;
+      case 'resume-renewal': closeDialog();void store.resumeRenewal();break;
       case 'sale-grade':
       case 'select-sale': {
         const group=action==='sale-grade'?id:'all',locked=protections();

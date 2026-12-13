@@ -130,10 +130,12 @@ const economyView=createEconomyView({root,store,state,cards,ownCard,loadDetails:
 const squad={mode:'all',selecting:false,selected:new Set(),visible:[]};
 let rosterLoadFailed=false, lastEconomyResult='';
 const progress=id=>condition(state.economy?.wallet,id);
+const renewalPendingFor=id=>state.economy?.renewalCard===id;
 const traitLabel=card=>({'two-hearts':'두 개의 심장','quick-support':'빠른 지원'})[card.scouting?.trait] || '';
 const positionLabel=card=>card.scouting?.main || POSITION_NAMES[card.position];
 const strengthBadge=card=>state.economy && progress(card.id).level ? ' · '+progress(card.id).level+'강' : '';
-const contractLabel=id=>progress(id).remaining ? '계약 '+progress(id).remaining+'경기' : '계약 만료';
+const contractLabel=id=>(progress(id).remaining ? '계약 '+progress(id).remaining+'경기' : '계약 만료')+
+  (renewalPendingFor(id)?' · 확인 중':'');
 function scoutingInfo(card) {
   const data=card.scouting;
   const name=traitLabel(card);
@@ -884,7 +886,8 @@ function renderRoster() {
       check(card.id)+escape(card.nameKo)+strengthBadge(card)+'<small><b class="tl-grade" data-tier="'+card.tier+'">'+card.tier+'</b> '+
       escape(cardSeason(card))+(criteria.length?'　'+selectedSkills(card):'')+'</small></button></td><td>'+
       escape(card.scouting?.main||card.position)+'</td><td>'+card.overall+'</td>'+
-      (state.economy?'<td'+urgency(card.id)+'>'+(progress(card.id).remaining?progress(card.id).remaining+'경기':'만료')+'</td>':'')+'</tr>').join('')+
+      (state.economy?'<td'+urgency(card.id)+'>'+(progress(card.id).remaining?progress(card.id).remaining+'경기':'만료')+
+        (renewalPendingFor(card.id)?'<small>확인 중</small>':'')+'</td>':'')+'</tr>').join('')+
       '</tbody></table>':empty;
   const choices=[...squad.selected],invalid=choices.filter(id=>!eligible.has(id)), hidden=choices.filter(id=>!squad.visible.includes(id));
   const summary=q('#tl-squad-selection'),status=state.economy?.request?.status;
@@ -915,7 +918,7 @@ function renderRoster() {
   const resumeRenewal=q('[data-action=money-resume-renewal]');
   resumeRenewal.hidden=!state.economy?.renewalPending;
   resumeRenewal.disabled=!!state.economy?.renewing;
-  q('#tl-contract-status').textContent=state.economy?economyView.budgetLabel():state.contractsAt?'시험 중인 선수 계약 · 각 카드 뒷면에서 만료일을 확인할 수 있습니다.':
+  q('#tl-contract-status').textContent=state.economy?(state.economy.renewalStatus || economyView.budgetLabel()):state.contractsAt?'시험 중인 선수 계약 · 각 카드 뒷면에서 만료일을 확인할 수 있습니다.':
     '테스트 운영 중에는 모든 선수가 무기계약입니다.';
   q('#tl-photo-credits').innerHTML=cardView?photoCredits(list):'';
   if (cardView) watchPortraits(grid);
