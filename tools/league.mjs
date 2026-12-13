@@ -616,6 +616,17 @@ try {
     });
     console.log({matchTimingAt,newMatchKickoff:new Date(matchTimingAt).toISOString()});
   }
+  else if (command==='squad-contracts') {
+    const squadContractsAt=await db.runTransaction(async tx=>{
+      const snapshot=await tx.get(system),settings=snapshot.data();
+      if(settings?.squadContractsAt)return settings.squadContractsAt;
+      if(!settings?.deviceGames || settings.deviceGamesPaused)throw Error('기기 정산이 켜진 리그를 지정해 주세요.');
+      const kickoff=nextOnlineSlot(snapshot.readTime.toMillis());
+      tx.update(system,{squadContractsAt:kickoff});
+      return kickoff;
+    });
+    console.log({squadContractsAt,kickoff:new Date(squadContractsAt).toISOString()});
+  }
   else if (command==='browser-packs') {
     const config=(await system.get()).data();
     if (!argv.includes('--disable')) {

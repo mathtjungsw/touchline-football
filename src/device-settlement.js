@@ -1,6 +1,7 @@
 import {collection,doc,getDocFromServer,getDocsFromServer,limit,orderBy,query,runTransaction,serverTimestamp,Timestamp,updateDoc,where} from 'firebase/firestore';
-import {blankWallet,condition,matchPoints,walletEntry,wearContracts} from './economy.js';
+import {blankWallet,condition,matchPoints,walletEntry} from './economy.js';
 import {gameSide,matchReceipt} from './device-game.js';
+import {applyRecordedWear,expiryCandidates,expireCards,EXPIRY_CHUNK,stageContractWear} from './squad-contracts.js';
 import {regularResultUpdate} from './league.js';
 import {lineupPolicy} from './game.js';
 import {runPreparedMatch} from './browser-match.js';
@@ -91,7 +92,8 @@ async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLi
     if(seq>start){
       const rows=await getDocsFromServer(query(collection(book(db,id),'games'),where('seq','>',start),where('seq','<=',seq),orderBy('seq')));
       if(rows.size!==seq-start)throw new Error('출전 기록 동기화를 다시 시도합니다.');
-      for(const row of rows.docs)wearContracts(wallet,row.data().used,[]);
+      const owned=new Set(snapshot.owned);
+      for(const row of rows.docs)applyRecordedWear(wallet,row.data(),owned);
       if(key)writeLocal(key,{version,seq,players:wallet.players});
     }
     const canUseLineup=lineup.ids.every(id=>snapshot.owned.includes(id) && condition(wallet,id).remaining>0);
@@ -100,7 +102,7 @@ async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLi
     const ids=side.lineup.ids.join(',');
     if(fixed.ids!==ids){fixed.abilities=await growth(id,side.lineup);fixed.ids=ids;}
     side.abilities=fixed.abilities;
-    return {side,seq,version};
+    return {side,seq,version,contractIds:active.squadContractsAt && fixture.kickoff>=active.squadContractsAt?snapshot.owned:undefined};
   }));
   const input={home:prepared[0].side,away:prepared[1].side};
   await extend();
@@ -129,7 +131,7 @@ async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLi
       broadcastAt,homeGoals,awayGoals,...(kicks?{kicks}:{}),stats,
       ...(match.ratings?{tacticalVersion:2,ratings:match.ratings}:{}),settledAt:serverTimestamp()});
     teams.forEach((id,i)=>{
-      const row=matchReceipt(match,id,prepared[i].seq+1,active.id,fixture.id);
+      const row=matchReceipt(match,id,prepared[i].seq+1,active.id,fixture.id,prepared[i].contractIds);
       tx.set(book(db,id),{seq:row.seq,sid:active.id,mid:fixture.id});
       tx.set(ledger(db,id,row.seq),row);
     });
@@ -139,21 +141,52 @@ async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLi
   });
 }
 
-export async function collectGameCredits(db,uid,now,knownHead) {
+export async function collectGameCredits(db,uid,now,knownHead,cards) {
   const account=doc(db,'wallets',uid),head=knownHead??((await getDocFromServer(book(db,uid))).data()?.seq||0);
   if(!head)return;
+  const checkpoint=w=>[w?.gameSeq||0,w?.paidGameSeq||0,w?.contractWork?.offset||0,w?.ledger?.[0]?.id||''].join('/');
+  let recorded;
   for(;;){
+    let previous;
     const done=await runTransaction(db,async tx=>{
       const w=(await tx.get(account)).data()||blankWallet();
+      previous=checkpoint(w);
       const next=(w.paidGameSeq||0)+1;
       if(next>head)return true;
-      const row=(await tx.get(ledger(db,uid,next))).data();
+      // Game rows are written once with the official result. Reuse the same row between batches.
+      const row=recorded?.seq===next?recorded:(await tx.get(ledger(db,uid,next))).data();
       if(!row)throw new Error('경기 출전 기록을 다시 확인해 주세요.');
+      recorded=row;
       const needsWear=(w.gameSeq||0)<next;
-      if(needsWear){wearContracts(w,row.used,[]);w.gameSeq=next;}
+      const clubRef=doc(db,'clubs',uid);
+      const profile=needsWear && row.contractIds ? (await tx.get(clubRef)).data() : undefined;
+      if(needsWear && !stageContractWear(w,row,new Set(profile?.owned))){tx.set(account,w);return false;}
       if(row.ready>now()){
         if(needsWear)tx.set(account,w);
         return {ready:row.ready,seq:next};
+      }
+      if(needsWear && row.contractIds){tx.set(account,w);return false;}
+      const expired=expiryCandidates(w,row);
+      if(expired.length){
+        const club=(await tx.get(clubRef)).data();
+        const keys=expired.filter(id=>club.owned.includes(id)).slice(0,EXPIRY_CHUNK);
+        if(keys.length){
+          const workshop=doc(db,'workshops',uid);
+          const [staff,...training]=await Promise.all([tx.get(workshop),...keys.map(key=>tx.get(doc(workshop,'players',key)))]);
+          const receipt=expireCards(w,club,keys,cards,row,Math.floor(now()));
+          const slots=staff.data()?.slots;
+          if(slots?.some(id=>keys.includes(id)))tx.update(workshop,{slots:slots.map(id=>keys.includes(id)?'':id)});
+          for(const player of training)if(player.exists()){
+            const stamps=player.data().stamps||{};
+            if(Object.keys(stamps).length)tx.set(doc(collection(book(db,uid),'departures'),receipt.id+'-'+player.id),{card:player.id,at:serverTimestamp(),stamps});
+            tx.delete(player.ref);
+          }
+          tx.set(doc(account,'ledger',receipt.id),{...receipt,committed:serverTimestamp()});
+          tx.set(account,w);
+          tx.update(clubRef,{owned:club.owned,favorites:club.favorites||[],lastContractSale:receipt.id});
+          writeMatchProjection(db,tx,uid,club.owned,w);
+          return false;
+        }
       }
       const match=(await tx.get(doc(db,'seasons',row.sid,'results',row.mid))).data();
       const id=row.sid+'-'+row.mid;
@@ -161,6 +194,11 @@ export async function collectGameCredits(db,uid,now,knownHead) {
       w.paidGameSeq=next;w.ledger=w.ledger.slice(0,20);
       tx.set(account,w);tx.set(doc(account,'ledger',id),entry);
       return next>=head;
+    }).catch(async error=>{
+      if(error.code!=='permission-denied' || previous===undefined)throw error;
+      const latest=(await getDocFromServer(account)).data();
+      if(checkpoint(latest)===previous)throw error;
+      return false;
     });
     if(done)return done;
   }

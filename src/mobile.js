@@ -128,7 +128,7 @@ export function mobileLayout(root,state,{show,dismissDialog,train,portraits}) {
   });
   window.addEventListener('popstate',event=>{
     if (!media.matches || !state.club) return;
-    if (returningLayer) {returningLayer=false;mark();return;}
+    if (returningLayer) {returningLayer=false;mark(false,sheet?'sheet':event.state?.touchline?.layer||'');return;}
     const r=event.state?.touchline;
     restoring=true;
     try {
@@ -145,7 +145,7 @@ export function mobileLayout(root,state,{show,dismissDialog,train,portraits}) {
     else leaveLayer('match-size');
   });
   document.addEventListener('keydown',event=>{
-    if (!sheet) return;
+    if (!sheet || !q('#tl-overlay').hidden || event.defaultPrevented) return;
     if(event.key==='Escape'){event.preventDefault();closeSheet();return;}
     if(event.key!=='Tab') return;
     const buttons=[...q(panels[sheet]).querySelectorAll('button:not(:disabled),input,select:not(:disabled),summary')]

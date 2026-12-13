@@ -42,6 +42,10 @@ export function settleDeviceRenewal(db,{uid,seasonId,intent,cards,clock,isCurren
       return {waiting:'경기 저장이 끝나면 계약 연장을 저장합니다.'};
     if(!account)throw renewalRejected('사용 가능한 구단 포인트가 부족합니다.');
     const before=condition(account,card).remaining;
+    if(before===0 && account.gameSeq){
+      const played=(await tx.get(doc(db,'matchBooks',uid,'games',String(account.gameSeq)))).data();
+      if(played?.contractIds?.includes(card))throw renewalRejected('계약이 만료돼 자동 판매 대상입니다. 연장 포인트는 차감하지 않았습니다.');
+    }
     let attributes;
     try{
       ({attributes}=applyEconomyRequest({request:intent,club:profile,wallet:account,cards,now,

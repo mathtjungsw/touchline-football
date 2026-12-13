@@ -269,9 +269,10 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     openDialog(title,body+'<div class="tl-chips">'+button('commit',label,'',true)+
       button('back','닫기')+'</div>');
   }
-  async function cardDialog(id) {
+  async function cardDialog(id,focus='') {
+    const account=owner();
     await loadDetails([id]);
-    if (!state.club?.owned.includes(id)) return;
+    if (account!==owner() || !state.club?.owned.includes(id) || !money()) return;
     const card=ownCard(id);
     const current=condition(wallet(),id);
     const endangered=current.failures+1>=FAILURE_LIMIT[card.tier];
@@ -281,7 +282,10 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     const capped=money()?.randomUpgrade && Object.values(card.attributes).every(value=>value>=20);
     const prev=protectedIds().includes(id)&&!training;
     const preview=current.level<UPGRADE_COST.length&&money().randomUpgrade?upgradeRange(card,cards.get(id),weights(card),current.level,money().steppedUpgrade):null;
-    openDialog(escape(card.nameKo)+' · '+escape(cardSeason(card)),'<p class="tl-status">계약 '+current.remaining+'경기'+
+    const remainingPoints=spendable(wallet());
+    const upgradeCost=UPGRADE_COST[current.level];
+    const unavailable=locked ? '경기 또는 거래 정산 후 다시 확인해 주세요.' : '';
+    openDialog(escape(card.nameKo)+' · '+escape(seasonLabel(cardSeason(card))),'<p class="tl-status">계약 '+current.remaining+'경기'+
       (money().renewalCard===id?' · 서버 확인 중':'')+' · '+current.level+'강 · 누적 실패 '+
       current.failures+'/'+FAILURE_LIMIT[card.tier]+'회</p><div class="tl-money-ledger">'+
       '<div class="tl-split"><span>계약 10경기 연장 · '+points(price)+'</span>'+
@@ -289,6 +293,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
         button('renew','연장',id,true,locked||current.remaining>CONTRACT_STEP||spendable(wallet())<price))+'</div>'+
       (current.remaining>CONTRACT_STEP?'<p class="tl-quiet">잔여 10경기 이하부터 연장할 수 있습니다.</p>':
         '<p class="tl-quiet">연장 후 '+(current.remaining+10)+'경기 · 사용 가능 '+points(spendable(wallet())-price)+'</p>')+
+      (remainingPoints<price && current.remaining<=CONTRACT_STEP?'<p class="tl-quiet">연장에 필요한 포인트가 부족합니다.</p>':'')+
       (prev&&current.remaining<=10?'<p class="tl-quiet" id="tl-replacement">미연장 시 대체 선수를 확인 중입니다.</p>':'')+
       (money().pendingWear?'<p class="tl-warning">출전 기록 반영 중입니다. 반영 후 다시 열어 주세요.</p>':'')+
       (current.level<UPGRADE_COST.length?'<div><div class="tl-split"><span>'+(current.level+1)+'강 도전 · '+
@@ -298,11 +303,15 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
         '도전 후 사용 가능 '+points(spendable(wallet())-UPGRADE_COST[current.level])+' · 소멸까지 실패 '+(FAILURE_LIMIT[card.tier]-current.failures)+'회</div>'+
         (capped?'<p class="tl-quiet">모든 능력치가 상한에 도달했습니다.</p>':'')+
         (training?'<p class="tl-quiet">훈련을 완료하거나 취소하면 강화할 수 있습니다.</p>':'')+
+        (remainingPoints<upgradeCost?'<p class="tl-quiet">강화에 필요한 포인트가 부족합니다.</p>':'')+
+        (money().upgradePending?button('resume-upgrade','강화 결과 확인'):'')+
         (endangered?'<p class="tl-warning">다음 실패 시 카드가 소멸합니다.'+(prev?' 선발도 교체됩니다.':'')+'</p>':'')+'</div>':'<p>최대 강화에 도달했습니다.</p>')+'</div>'+
-      '<p class="tl-quiet" id="tl-invested">강화 이력을 확인합니다.</p>'+button('history','이 선수의 강화 이력',id));
+      (unavailable?'<p class="tl-quiet">'+unavailable+'</p>':'')+'<p class="tl-quiet" id="tl-invested">강화 이력을 확인합니다.</p>'+button('history','이 선수의 강화 이력',id));
+    if(focus)q('#tl-dialog [data-action="money-'+focus+'"]:not(:disabled)')?.focus({preventScroll:true});
     const invested=q('#tl-invested'),sub=q('#tl-replacement');
     if(sub)void previewReplacement(id).catch(()=>{if(sub.isConnected)sub.textContent='미연장 시 대체 선수는 경기 전에 결정됩니다.';});
-    void playerHistory(id).then(()=>{if(invested.isConnected)invested.textContent=investment(id);},
+    if(focus==='renew')invested.textContent='';
+    else void playerHistory(id).then(()=>{if(invested.isConnected)invested.textContent=investment(id);},
       ()=>{if(invested.isConnected)invested.textContent='기록을 불러오지 못했습니다. 이력에서 다시 확인하세요.';});
   }
   function openBid(id) {
@@ -336,7 +345,8 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     if (store.uid!==uid || !record?.sold) return;
     await loadSummaries(record.sold.map(card=>card.id));
     if(store.uid!==uid)return;
-    openDialog('판매한 선수 카드','<p>'+dateTime(record.at)+' · '+points(record.delta)+' 지급</p><div class="tl-money-ledger">'+
+    openDialog(record.kind==='expiry'?'계약 만료 자동 판매':'판매한 선수 카드','<p>'+dateTime(record.at)+' · '+points(record.delta)+' 지급'+
+      (record.kind==='expiry'?' · '+escape(record.sid+' / '+record.mid):'')+'</p><div class="tl-money-ledger">'+
       record.sold.map(({id,level,price})=>'<p>'+saleDescription(id,level,price)+'</p>').join('')+'</div>');
   }
   const send=action=>perform(async()=>{
@@ -357,7 +367,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     if(uid!==store.uid)return;
     if(result?.outcome){
       receipts.set(result.id,result);histories.delete(result.card);
-      if(state.page==='roster'&&q('#tl-overlay').hidden)openDialog('선수 강화 결과',receiptBody(result));
+      if(['roster','lineup'].includes(state.page)&&q('#tl-overlay').hidden)openDialog('선수 강화 결과',receiptBody(result));
       else toast(rowTitle(result));
     }else if(result?.skills)openDialog('선수 강화 결과','<p>'+escape(result.message)+'</p>');
     else system(result,undefined,undefined,false);
@@ -415,6 +425,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
           '<p class="tl-quiet">사용 가능 '+points(spendable(wallet()))+' → 구매 후 '+points(spendable(wallet())-PACK_PRICE)+' · 선수 카드 3장</p>'+budgetBlock(PACK_PRICE),{kind:'pack'},points(PACK_PRICE)+'로 구매');
         break;
       case 'card': void perform(()=>cardDialog(id)); break;
+      case 'lineup-renew': case 'lineup-upgrade':void perform(()=>cardDialog(id,action.slice(7)));break;
       case 'renew': confirm('계약 10경기 연장','<p>'+condition(wallet(),id).remaining+'경기 → '+
         (condition(wallet(),id).remaining+CONTRACT_STEP)+'경기 · '+points(contractCost(ownCard(id)))+'</p>'+
         '<p class="tl-quiet">연장 후 사용 가능 '+points(spendable(wallet())-contractCost(ownCard(id)))+'</p>',

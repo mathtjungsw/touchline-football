@@ -227,7 +227,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       creditRetry=performance.now()+7000;
       const head=bookSeq;
       const collect=async()=>{
-        const next=await collectGameCredits(db,uid,now,force || !bookReady ? undefined : head);
+        const next=await collectGameCredits(db,uid,now,force || !bookReady ? undefined : head,cards);
         writeLocal(key,next?.ready?{...next,head}:null);
       };
       const work=force ? collect() : withLocalTurn(key+'/owner',tab,collect,()=>{});
@@ -579,6 +579,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       trainingEnabled:!!config?.trainingEffectiveAt,matchTraining:config?.matchTraining===true,trainingGameSeq:bookSeq,
       trainingCoachesDisabled:config?.trainingCoachesDisabled===true,
       seasonPrizesFrom:config?.seasonPrizesFrom||0,rankedPacksFrom,archivePrizes,contractsAt:contracts(),expansionPack:config?.expansionPack,
+      squadContractsAt:config?.squadContractsAt||0,
       rewardsFrom:config?.rewardsFrom || 0,
       packsPaused:config?.packsPaused===true,signupPacks:config?.signupPacks!==false,cardRelease:config?.catalogRelease===catalogRelease,
       firstLoginPackIds:config?.firstLoginPackIds||[],
@@ -1285,7 +1286,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
           onProgress(done,total,'device');
           const key=scope()+'/'+active.id+'/'+f.id;
           if(!gamesRunning.has(key)){
-            const work=settleDeviceGame({db,teamStyles,active:{...active,matchTimingAt:config.matchTimingAt},fixture:f,
+            const work=settleDeviceGame({db,teamStyles,active:{...active,matchTimingAt:config.matchTimingAt,squadContractsAt:config.squadContractsAt},fixture:f,
               uid:activeUid(),tab,now,cards,starters:config.starterIds,randomUpgradeAt:config.randomUpgradeAt,
               cache:{scope:scope(),inputs},owns,
               observed:noticed.get(active.id+'/'+f.id),loadDetails,onHeld:until=>{heldUntil=until;},
@@ -1322,6 +1323,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     },
     async openPack(id) {
       if(config?.packsPaused || (config?.signupPacks===false && (id==='welcome' || id===config.expansionPack)))throw Error('현재 이 팩을 열 수 없습니다.');
+      if(config?.squadContractsAt && bookSeq>(economyWallet?.gameSeq||0))await timeout(credits(true));
       if(isRankedPack(id)){
         const uid=activeUid(),settings=config;
         return timeout(openRankedPack(db,{uid,id,deviceGames:settings.deviceGames,isCurrent:()=>activeUid()===uid,
@@ -1332,6 +1334,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     },
     async openGift(id,index) {
       if(config?.packsPaused)throw Error('카드팩 개봉이 일시 중지되었습니다.');
+      if(config?.squadContractsAt && bookSeq>(economyWallet?.gameSeq||0))await timeout(credits(true));
       const uid=activeUid();
       return timeout(openGiftPack(db,uid,id,index,()=>activeUid()===uid,config?.deviceGames),PACK_OPEN_LIMIT);
     },

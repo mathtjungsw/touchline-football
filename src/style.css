@@ -700,6 +700,8 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 #touchline[data-phone] .tl-player-identity b{font-size:19px;display:block}
 #touchline[data-phone] .tl-player-identity .tl-overall{grid-area:auto}
 #touchline[data-phone] #tl-lineup-player-actions{margin-top:5px}
+.tl-player-management{display:flex;flex-wrap:wrap;gap:6px;flex-basis:100%}
+.tl-player-management .tl-btn{min-height:44px}
 #touchline[data-phone] #tl-player-extras .tl-profile :is(b,.tl-overall){display:none}
 #touchline[data-phone] .tl-packs{grid-template-columns:minmax(0,1fr);gap:10px}
 #touchline[data-phone] .tl-packs .tl-shop-banner{margin:0}

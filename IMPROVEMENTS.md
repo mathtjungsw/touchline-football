@@ -12,6 +12,8 @@
 
 ## 반영 이력
 
+- 2026년 12월 13일 [보유 선수 계약 차감과 만료 자동 판매](DEVELOPMENT_PLAN.md#squad-contract-expiry), [라인업에서 선발 선수 관리](DEVELOPMENT_PLAN.md#lineup-player-management)를 구현했다.
+
 - 2026년 12월 13일 [주전 표시와 계약 관리](DEVELOPMENT_PLAN.md#starter-contracts)를 구현했다. 모바일과 데스크톱에서 선발 기준, 잔여 계약 정렬, 연장 직후 표시와 재연결을 확인했다.
 
 - 2026년 12월 13일 [터치라인 통합 업데이트](DEVELOPMENT_PLAN.md#touchline-20261213) 1~4차를 함께 구현했다. 화면과 복구 기능은 이번 버전부터, 공식 공격 방향·전술 밸런스와 평점은 다음 시즌부터 적용한다. [모바일 체험 시안](design/2026-12-13/mobile-review.html)

@@ -434,6 +434,14 @@ service cloud.firestore {
         allow create: if validVersion(request.resource.data);
       }
       match /games/{number} {
+        function validContractScope(c,m,home){
+          let cfg=config();
+          let start=cfg.get('squadContractsAt',0);
+          let v=m.versions[home ? 0 : 1];
+          let p=/databases/$(db)/documents/matchBooks/$(uid)/versions/$(v);
+          return start==0 || c.kickoff<start ? !('contractIds' in c) :
+            c.contractIds==(v=='starter' ? cfg.starterIds : get(p).data.owned);
+        }
         function eligibleUsed(m,home,ids,loans){
           let v=m.versions[home ? 0 : 1];
           let p=/databases/$(db)/documents/matchBooks/$(uid)/versions/$(v);
@@ -447,9 +455,9 @@ service cloud.firestore {
           let ids=home ? m.homeLineup.ids : m.awayLineup.ids;
           let loans=home ? m.loans.home : m.loans.away;
           let b=getAfter(book(uid)).data;
-          return c.keys().hasOnly(['seq','sid','mid','used','ready','kickoff']) && c.seq==b.seq && c.sid==b.sid && c.mid==b.mid &&
+          return c.keys().hasOnly(['seq','sid','mid','used','ready','kickoff','contractIds']) && c.seq==b.seq && c.sid==b.sid && c.mid==b.mid &&
             number==string(c.seq) && linkedGame(uid,c) && c.kickoff==m.kickoff && c.ready==m.broadcastAt+120000 &&
-            c.used==ids.removeAll(loans) && eligibleUsed(m,home,ids,loans);
+            c.used==ids.removeAll(loans) && eligibleUsed(m,home,ids,loans) && validContractScope(c,m,home);
         }
         allow read: if member();
         allow create: if validRow(request.resource.data);
@@ -470,9 +478,35 @@ service cloud.firestore {
         (n<9 || playerWear(old,after,ids[8])) && (n<10 || playerWear(old,after,ids[9])) &&
         (n<11 || playerWear(old,after,ids[10]));
     }
+    function wearSlot(old,after,ids,owned,i){
+      return ids.size()<=i || !(ids[i] in owned) || playerWear(old,after,ids[i]);
+    }
+    function squadWorn(old,after,ids,owned){
+      let affected=after.diff(old).affectedKeys();
+      return affected.hasOnly(ids) && affected.hasOnly(owned) &&
+        wearSlot(old,after,ids,owned,0) && wearSlot(old,after,ids,owned,1) &&
+        wearSlot(old,after,ids,owned,2) && wearSlot(old,after,ids,owned,3) &&
+        wearSlot(old,after,ids,owned,4) && wearSlot(old,after,ids,owned,5) &&
+        wearSlot(old,after,ids,owned,6) && wearSlot(old,after,ids,owned,7) &&
+        wearSlot(old,after,ids,owned,8) && wearSlot(old,after,ids,owned,9);
+    }
+    function squadWear(uid,old,c,row){
+      let tally=old.get('contractWork',{'offset':0,'players':old.players});
+      let end=tally.offset+10<row.contractIds.size() ? tally.offset+10 : row.contractIds.size();
+      let squad=get(club(uid)).data.owned;
+      let ids=row.contractIds[tally.offset:end];
+      return end==row.contractIds.size() ? c.gameSeq==row.seq && !('contractWork' in c) && squadWorn(tally.players,c.players,ids,squad) :
+        c.get('gameSeq',0)==old.get('gameSeq',0) && c.players==old.players && c.contractWork.keys().hasOnly(['offset','players']) &&
+        c.contractWork.offset==end && squadWorn(tally.players,c.contractWork.players,ids,squad);
+    }
     function wearOnly(uid,old,c){
-      let row=get(gameRow(uid,string(c.gameSeq))).data;
-      return own(uid) && c.gameSeq==old.get('gameSeq',0)+1 && c.diff(old).affectedKeys().hasOnly(['players','gameSeq']) && worn(old.players,c.players,row.used);
+      let row=get(gameRow(uid,string(c.get('gameSeq',0)))).data;
+      return own(uid) && c.gameSeq==old.get('gameSeq',0)+1 && !('contractIds' in row) &&
+        c.diff(old).affectedKeys().hasOnly(['players','gameSeq']) && worn(old.players,c.players,row.used);
+    }
+    function squadWearOnly(uid,old,c){
+      let row=get(gameRow(uid,string(old.get('gameSeq',0)+1))).data;
+      return 'contractIds' in row && c.diff(old).affectedKeys().hasOnly(['players','gameSeq','contractWork']) && squadWear(uid,old,c,row);
     }
     function deviceReward(uid,old,c) {
       let row=get(gameRow(uid,string(c.paidGameSeq))).data;
@@ -487,7 +521,54 @@ service cloud.firestore {
         c.diff(old).affectedKeys().hasOnly(['gameSeq','paidGameSeq','players','ledger','balance']) &&
         row.ready<=clockMs() && c.balance==old.balance+amount && !exists(saleReceipt(uid,id)) && entry.kind=='match' &&
         entry.id==id && entry.delta==amount && c.ledger==[entry].concat(prior) &&
-        (old.get('gameSeq',0)==c.gameSeq ? c.players==old.players : c.gameSeq==old.get('gameSeq',0)+1 && worn(old.players,c.players,row.used));
+        (old.get('gameSeq',0)==c.gameSeq ? c.players==old.players :
+          !('contractIds' in row) && c.gameSeq==old.get('gameSeq',0)+1 && worn(old.players,c.players,row.used));
+    }
+    function expiryProof(uid){
+      let id=getAfter(wallet(uid)).data.ledger[0].id;
+      return getAfter(saleReceipt(uid,id)).data;
+    }
+    function expirySummary(r){
+      return {'id':r.id,'at':r.at,'kind':'expiry','label':r.label,'delta':r.delta,'available':r.available,'hasSale':true};
+    }
+    function expiredWallet(uid,old,c,r){
+      let keys=r.keys.toSet();
+      let prior=old.ledger.size()>19 ? old.ledger[0:19] : old.ledger;
+      return r.kind=='expiry' && r.committed==request.time && c.balance==old.balance+r.delta &&
+        c.diff(old).affectedKeys().hasOnly(['balance','ledger','players']) &&
+        r.available==c.balance-c.bids.get('1',{}).get('amount',0)-c.bids.get('2',{}).get('amount',0) &&
+        c.players.diff(old.players).affectedKeys().hasOnly(keys) && c.players.keys().toSet()==old.players.keys().toSet().difference(keys) &&
+        c.ledger==[expirySummary(r)].concat(prior) && getAfter(club(uid)).data.lastContractSale==r.id;
+    }
+    function zeroContracts(players,keys){
+      return players.get(keys[0],{}).get('remaining',30)==0 &&
+        (keys.size()<2 || players.get(keys[1],{}).get('remaining',30)==0) &&
+        (keys.size()<3 || players.get(keys[2],{}).get('remaining',30)==0) &&
+        (keys.size()<4 || players.get(keys[3],{}).get('remaining',30)==0);
+    }
+    function expiryDeletesTraining(uid,keys){
+      return !existsAfter(training(uid,keys[0])) && (keys.size()<2 || !existsAfter(training(uid,keys[1])) &&
+        (keys.size()<3 || !existsAfter(training(uid,keys[2])))) && (keys.size()<4 || !existsAfter(training(uid,keys[3])));
+    }
+    function validExpiryEntry(uid,id,r){
+      let old=get(wallet(uid)).data;
+      let row=get(gameRow(uid,string(r.seq))).data;
+      let n=r.keys.size();
+      return r.keys().hasOnly(['id','at','kind','label','delta','available','hasSale','sold','keys','seq','sid','mid','committed']) &&
+        r.kind=='expiry' && r.hasSale==true && r.committed==request.time && r.at is int && r.at<=clockMs()+5000 &&
+        r.seq==old.gameSeq && r.sid==row.sid && r.mid==row.mid && old.get('paidGameSeq',0)<r.seq && row.ready<=clockMs() &&
+        r.keys is list && n>=1 && n<=4 && r.keys.toSet().size()==n && r.keys.hasOnly(row.contractIds) &&
+        r.id==id && id=='expiry-'+string(r.seq)+'-'+r.keys[0] && r.sold is list && r.sold.size()==n &&
+        r.label=='계약 만료 자동 판매 '+string(n)+'장' && zeroContracts(old.players,r.keys) && validSaleAmount(r,old.players) &&
+        expiryDeletesTraining(uid,r.keys) && getAfter(wallet(uid)).data.ledger[0]==expirySummary(r) &&
+        getAfter(club(uid)).data.lastContractSale==id;
+    }
+    function validExpiryClub(uid,old,c,r){
+      let keys=r.keys.toSet();
+      let work=getAfter(workshop(uid));
+      return r.kind=='expiry' && r.committed==request.time && c.lastContractSale==r.id && keys.hasOnly(old.owned) &&
+        c.owned==old.owned.removeAll(r.keys) && c.favorites==old.get('favorites',[]).removeAll(r.keys) &&
+        (work==null || !work.data.slots.hasAny(r.keys)) && publishedChange(uid,old,c);
     }
     // seasons/{id}.prizes freezes personal award categories by club and card and the one support recipient.
     // awardClaims/{uid}/cards/{season-card} is created atomically with the recipient's next growth stamp.
@@ -614,6 +695,10 @@ service cloud.firestore {
       allow list: if member() && request.query.limit>0 && request.query.limit<=10;
     }
     match /wallets/{uid} {
+      allow update: if own(uid) && changes(['balance','players','ledger']) && request.resource.data.ledger[0].kind=='expiry' &&
+        expiredWallet(uid,resource.data,request.resource.data,expiryProof(uid));
+      allow create: if own(uid) && request.resource.data.keys().hasAny(['gameSeq','contractWork']) && squadWearOnly(uid,emptyWallet(),request.resource.data);
+      allow update: if own(uid) && changes(['players','gameSeq','contractWork']) && squadWearOnly(uid,resource.data,request.resource.data);
       allow create: if own(uid) && request.resource.data.ledger.size()>0 && request.resource.data.ledger[0].kind=='season' && validSeasonBonus(uid,emptyWallet(),request.resource.data);
       allow update: if own(uid) && changes(['balance','ledger']) && request.resource.data.ledger[0].kind=='season' && validSeasonBonus(uid,resource.data,request.resource.data);
       allow create: if own(uid) && 'gameSeq' in request.resource.data && wearOnly(uid,emptyWallet(),request.resource.data);
@@ -632,6 +717,7 @@ service cloud.firestore {
       allow update: if own(uid) && request.resource.data.ledger[0].kind=='sell' && changes(['balance','players','ledger']) &&
         validSaleWallet(uid,resource.data,request.resource.data,saleProof(uid));
       match /ledger/{id} {
+        allow create: if own(uid) && request.resource.data.kind=='expiry' && validExpiryEntry(uid,id,request.resource.data);
         allow create: if own(uid) && request.resource.data.kind=='season' && id.matches('s[0-9]{1,7}') && request.resource.data.id==id &&
           request.resource.data.label=='시즌 마감 보상' && request.resource.data.keys().hasOnly(['id','at','kind','label','delta','available']) &&
           getAfter(wallet(uid)).data.ledger[0]==request.resource.data && getAfter(wallet(uid)).data.balance> (exists(wallet(uid)) ? get(wallet(uid)).data.balance : 0);
@@ -909,6 +995,13 @@ service cloud.firestore {
       allow get: if own(uid);
       allow create: if own(uid) && member() && trainingEnabled() && valid(empty(),request.resource.data);
       allow update: if own(uid) && member() && trainingEnabled() && valid(resource.data,request.resource.data);
+      function expirySlots(old,c,r){
+        let s=old.slots;
+        let keys=r.keys;
+        return r.kind=='expiry' && r.committed==request.time && changes(['slots']) &&
+          c.slots==[s[0] in keys ? '' : s[0],s[1] in keys ? '' : s[1],s[2] in keys ? '' : s[2]];
+      }
+      allow update: if own(uid) && expirySlots(resource.data,request.resource.data,expiryProof(uid));
 
       match /players/{id} {
         // A first game and the numbered last game prove a contiguous run after the session start.
@@ -984,6 +1077,7 @@ service cloud.firestore {
               (canCancel(resource.data,request.resource.data) || canClaim(resource.data,request.resource.data)) :
               canStart(resource.data,request.resource.data)));
         allow delete: if own(uid) && saleProof(uid).committed==request.time && id in saleProof(uid).keys;
+        allow delete: if own(uid) && expiryProof(uid).kind=='expiry' && expiryProof(uid).committed==request.time && id in expiryProof(uid).keys;
         allow delete: if own(uid) && upgradeProof(uid).committed==request.time && upgradeProof(uid).kind=='upgrade' &&
           upgradeProof(uid).outcome=='destroyed' && upgradeProof(uid).card==id &&
           !(id in getAfter(club(uid)).data.owned);
@@ -1066,6 +1160,8 @@ service cloud.firestore {
       allow create, update: if own(uid) && member() && validStyle(request.resource.data);
     }
     match /clubs/{uid} {
+      allow update: if own(uid) && changes(['owned','favorites','lastContractSale']) &&
+        validExpiryClub(uid,resource.data,request.resource.data,expiryProof(uid));
       function validCollection(p){
         return p is map && p.keys().hasOnly(['seen','awards','goals','v']) && p.v==1 &&
           p.seen is string && p.seen.size()<=4096 && p.seen.matches('[A-Za-z0-9+/]*={0,2}') &&

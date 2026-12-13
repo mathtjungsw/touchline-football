@@ -8,12 +8,93 @@ import {newOnlineSeason} from '../src/league.js';
 import {collectGameCredits,settleDeviceGame} from '../src/device-settlement.js';
 import {archivedClub,archivedSeason,redeemSeasonAward,rollDeviceSeason} from '../src/device-season.js';
 import {Timestamp} from 'firebase/firestore';
-import {dataset} from '../src/catalog.js';
+import {dataset,cardSeason,catalogRelease} from '../src/catalog.js';
+import {blankWallet,condition,matchPoints,SALE_PRICE} from '../src/economy.js';
+import {applyRecordedWear,CONTRACT_CHUNK,expiryCandidates,expireCards,stageContractWear} from '../src/squad-contracts.js';
 import {onlineWorkshop} from '../src/workshop-store.js';
 import {matchTrainingStatus} from '../src/training.js';
 import {seasonPrizes} from '../src/season-prizes.js';
 import {matchSummary,resultStore} from '../src/match-sync.js';
 import {playerLeaders} from '../src/player-leaders.js';
+
+test('계약 차감은 킥오프 보유 카드만 포함하고 대량 만료도 이어서 계산한다',()=>{
+  const cards=new Map(dataset.cards.slice(0,170).map(card=>[card.id,card]));
+  for(const size of [15,67,167]){
+    const owned=[...cards.keys()].slice(0,size),more=[...cards.keys()].at(-1),sold=owned[0];
+    const current=new Set([...owned.slice(1),more]);
+    const row={used:[owned[1]],contractIds:owned,seq:1,sid:'s1',mid:'r1m1'};
+    const wallet={...blankWallet(),players:Object.fromEntries(owned.slice(1).map(id=>[id,{remaining:1,level:0,failures:0}]))};
+    const reference=structuredClone(wallet);
+    applyRecordedWear(reference,row,current);
+    let checkpoint=0;
+    while(!stageContractWear(wallet,row,current))assert.ok((checkpoint=wallet.contractWork.offset)>0);
+    assert.equal(checkpoint,Math.floor((size-1)/CONTRACT_CHUNK)*CONTRACT_CHUNK);
+    assert.deepEqual(reference.players,wallet.players);
+    assert.equal(condition(wallet,more).remaining,30);
+    assert.equal(wallet.players[sold],undefined);
+    const club={owned:[...current]};
+    const expired=expiryCandidates(wallet,row);
+    assert.equal(expired.length,size-1);
+    for(let i=0;i<expired.length;i+=4)expireCards(wallet,club,expired.slice(i,i+4),cards,row,0);
+    assert.deepEqual(club.owned,[more]);
+    assert.equal(wallet.balance,expired.reduce((sum,id)=>sum+SALE_PRICE[cards.get(id).tier],0));
+    assert.equal(expiryCandidates(wallet,row).length,0);
+  }
+});
+
+test('공식 경기의 선발·후보·훈련 카드 계약과 만료 판매를 한 번씩 저장한다',async()=>{
+  const env=await initializeTestEnvironment({projectId:'demo-touchline-squad-contracts',firestore:{host:'127.0.0.1',port:8280,
+    rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')}});
+  try{
+    await env.clearFirestore();
+    const db=env.authenticatedContext('a').firestore(),same=env.authenticatedContext('a').firestore();
+    const now=Date.now(),kickoff=now-3600000,starters=createStarter(dataset.cards),cards=new Map(dataset.cards.map(card=>[card.id,card]));
+    const lineup=defaultLineup(starters,cards);
+    const reserves=['S','A','B','C'].map((tier,i)=>dataset.cards.find(card=>card.tier===tier && cardSeason(card)==='201'+i+'-'+(11+i) && !starters.includes(card.id)).id);
+    const owned=[...new Set([...starters,...reserves,...dataset.cards.slice(0,9).map(card=>card.id)])];
+    const expired=[lineup.ids[0],...reserves];
+    const fixture={id:'r1m1',round:1,home:'a',away:'b',kickoff};
+    const active={...newOnlineSeason(1,kickoff,kickoff),engine:'5',pending:1,fixtures:[fixture],byMatch:{r1m1:fixture},squadContractsAt:kickoff};
+    const wallet={...blankWallet(),balance:100,players:Object.fromEntries(expired.map((id,i)=>[id,{remaining:i?1:0,level:0,failures:0}]))};
+    const late=dataset.cards.find(card=>!owned.includes(card.id)).id;
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const admin=ctx.firestore(),batch=writeBatch(admin);
+      batch.set(doc(admin,'system/league'),{deviceGames:true,seasonId:'s1',starterIds:starters,catalogRelease,squadContractsAt:kickoff});
+      batch.set(doc(admin,'seasons/s1'),active);
+      batch.set(doc(admin,'clubs/a'),{owned:[...owned,late],favorites:[reserves[0]]});
+      batch.set(doc(admin,'clubs/b'),{owned:starters});
+      batch.set(doc(admin,'wallets/a'),wallet);
+      batch.set(doc(admin,'workshops/a'),{slots:[reserves[0],'',''],coaches:[]});
+      batch.set(doc(admin,'workshops/a/players',reserves[0]),{slot:0,started:Timestamp.fromMillis(kickoff-5000),stamps:{passing:{early:Timestamp.fromMillis(kickoff-10000)}}});
+      for(const uid of ['a','b'])batch.set(doc(admin,'matchBooks',uid,'versions','initial'),{
+        at:Timestamp.fromMillis(kickoff-1000),owned:uid==='a'?owned:starters,players:uid==='a'?wallet.players:{},seq:0});
+      for(const id of expired){
+        const edition=cardSeason(cards.get(id));
+        batch.set(doc(admin,'cardRegistries',catalogRelease,'seasons',edition),{cards:Object.fromEntries(expired.filter(key=>cardSeason(cards.get(key))===edition).map(key=>[key,cards.get(key).tier]))});
+      }
+      await batch.commit();
+    });
+    assert.ok(await settleDeviceGame({db,uid:'a',tab:'one',active,fixture,now:Date.now,cards,starters,loadDetails:async()=>{},growth:async()=>({}),findLineup:async()=>lineup,observed:now}));
+    const row=(await getDoc(doc(db,'matchBooks/a/games/1'))).data();
+    assert.deepEqual(row.contractIds,owned);
+    const match=(await getDoc(doc(db,'seasons/s1/results/r1m1'))).data();
+    assert.ok(!match.homeLineup.ids.includes(expired[0]));
+    await Promise.all([collectGameCredits(db,'a',Date.now,1,cards),collectGameCredits(same,'a',Date.now,1,cards)]);
+    const after=(await getDoc(doc(db,'wallets/a'))).data();
+    const club=(await getDoc(doc(db,'clubs/a'))).data();
+    const total=expired.reduce((sum,id)=>sum+SALE_PRICE[cards.get(id).tier],0);
+    assert.equal(after.balance,100+total+matchPoints(match,'a'));
+    assert.equal(condition(after,late).remaining,30);
+    const reserve=owned.find(id=>!row.used.includes(id)&&!expired.includes(id));
+    assert.equal(condition(after,reserve).remaining,29);
+    assert.deepEqual(club.owned,[...owned,late].filter(id=>!expired.includes(id)));
+    assert.deepEqual(club.favorites,[]);
+    assert.deepEqual((await getDoc(doc(db,'workshops/a'))).data().slots,['','','']);
+    assert.equal((await getDoc(doc(db,'workshops/a/players',reserves[0]))).exists(),false);
+    assert.equal(after.ledger.filter(e=>e.kind==='expiry').length,2);
+    await assertFails(updateDoc(doc(db,'wallets/a'),{balance:9999}));
+  }finally{await env.cleanup();}
+});
 
 test('one device saves six matches, a new lease holder resumes and each club can collect only once',async()=>{
   const env=await initializeTestEnvironment({projectId:'demo-touchline-device',firestore:{host:'127.0.0.1',port:8280,
