@@ -33,6 +33,7 @@ import {openRankedPack} from './ranked-packs.js';
 import {collectGameCredits,settleDeviceGame,writeMatchProjection} from './device-settlement.js';
 import {buyPointPack} from './point-packs.js';
 import {settleDeviceUpgrade,upgradeMessage} from './device-upgrades.js';
+import {renewalRejected,settleDeviceRenewal} from './device-renewals.js';
 import {confirmUpgrade} from './upgrade-recovery.js';
 import {compactMatchResult,runPreparedMatch} from './browser-match.js';
 import {readLocal,writeLocal,resultStore,withLocalTurn} from './match-sync.js';
@@ -94,6 +95,59 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
   let directWork,creditWork,bookStop,bookSeq=0,bookReady=false,creditRetry=0;
   const scope=()=> 'touchline:v2/'+web.projectId+'/'+activeUid();
   const historyScope=()=>scope()+(profile?.squadResetId?'/'+profile.squadResetId:'');
+  const renewalKey=()=>historyScope()+'/renewal';
+  const renewals=new Map();
+  function renew(action) {
+    const uid=activeUid(),seasonId=season?.id,reset=profile?.squadResetId||'',key=renewalKey();
+    if(!uid || !profile || !seasonId)throw Error('구단과 시즌 정보를 다시 확인해 주세요.');
+    let intent=readLocal(key);
+    if(intent && action && intent.key!==action.key)throw Error('선수단에서 진행 중인 연장 결과를 먼저 확인해 주세요.');
+    if(renewals.has(uid))return renewals.get(uid);
+    if(!intent && !action)return '확인할 연장 요청이 없습니다.';
+    if(!intent){
+      intent={...action,reset,id:crypto.randomUUID()};
+      writeLocal(key,intent);
+      if(readLocal(key)?.id!==intent.id)throw Error('연장 요청을 이 기기에 보관할 수 없습니다. 저장 공간을 확인해 주세요.');
+    }
+    const isCurrent=()=>activeUid()===uid && profile && season?.id===seasonId && (profile.squadResetId||'')===reset;
+    const clear=()=>{if(readLocal(key)?.id===intent.id)writeLocal(key,null);};
+    const task=(async()=>{
+      try {
+        await loadDetails([intent.key]);
+        if(!isCurrent())throw renewalRejected('구단 또는 시즌이 바뀌었습니다. 계약을 다시 확인해 주세요.');
+        if(!clockReady || performance.now()-syncAt>TIME_VALID_MS)await syncClock();
+        if(!bookReady || bookSeq>(economyWallet?.gameSeq||0))await timeout(credits(true));
+        const commit=settleDeviceRenewal(db,{uid,seasonId,intent,cards,clock:now,isCurrent});
+        const result=await confirmUpgrade(commit,async()=>{
+          const saved=await timeout(getDocFromServer(doc(db,'wallets',uid,'ledger',intent.id)));
+          return saved.data();
+        },{isCurrent,canCheck:()=>globalThis.navigator?.onLine!==false,delays:[6500,2500]});
+        if(result.receipt){
+          clear();
+          return '계약 10경기 연장 완료 · '+result.receipt.before+' → '+result.receipt.remaining+'경기 · '+(-result.receipt.delta)+'P 사용';
+        }
+        if(!result.uncertain)clear();
+        return result.waiting;
+      }catch(error){
+        if(error.renewalRejected){clear();throw error;}
+        if(error.code==='permission-denied'){
+          // A saved receipt wins over a rejected retry or an expired timestamp.
+          const saved=await timeout(getDocFromServer(doc(db,'wallets',uid,'ledger',intent.id))).catch(()=>null);
+          if(saved?.exists()){
+            clear();
+            const row=saved.data();
+            return '계약 10경기 연장 완료 · '+row.before+' → '+row.remaining+'경기 · '+(-row.delta)+'P 사용';
+          }
+          if(saved){clear();throw Error('연장을 저장하지 못했습니다. 잔액과 남은 계약을 다시 확인해 주세요.');}
+        }
+        return '연장 저장 결과 확인 대기 · 선수단에서 같은 요청을 확인해 주세요.';
+      }
+    })();
+    renewals.set(uid,task);
+    task.finally(()=>{if(renewals.get(uid)===task)renewals.delete(uid);if(activeUid()===uid)publish();}).catch(()=>{});
+    publish();
+    return task;
+  }
   const gamesRunning=new Map(),inputs=new Map(),records=new Map();
   const recordFor=id=>{
     const key=historyScope()+'/'+id;
@@ -471,6 +525,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       economy:season?.engine===POSITION_ENGINE_VERSION ? {wallet:economyWallet||blankWallet(),market:economyMarket,request:economyRequest,
         packStatus,purchasing:purchases.has(activeUid()),upgradeStatus,upgradeReceipt,saleStatus,selling:!!directWork,
         pendingWear:bookReady&&bookSeq>(economyWallet?.gameSeq||0),starterIds:config?.starterIds||[],
+        renewalPending:!!readLocal(renewalKey()),renewing:renewals.has(activeUid()),
         randomUpgrade:!!config?.randomUpgradeAt,
         steppedUpgrade:!!config?.steppedUpgradesAt,
         upgradePending:!!config?.browserUpgrades && !!readLocal(upgradeKey()),upgrading:upgradeWork?.uid===activeUid() && !!upgradeWork} : null,
@@ -902,6 +957,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     },
     resumeDirectSale:()=>resumeDirectSale(economyRequest,true),
     resumeUpgrade:manualUpgrade,
+    resumeRenewal:()=>renew(),
     async upgradeHistory(card) {
       const list=collection(db,'wallets',activeUid(),'ledger');
       const snap=await timeout(getDocsFromServer(query(list,where('card','==',card),limit(20))));
@@ -913,6 +969,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       if(action.kind==='pack' && config?.packsPaused)throw Error('카드팩 구매가 일시 중지되었습니다.');
       if (season?.engine!==POSITION_ENGINE_VERSION) throw new Error('구단 포인트 기능은 새 시즌부터 이용할 수 있습니다.');
       if(action.kind==='upgrade' && config?.browserUpgrades && config.deviceGames)return upgrade(action);
+      if(action.kind==='renew' && config?.browserRenewals && config.deviceGames)return renew(action);
       await credits(true);
       if (action.kind==='pack' && config?.browserPacks) {
         await purchase(true);

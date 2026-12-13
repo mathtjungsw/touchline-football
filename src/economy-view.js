@@ -284,7 +284,8 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     openDialog(escape(card.nameKo)+' · '+escape(cardSeason(card)),'<p class="tl-status">계약 '+current.remaining+'경기 · '+current.level+'강 · 누적 실패 '+
       current.failures+'/'+FAILURE_LIMIT[card.tier]+'회</p><div class="tl-money-ledger">'+
       '<div class="tl-split"><span>계약 10경기 연장 · '+points(price)+'</span>'+
-      button('renew','연장',id,true,locked||current.remaining>CONTRACT_STEP||spendable(wallet())<price)+'</div>'+
+      (money().renewalPending ? button('resume-renewal','연장 결과 확인','',true,money().renewing):
+        button('renew','연장',id,true,locked||current.remaining>CONTRACT_STEP||spendable(wallet())<price))+'</div>'+
       (current.remaining>CONTRACT_STEP?'<p class="tl-quiet">잔여 10경기 이하부터 연장할 수 있습니다.</p>':
         '<p class="tl-quiet">연장 후 '+(current.remaining+10)+'경기 · 사용 가능 '+points(spendable(wallet())-price)+'</p>')+
       (prev&&current.remaining<=10?'<p class="tl-quiet" id="tl-replacement">미연장 시 대체 선수를 확인 중입니다.</p>':'')+
@@ -381,6 +382,11 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
       case 'resume-sale': store.resumeDirectSale?.(); break;
       case 'review-remaining': void perform(reviewRemaining); break;
       case 'resume-upgrade': store.resumeUpgrade?.(); break;
+      case 'resume-renewal': void perform(async()=>{
+        const uid=store.uid;
+        const message=await store.resumeRenewal();
+        if(uid===store.uid)system(message,undefined,undefined,false);
+      }); break;
       case 'sale-grade':
       case 'select-sale': {
         const group=action==='sale-grade'?id:'all',locked=protections();
@@ -415,7 +421,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
       case 'renew': confirm('계약 10경기 연장','<p>'+condition(wallet(),id).remaining+'경기 → '+
         (condition(wallet(),id).remaining+CONTRACT_STEP)+'경기 · '+points(contractCost(ownCard(id)))+'</p>'+
         '<p class="tl-quiet">연장 후 사용 가능 '+points(spendable(wallet())-contractCost(ownCard(id)))+'</p>',
-        {kind:'renew',key:id,amount:contractCost(ownCard(id))},'연장 확정'); break;
+        {kind:'renew',key:id,amount:contractCost(ownCard(id)),remaining:condition(wallet(),id).remaining},'연장 확정'); break;
       case 'upgrade': {
         const card=cards.get(id), current=condition(wallet(),id);
         const danger=current.failures+1>=FAILURE_LIMIT[card.tier];

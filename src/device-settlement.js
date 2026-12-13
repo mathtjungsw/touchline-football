@@ -12,10 +12,10 @@ import {kitFor} from './club-kits.js';
 const LEASE_MS=5000;
 const book=(db,uid)=>doc(db,'matchBooks',uid);
 const ledger=(db,uid,seq)=>doc(book(db,uid),'games',String(seq));
-export function writeMatchProjection(db,tx,uid,owned,wallet) {
+export function writeMatchProjection(db,tx,uid,owned,wallet,renewalId) {
   const version=doc(collection(book(db,uid),'versions'));
-  tx.set(doc(book(db,uid),'source','current'),{version:version.id,at:serverTimestamp()});
-  tx.set(version,{owned,players:wallet?.players||{},seq:wallet?.gameSeq||0,at:serverTimestamp()});
+  tx.set(doc(book(db,uid),'source','current'),{version:version.id,at:serverTimestamp(),...(renewalId?{renewal:renewalId}:{})});
+  tx.set(version,{owned,players:wallet?.players||{},seq:wallet?.gameSeq||0,at:serverTimestamp(),...(renewalId?{renewal:renewalId}:{})});
 }
 
 async function calculate(active,fixture,input,cards) {

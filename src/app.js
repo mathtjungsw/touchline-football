@@ -912,6 +912,9 @@ function renderRoster() {
   const resumeUpgrade=q('[data-action=money-resume-upgrade]');
   resumeUpgrade.hidden=!state.economy?.upgradePending;
   resumeUpgrade.disabled=!!state.economy?.upgrading;
+  const resumeRenewal=q('[data-action=money-resume-renewal]');
+  resumeRenewal.hidden=!state.economy?.renewalPending;
+  resumeRenewal.disabled=!!state.economy?.renewing;
   q('#tl-contract-status').textContent=state.economy?economyView.budgetLabel():state.contractsAt?'시험 중인 선수 계약 · 각 카드 뒷면에서 만료일을 확인할 수 있습니다.':
     '테스트 운영 중에는 모든 선수가 무기계약입니다.';
   q('#tl-photo-credits').innerHTML=cardView?photoCredits(list):'';

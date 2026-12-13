@@ -19,8 +19,8 @@ export const blankWallet=()=>({balance:0,bids:{},players:{},ledger:[]});
 export const condition=(wallet,id)=>wallet?.players?.[id] || starterCondition;
 export const heldPoints=wallet=>Object.values(wallet?.bids || {}).reduce((sum,bid)=>sum+bid.amount,0);
 export const spendable=wallet=>(wallet?.balance || 0)-heldPoints(wallet);
-export const contractCost=card=>renewalBase[card.tier]+(card.overall>=90?8:card.overall>=80?5:card.overall>=70?2:0)+
-  (card.scouting?.trait?5:0);
+export const contractBaseCost=card=>renewalBase[card.tier]+(card.scouting?.trait?5:0);
+export const contractCost=card=>contractBaseCost(card)+(card.overall>=90?8:card.overall>=80?5:card.overall>=70?2:0);
 
 export function walletEntry(wallet,id,at,kind,label,delta,displayDelta=delta) {
   wallet.balance+=delta;
@@ -201,12 +201,14 @@ export function applyEconomyRequest({request,club,wallet,cards,deck,market,now,r
   if (!card || !club.owned.includes(key)) throw new Error('보유 선수를 선택해 주세요.');
   const state=condition(wallet,key);
   if (kind==='renew') {
+    if (request.remaining!==undefined && request.remaining!==state.remaining) throw new Error('남은 계약이 바뀌었습니다. 다시 확인해 주세요.');
     if (state.remaining>CONTRACT_STEP) throw new Error('계약이 10경기 이하일 때 연장할 수 있습니다.');
-    const price=contractCost(improveCard(card,growth,weights,profileWeights,cardEnhancement(state)));
+    const improved=improveCard(card,growth,weights,profileWeights,cardEnhancement(state));
+    const price=contractCost(improved);
     if (request.amount && request.amount!==price) throw new Error('연장 비용이 바뀌었습니다. 다시 확인해 주세요.');
     charge(price,card.nameKo+' 계약 10경기 연장');
     wallet.players[key]={...state,remaining:state.remaining+CONTRACT_STEP};
-    return {message:'계약을 10경기 연장했습니다.'};
+    return {message:'계약을 10경기 연장했습니다.',attributes:improved.attributes};
   }
   if (kind==='upgrade') {
     if (state.level>=UPGRADE_COST.length) throw new Error('최대 강화 단계입니다.');

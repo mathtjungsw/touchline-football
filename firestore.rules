@@ -15,6 +15,8 @@
 // A point purchase binds the sealed pack to a wallet debit and its unique receipt.
 // clubs/{uid}/seasonPacks/{id} stores one ranked reward and commits with the owner's roster update.
 // Device upgrades bind the wallet, the private receipt and any changed match projection.
+// Device renewals store the card and its before/after contract in a private immutable receipt.
+// cardRegistries/{release}/seasons/{edition}/blocks/contract-renewals-v1 contains trusted price and rating inputs.
 // The current FA market and completed auctions are member-readable; open bid amounts stay in each wallet.
 // Economy match queues contain immutable requests for a scheduled engine 5 fixture.
 // The trusted verifier pins matchInputs; a member can offer one bounded matchCandidate for it.
@@ -224,6 +226,60 @@ service cloud.firestore {
         c.owned.toSet()==old.owned.toSet().difference([r.card].toSet()) &&
         !existsAfter(training(uid,r.card));
     }
+    function renewalSummary(r) {
+      return {'kind':'renew','id':r.id,'label':'선수 계약 10경기 연장','at':r.at,'delta':r.delta,'available':r.available};
+    }
+    function validRenewalWallet(uid,old,c) {
+      let ref=saleReceipt(uid,c.ledger[0].id);
+      let r=getAfter(ref).data;
+      let cfg=config();
+      let s=get(seasonDoc(cfg.seasonId)).data;
+      let prior=old.players[r.card];
+      let newer=c.players[r.card];
+      let recent=old.ledger.size()>19 ? old.ledger[0:19] : old.ledger;
+      let held=old.bids.get('1',{}).get('amount',0)+old.bids.get('2',{}).get('amount',0);
+      return cfg.get('browserRenewals',false) && cfg.get('deviceGames',false) && s.engine=='5' &&
+        s.get('closedAt',0)==0 && saleLineupReady(uid,cfg.seasonId,s) &&
+        (!exists(book(uid)) || get(book(uid)).data.seq<=old.get('gameSeq',0)) &&
+        (!exists(economyRequest(uid)) || get(economyRequest(uid)).data.status!='pending') &&
+        !exists(ref) && r.kind=='renew' && r.committed==request.time && r.card in get(club(uid)).data.owned &&
+        old.bids.keys().hasOnly(['1','2']) && c.balance==old.balance+r.delta && r.available==c.balance-held &&
+        r.available>=0 && c.ledger==[renewalSummary(r)].concat(recent) &&
+        r.before==prior.remaining && newer.remaining==r.remaining &&
+        newer.diff(prior).affectedKeys()==['remaining'].toSet() && c.players.diff(old.players).affectedKeys()==[r.card].toSet() &&
+        getAfter(/databases/$(db)/documents/matchBooks/$(uid)/source/current).data.renewal==r.id &&
+        getAfter(/databases/$(db)/documents/matchBooks/$(uid)/source/current).data.at==request.time;
+    }
+    function renewalTerm(row,profile,i,legacy,gains,stamps){
+      let key=profile.keys[i];
+      let count=stamps.get(key,{}).size();
+      let value=row[4+i]+legacy+gains.get(key,0)+(count>3 ? 3 : count);
+      return (value>20 ? 20 : value)*profile.weights[i];
+    }
+    function renewalRegistry(cardId){
+      let parts=cardId.split('-');
+      let edition=parts[1]+'-'+parts[2];
+      let release=config().catalogRelease;
+      return get(/databases/$(db)/documents/cardRegistries/$(release)/seasons/$(edition)/blocks/contract-renewals-v1).data;
+    }
+    function verifyRenewalPart(registry,r,uid,part){
+      let row=registry.cards[r.card];
+      let profile=registry.profiles[row[0]];
+      let player=get(wallet(uid)).data.players[r.card];
+      let history=get(training(uid,r.card));
+      let stamps=history==null ? {} : history.data.get('stamps',{});
+      let legacy='upgradeGains' in player ? player.get('legacyLevel',0) : player.level;
+      let gains=player.get('upgradeGains',{});
+      let start=part*3;
+      return r.parts[part]==renewalTerm(row,profile,start,legacy,gains,stamps)+
+        (profile.keys.size()>start+1 ? renewalTerm(row,profile,start+1,legacy,gains,stamps) : 0)+
+        (profile.keys.size()>start+2 ? renewalTerm(row,profile,start+2,legacy,gains,stamps) : 0);
+    }
+    function validRenewalProjection(uid,id,part){
+      let r=getAfter(saleReceipt(uid,id)).data;
+      return r.kind=='renew' && r.committed==request.time && getAfter(wallet(uid)).data.ledger[0].id==id &&
+        verifyRenewalPart(renewalRegistry(r.card),r,uid,part);
+    }
     function validSaleClub(uid,old,c,r) {
       let sid = config().seasonId;
       let s = get(seasonDoc(sid)).data;
@@ -347,7 +403,8 @@ service cloud.firestore {
       match /source/current {
         function validSource(c){
           let p=/databases/$(db)/documents/matchBooks/$(uid)/versions/$(c.version);
-          return own(uid) && deviceOn() && c.keys().hasOnly(['at','version']) && c.at==request.time && getAfter(p).data.at==request.time;
+          return own(uid) && deviceOn() && c.keys().hasOnly(['at','version','renewal']) && c.at==request.time && getAfter(p).data.at==request.time &&
+            (!('renewal' in c) || (getAfter(p).data.renewal==c.renewal && validRenewalProjection(uid,c.renewal,1)));
         }
         allow get: if member();
         allow create,update: if validSource(request.resource.data);
@@ -369,8 +426,9 @@ service cloud.firestore {
       match /versions/{version} {
         function validVersion(c) {
           let w=exists(wallet(uid)) ? getAfter(wallet(uid)).data : emptyWallet();
-          return own(uid) && deviceOn() && c.keys().hasOnly(['owned','players','seq','at']) &&
-            c.at==request.time && c.owned==getAfter(club(uid)).data.owned && c.players==w.players && c.seq==w.get('gameSeq',0);
+          return own(uid) && deviceOn() && c.keys().hasOnly(['owned','players','seq','at','renewal']) &&
+            c.at==request.time && c.owned==getAfter(club(uid)).data.owned && c.players==w.players && c.seq==w.get('gameSeq',0) &&
+            (!('renewal' in c) || validRenewalProjection(uid,c.renewal,2));
         }
         allow read: if member();
         allow create: if validVersion(request.resource.data);
@@ -567,6 +625,8 @@ service cloud.firestore {
         pointWallet(uid,resource.data,request.resource.data);
       allow update: if own(uid) && request.resource.data.ledger[0].kind=='upgrade' && changes(['balance','ledger','players']) &&
         validUpgradeWallet(uid,resource.data,request.resource.data);
+      allow update: if own(uid) && request.resource.data.ledger[0].kind=='renew' && changes(['balance','ledger','players']) &&
+        validRenewalWallet(uid,resource.data,request.resource.data);
       allow create: if own(uid) && request.resource.data.ledger[0].kind=='sell' &&
         validSaleWallet(uid,emptyWallet(),request.resource.data,saleProof(uid));
       allow update: if own(uid) && request.resource.data.ledger[0].kind=='sell' && changes(['balance','players','ledger']) &&
@@ -629,6 +689,26 @@ service cloud.firestore {
               !r.keys().hasAny(['skills','beforeOverall','afterOverall','gainFormat']));
         }
         allow create: if own(uid) && request.resource.data.kind=='upgrade' && validUpgradeEntry(request.resource.data);
+        function renewalPrice(registry,r){
+          let row=registry.cards[r.card];
+          let total=registry.profiles[row[0]].total;
+          let overall=row[2] + int(5.0 * (r.parts[0]+r.parts[1]+r.parts[2]) / total + 0.5) - row[3];
+          return row[1]+(overall>=90 ? 8 : overall>=80 ? 5 : overall>=70 ? 2 : 0);
+        }
+        function validRenewalEntry(r){
+          let before=get(wallet(uid)).data;
+          let after=getAfter(wallet(uid)).data;
+          let registry=renewalRegistry(r.card);
+          return r.keys().hasOnly(['id','kind','label','at','delta','available','card','before','remaining','parts','committed']) &&
+            r.id==id && id.matches('[a-f0-9-]{36}') && r.committed==request.time && r.label=='선수 계약 10경기 연장' &&
+            r.at is int && r.at>=clockMs()-30000 && r.at<=clockMs()+5000 &&
+            r.card is string && r.card.size()<=60 && r.before is int && r.before>=0 && r.before<=10 &&
+            r.remaining==r.before+10 && r.parts is list && r.parts.size()==3 &&
+            r.parts[0] is int && r.parts[1] is int && r.parts[2] is int &&
+            r.delta==-renewalPrice(registry,r) && verifyRenewalPart(registry,r,uid,0) &&
+            after.balance==before.balance+r.delta && after.ledger[0]==renewalSummary(r);
+        }
+        allow create: if own(uid) && request.resource.data.kind=='renew' && validRenewalEntry(request.resource.data);
         function validReceipt(r) {
           let pending = get(economyRequest(uid)).data;
           let old = exists(wallet(uid)) ? get(wallet(uid)).data : emptyWallet();
