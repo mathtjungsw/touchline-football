@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {applyEconomyRequest,blankWallet,contractCost,condition,SALE_BATCH,SALE_PRICE} from '../src/economy.js';
 import {dataset} from '../src/catalog.js';
 import {createStarter,defaultLineup} from '../src/game.js';
-import {saleProtection,bulkEligible,marketPrices,marketFit,upgradeName,upgradeRange,budgetFor,replacementPlan} from '../src/squad-model.js';
+import {saleProtection,bulkEligible,marketPrices,marketFit,upgradeName,upgradeRange,budgetFor,replacementPlan,starterContracts} from '../src/squad-model.js';
 import {confirmUpgrade} from '../src/upgrade-recovery.js';
 import {previewRenewal} from '../src/device-renewals.js';
 
@@ -26,6 +26,24 @@ test('계약 연장 미리보기는 화면만 반영하고 확정 영수증 수�
 });
 const starter=createStarter(dataset.cards);
 const team=defaultLineup(starter,cards);
+test('주전 계약은 제출된 카드만 집계하고 잔여 경기와 라인업 자리 순으로 정렬한다',()=>{
+  const remaining=[11,9,0,3,4,10,1,3,13,30,30];
+  const wallet={...blankWallet(),balance:100,players:Object.fromEntries(team.ids.map((id,i)=>[id,{remaining:remaining[i]}]))};
+  const owned=new Set(starter);
+  const rows=starterContracts(team,owned,wallet);
+  assert.deepEqual(rows.rows.map(row=>row.remaining),[0,1,3,3,4,9,10,11,13,30,30]);
+  assert.deepEqual(rows.rows.filter(row=>row.remaining===3).map(row=>row.id),[team.ids[3],team.ids[7]]);
+  assert.equal(rows.rows.find(row=>row.id===team.ids[0]).position,'GK');
+  assert.equal(rows.expired,1);
+  assert.equal(rows.urgent,3);
+  assert.deepEqual([...rows.ids],team.ids);
+  const preview=previewRenewal(wallet,{id:'renew-starter',key:team.ids[1],remaining:9,amount:18},starter);
+  assert.equal(starterContracts(team,owned,preview).rows.find(row=>row.id===team.ids[1]).remaining,19);
+  assert.equal(starterContracts(team,owned,wallet).rows.find(row=>row.id===team.ids[1]).remaining,9);
+  const incomplete={...team,ids:team.ids.with(1,team.ids[2]).with(3,null)};
+  assert.equal(starterContracts(incomplete,owned,wallet).rows.length,9);
+  assert.equal(starterContracts(null,owned,wallet).rows.length,0);
+});
 test('계약 대비 잔액에서 보류액을 빼고 겹치는 선수를 한 번만 센다',()=>{
   const wallet={...blankWallet(),balance:127,bids:{a:{amount:33}},players:{
     a:{remaining:1},b:{remaining:0},c:{remaining:3},d:{remaining:4}}};

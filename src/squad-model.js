@@ -1,7 +1,23 @@
 import {condition,contractCost,contractLineupFor,chooseUpgradeSkills,UPGRADE_SKILLS,spendable} from './economy.js';
 import {detailPosition,positionScore} from './player-positions.js';
-import {lineupSlots} from './formation.js';
+import {FORMATIONS,lineupSlots} from './formation.js';
 import {lineupStrength} from './lineup-strength.js';
+
+export function starterContracts(lineup,owned,wallet) {
+  const rows=[],seen=new Set();
+  if(Array.isArray(lineup?.ids) && Object.hasOwn(FORMATIONS,lineup.formation)){
+    const slots=lineupSlots(lineup);
+    slots.forEach((slot,index)=>{
+      const id=lineup.ids[index];
+      if(!id || !owned.has(id) || seen.has(id))return;
+      seen.add(id);
+      rows.push({id,position:detailPosition(slot),remaining:condition(wallet,id).remaining,index});
+    });
+  }
+  rows.sort((a,b)=>a.remaining-b.remaining || a.index-b.index);
+  return {rows,ids:seen,expired:rows.filter(row=>row.remaining===0).length,
+    urgent:rows.filter(row=>row.remaining>0 && row.remaining<=3).length};
+}
 
 export function budgetFor(lineup,owned,wallet,cardFor) {
   const active=new Set(owned);

@@ -27,6 +27,23 @@
   text-decoration:none;overflow-wrap:anywhere;font-weight:650;text-align:left;line-height:1.45}
 #touchline .tl-squad .tl-player-list small{display:block;color:var(--muted);font-size:12px;font-weight:500}
 #touchline .tl-squad .tl-grade{color:var(--tier);font-size:12px;margin-right:3px}
+#touchline .tl-starter-badge{display:inline-block;margin-inline-start:6px;padding:1px 5px;border-radius:4px;
+  background:color-mix(in srgb,var(--accent) 17%,var(--surface));color:var(--accent);font-size:10px;font-weight:750;
+  line-height:1.5;white-space:nowrap;vertical-align:baseline}
+#touchline .tl-starter-summary{display:grid;gap:4px;padding:11px 12px;background:var(--soft);border-top:1px solid var(--line)}
+#touchline .tl-starter-summary p{margin:0;font-size:12px}
+#touchline .tl-starter-counts{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 12px;font-size:13px}
+#touchline .tl-starter-counts strong{font-size:15px}
+#touchline .tl-starter-counts [data-active="false"]{color:var(--muted)}
+#touchline .tl-starter-counts [data-count=expired][data-active="true"],#touchline .tl-starter-table [data-contract=expired]{color:var(--rose)}
+#touchline .tl-starter-counts [data-count=urgent][data-active="true"],#touchline .tl-starter-table [data-contract=urgent]{color:var(--gold)}
+#touchline .tl-starter-table{table-layout:fixed}
+#touchline .tl-starter-table :is(th,td):first-child{width:53%;text-align:left}
+#touchline .tl-starter-table :is(th,td):nth-child(2){width:19%;text-align:center}
+#touchline .tl-starter-table :is(th,td):last-child{width:28%}
+#touchline .tl-starter-table .tl-text-btn{display:block;min-height:44px;max-width:100%;text-align:left;white-space:normal;
+  overflow-wrap:anywhere;font-size:14px;font-weight:650;text-decoration:none}
+#touchline .tl-starter-table small{display:block;color:var(--muted);font-size:11px;font-weight:500}
 #touchline .tl-squad [data-soon="true"]{color:var(--gold);font-weight:700}
 #touchline .tl-squad [data-selected="true"]{background:var(--soft)}
 #touchline .tl-squad-card{min-width:0;border-radius:9px}
