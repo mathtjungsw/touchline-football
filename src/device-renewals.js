@@ -1,5 +1,5 @@
 import {doc,getDocFromServer,runTransaction,serverTimestamp} from 'firebase/firestore';
-import {applyEconomyRequest,condition,CONTRACT_STEP,spendable} from './economy.js';
+import {applyEconomyRequest,condition,renewalGames,spendable} from './economy.js';
 import {dataset} from './catalog.js';
 import {writeMatchProjection} from './device-settlement.js';
 import {completedHistory} from './workshop-store.js';
@@ -10,12 +10,21 @@ export const renewalRejected=message=>Object.assign(new Error(message),{renewalR
 export const walletHasRenewal=(wallet,id)=>wallet?.ledger?.some(row=>row.kind==='renew' && row.id===id)===true;
 
 export function previewRenewal(wallet,intent,owned) {
-  if(!wallet || !intent || !owned?.includes(intent.key) || walletHasRenewal(wallet,intent.id))return wallet;
-  const card=condition(wallet,intent.key);
-  if(card.remaining!==intent.remaining || !Number.isInteger(intent.amount) || intent.amount<=0 ||
-      card.remaining<0 || card.remaining>CONTRACT_STEP || spendable(wallet)<intent.amount)return wallet;
-  return {...wallet,balance:wallet.balance-intent.amount,
-    players:{...wallet.players,[intent.key]:{...card,remaining:card.remaining+CONTRACT_STEP}}};
+  if(!wallet || !intent || !owned)return wallet;
+  const keys=new Set(owned),changes={},available=spendable(wallet);
+  let total=0;
+  for(const item of [intent,...(intent.rest||[])]){
+    if(walletHasRenewal(wallet,item.id))continue;
+    if(!keys.delete(item.key))return wallet;
+    const card=condition(wallet,item.key);
+    let games;
+    try{games=renewalGames(card.remaining,item.rounds);}catch{return wallet;}
+    if(card.remaining!==item.remaining || !Number.isSafeInteger(item.amount) || item.amount<=0)return wallet;
+    total+=item.amount;
+    if(total>available || !Number.isSafeInteger(total))return wallet;
+    changes[item.key]={...card,remaining:card.remaining+games};
+  }
+  return total?{...wallet,balance:wallet.balance-total,players:{...wallet.players,...changes}}:wallet;
 }
 
 export function settleDeviceRenewal(db,{uid,seasonId,intent,cards,clock,isCurrent=()=>true}) {
@@ -41,6 +50,12 @@ export function settleDeviceRenewal(db,{uid,seasonId,intent,cards,clock,isCurren
     if(active.pending>0 && game && !(await tx.get(doc(seasonRef,'results',game.id))).exists())
       return {waiting:'경기 저장이 끝나면 계약 연장을 저장합니다.'};
     if(!account)throw renewalRejected('사용 가능한 구단 포인트가 부족합니다.');
+    if(intent.rest?.length){
+      const items=[intent,...intent.rest];
+      if(items.some(x=>!profile.owned.includes(x.key)||condition(account,x.key).remaining!==x.remaining))
+        throw renewalRejected('선수단 또는 계약이 바뀌었습니다. 다시 확인해 주세요.');
+      if(items.reduce((sum,x)=>sum+x.amount,0)>spendable(account))throw renewalRejected('사용 가능한 구단 포인트가 부족합니다.');
+    }
     const before=condition(account,card).remaining;
     if(before===0 && account.gameSeq){
       const played=(await tx.get(doc(db,'matchBooks',uid,'games',String(account.gameSeq)))).data();
@@ -52,12 +67,13 @@ export function settleDeviceRenewal(db,{uid,seasonId,intent,cards,clock,isCurren
         growth:growthAt(completedHistory(training.data())),weights:dataset.overallWeights,profileWeights:dataset.overallProfileWeights}));
     }catch(error){throw renewalRejected(error.message);}
     if(!isCurrent())throw renewalRejected('구단 또는 시즌이 바뀌었습니다. 계약을 다시 확인해 주세요.');
-    const summary={...account.ledger[0],label:'선수 계약 10경기 연장'};
+    const rounds=intent.rounds??1;
+    const summary={...account.ledger[0],label:rounds===1?'선수 계약 10경기 연장':'선수 계약 다회 연장'};
     const base=cards.get(card);
     const weights=dataset.overallProfileWeights[base.profile]||dataset.overallWeights[base.position];
     const parts=[0,0,0];
     Object.entries(weights).forEach(([key,weight],i)=>{parts[Math.floor(i/3)]+=attributes[key]*weight;});
-    const row={...summary,card,before,remaining:condition(account,card).remaining,parts,committed:serverTimestamp()};
+    const row={...summary,rounds,card,before,remaining:condition(account,card).remaining,parts,committed:serverTimestamp()};
     tx.set(receipt,row);
     tx.update(walletRef,{balance:account.balance,players:account.players,ledger:[summary,...account.ledger.slice(1,20)]});
     writeMatchProjection(db,tx,uid,profile.owned,account,intent.id);

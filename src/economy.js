@@ -22,6 +22,13 @@ export const spendable=wallet=>(wallet?.balance || 0)-heldPoints(wallet);
 export const contractBaseCost=card=>renewalBase[card.tier]+(card.scouting?.trait?5:0);
 export const contractCost=card=>contractBaseCost(card)+(card.overall>=90?8:card.overall>=80?5:card.overall>=70?2:0);
 
+export function renewalGames(remaining,rounds=1){
+  const extra=CONTRACT_STEP*rounds;
+  if(!Number.isSafeInteger(rounds)||rounds<1||!Number.isSafeInteger(remaining)||remaining<0||!Number.isSafeInteger(remaining+extra))
+    throw Error('연장 경기 수를 확인해 주세요.');
+  return extra;
+}
+
 export function walletEntry(wallet,id,at,kind,label,delta,displayDelta=delta) {
   wallet.balance+=delta;
   const entry={id,at,kind,label,delta:displayDelta,available:spendable(wallet)};
@@ -202,13 +209,14 @@ export function applyEconomyRequest({request,club,wallet,cards,deck,market,now,r
   const state=condition(wallet,key);
   if (kind==='renew') {
     if (request.remaining!==undefined && request.remaining!==state.remaining) throw new Error('남은 계약이 바뀌었습니다. 다시 확인해 주세요.');
-    if (state.remaining>CONTRACT_STEP) throw new Error('계약이 10경기 이하일 때 연장할 수 있습니다.');
+    const games=renewalGames(state.remaining,request.rounds);
     const improved=improveCard(card,growth,weights,profileWeights,cardEnhancement(state));
-    const price=contractCost(improved);
-    if (request.amount && request.amount!==price) throw new Error('연장 비용이 바뀌었습니다. 다시 확인해 주세요.');
-    charge(price,card.nameKo+' 계약 10경기 연장');
-    wallet.players[key]={...state,remaining:state.remaining+CONTRACT_STEP};
-    return {message:'계약을 10경기 연장했습니다.',attributes:improved.attributes};
+    const price=contractCost(improved)*(request.rounds??1);
+    if(!Number.isSafeInteger(price))throw Error("연장 비용을 확인해 주세요.");
+    if (request.amount!==undefined && request.amount!==price) throw new Error('연장 비용이 바뀌었습니다. 다시 확인해 주세요.');
+    charge(price,card.nameKo+' 계약 '+games+'경기 연장');
+    wallet.players[key]={...state,remaining:state.remaining+games};
+    return {message:'계약을 '+games+'경기 연장했습니다.',attributes:improved.attributes};
   }
   if (kind==='upgrade') {
     if (state.level>=UPGRADE_COST.length) throw new Error('최대 강화 단계입니다.');

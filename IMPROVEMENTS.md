@@ -12,6 +12,8 @@
 
 ## 반영 이력
 
+- 2026년 12월 14일 [주전 계약 미리 연장하기](DEVELOPMENT_PLAN.md#advance-contract-renewal)를 구현했다. 잔여 경기 수에 관계없이 여러 명을 선택해 10경기 단위로 연장할 수 있다.
+
 - 2026년 12월 14일 [포메이션 위에 남은 계약 표시](DEVELOPMENT_PLAN.md#formation-contract-badges)를 구현했다.
 
 - 2026년 12월 13일 [보유 선수 계약 차감과 만료 자동 판매](DEVELOPMENT_PLAN.md#squad-contract-expiry), [라인업에서 선발 선수 관리](DEVELOPMENT_PLAN.md#lineup-player-management)를 구현했다.

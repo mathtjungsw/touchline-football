@@ -9,6 +9,25 @@ import {previewRenewal} from '../src/device-renewals.js';
 
 const cards=new Map(dataset.cards.map(card=>[card.id,card]));
 
+test('사전 연장은 보류액, 중복 영수증, 30경기 기본값과 전체 비용을 함께 확인한다',()=>{
+  const wallet={...blankWallet(),balance:100,bids:{1:{amount:10}},players:{x:{remaining:18,level:1,failures:0}}};
+  const owned=['x','y'],second={id:'b',key:'y',remaining:30,amount:30,rounds:3};
+  const first={id:'a',key:'x',remaining:18,amount:60,rounds:3,rest:[second]};
+  for(const rounds of [0,-1,1.5,Number.MAX_SAFE_INTEGER])
+    assert.equal(previewRenewal(wallet,{...first,rounds},owned),wallet);
+  const short={...wallet,balance:99};
+  assert.equal(previewRenewal(short,first,owned),short);
+  assert.equal(previewRenewal(wallet,first,['x']),wallet);
+  const view=previewRenewal(wallet,first,owned);
+  assert.equal(view.balance,10);
+  assert.equal(view.players.x.remaining,48);
+  assert.equal(view.players.y.remaining,60);
+  const partial={...previewRenewal(wallet,{...first,rest:[]},owned),ledger:[{id:'a',kind:'renew'}]};
+  assert.deepEqual(previewRenewal(partial,first,owned).players,view.players);
+  assert.equal(previewRenewal(partial,first,owned).balance,10);
+  assert.equal(wallet.players.x.remaining,18);
+});
+
 test('계약 연장 미리보기는 화면만 반영하고 확정 영수증 수신 후 중복 적용하지 않는다',()=>{
   const wallet={...blankWallet(),balance:50,bids:{'1':{amount:10}},
     players:{x:{remaining:9,level:2,failures:0}}};

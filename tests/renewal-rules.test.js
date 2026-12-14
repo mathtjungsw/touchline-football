@@ -21,7 +21,8 @@ test('기기 연장은 실제 가격, 입찰 보류액, 중복 차감, 계약 �
     const card=edition.cards.find(p=>p.scouting?.trait);
     const midfield=edition.cards.find(p=>p.position==='MF'&&!dataset.overallProfileWeights[p.profile]&&p.id!==card.id);
     const threshold=edition.cards.find(p=>p.overall>=80&&p.id!==card.id&&p.id!==midfield.id);
-    const now=Date.now(),owned=[card.id,midfield.id,threshold.id];
+    const fresh=edition.cards.find(p=>p.tier==='C'&&p.id!==midfield.id&&p.id!==threshold.id&&p.id!==card.id);
+    const now=Date.now(),owned=[card.id,midfield.id,threshold.id,fresh.id];
     const skill=Object.keys((dataset.overallProfileWeights[card.profile]||dataset.overallWeights[card.position]))[0];
     const player={remaining:0,level:2,failures:1,legacyLevel:1,upgradeGains:{[skill]:1}};
     const wallet={...blankWallet(),balance:200,bids:{'1':{amount:45}},players:{
@@ -48,7 +49,7 @@ test('기기 연장은 실제 가격, 입찰 보류액, 중복 차감, 계약 �
     await assertFails(send(first,cards,other));
     await assertFails(updateDoc(doc(db,'wallets/club'),{['players.'+card.id+'.remaining']:50}));
     assert.equal((await getDoc(doc(db,'wallets/club'))).data().balance,200);
-    await assert.rejects(send(request(threshold.id,11,contractCost(threshold))),/10경기 이하/);
+
     const [a,b]=await Promise.all([send(first),send(first)]);
     for(const result of [a,b]){
       assert.equal(result.receipt.id,first.id);
@@ -63,8 +64,17 @@ test('기기 연장은 실제 가격, 입찰 보류액, 중복 차감, 계약 �
     const source=(await getDoc(doc(db,'matchBooks/club/source/current'))).data();
     const version=(await getDoc(doc(db,'matchBooks/club/versions',source.version))).data();
     assert.deepEqual(version.players,after.players);
+    const long={...request(threshold.id,11,contractCost(threshold)*3),rounds:3};
+    assert.equal((await send(long)).receipt.remaining,41);
+    assert.equal((await send(long)).receipt.remaining,41);
+    await assert.rejects(send({...request(threshold.id,41,contractCost(threshold)),rounds:2}),/비용/);
     const second=request(midfield.id,9,contractCost(midfield));
     assert.equal((await send(second)).receipt.remaining,19);
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const admin=ctx.firestore();
+      await updateDoc(doc(admin,'wallets/club'),{balance:500});
+    });
+    assert.equal((await send({...request(fresh.id,30,contractCost(fresh)*5),rounds:5})).receipt.remaining,80);
     await env.withSecurityRulesDisabled(async ctx=>{
       const admin=ctx.firestore();
       await updateDoc(doc(admin,'wallets/club'),{balance:45});

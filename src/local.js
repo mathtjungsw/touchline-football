@@ -190,7 +190,10 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
             [...(latest?.lineup?.ids||season.teams.find(t=>t.id==='local')?.lineup.ids||[]),...(saved.club.favorites||[])] : [],
           weights:catalog.overallWeights,profileWeights:catalog.overallProfileWeights,randomUpgrade:action.kind==='upgrade',steppedUpgrade:true};
         let result;
-        if (action.kind==='sell' && action.keys.length>SALE_BATCH) {
+        if(action.kind==='renew'&&action.items){
+          for(const item of action.items)applyEconomyRequest({...context,request:{...item,kind:'renew',id:crypto.randomUUID()}});
+          result={message:action.items.length+'명 계약 연장 완료 · '+action.items.reduce((s,x)=>s+x.amount,0)+'P 사용'};
+        }else if (action.kind==='sell' && action.keys.length>SALE_BATCH) {
           for (let start=0;start<action.keys.length;start+=SALE_BATCH) {
             applyEconomyRequest({...context,request:{...action,id:id+'-'+start,keys:action.keys.slice(start,start+SALE_BATCH)}});
           }

@@ -132,7 +132,7 @@ const economyView=createEconomyView({root,store,state,cards,ownCard,loadDetails:
 const squad={mode:'all',selecting:false,selected:new Set(),visible:[]};
 let rosterLoadFailed=false, lastEconomyResult='',lastContractSale='';
 const progress=id=>condition(state.economy?.wallet,id);
-const renewalPendingFor=id=>state.economy?.renewalCard===id;
+const renewalPendingFor=id=>state.economy?.renewalCards?.includes(id)||state.economy?.renewalCard===id;
 const contractSaleNote=id=>state.squadContractsAt && progress(id).remaining===1 ? ' · 다음 경기 후 자동 판매' : '';
 const traitLabel=card=>({'two-hearts':'두 개의 심장','quick-support':'빠른 지원'})[card.scouting?.trait] || '';
 const positionLabel=card=>card.scouting?.main || POSITION_NAMES[card.position];
@@ -842,6 +842,7 @@ function renderStarterContracts(panel,{rows,expired,urgent}) {
     '<div class="tl-starter-counts"><strong>주전 '+rows.length+'명</strong>'+
     '<span data-count="expired" data-active="'+(expired>0)+'">만료 '+expired+'명</span>'+
     '<span data-count="urgent" data-active="'+(urgent>0)+'">1~3경기 남음 '+urgent+'명</span></div></header>'+
+    (state.submitted&&rows.length?'<button type="button" class="tl-btn tl-primary" data-action="renew-starters">주전 일괄 연장</button>':'')+
     (rows.length?'<table class="tl-table tl-starter-table"><thead><tr><th scope="col">선수 · 시즌</th>'+
       '<th scope="col">포지션</th><th scope="col">남은 계약</th></tr></thead><tbody>'+rows.map(({id,position,remaining})=>{
         const card=cards.get(id);
@@ -947,10 +948,9 @@ function renderRoster() {
   const summary=q('#tl-squad-selection'),status=state.economy?.request?.status;
   summary.hidden=!squad.selecting;
   summary.textContent=choices.length+'명 선택'+(hidden.length?' · 숨김 '+hidden.length+'명':'')+
-    (invalid.length?' · 보호 '+invalid.length+'명 판매 제외':'')+(choices.length===2?'':' · 비교는 2명')+
-    (choices.length&&choices.every(id=>progress(id).remaining>10)?' · 계약 연장은 10경기 이하':'');
+    (invalid.length?' · 보호 '+invalid.length+'명 판매 제외':'')+(choices.length===2?'':' · 비교는 2명');
   q('[data-action=compare]').disabled=owned.size<2||(squad.selecting&&choices.length!==2);
-  q('[data-action=contract]').disabled=(!state.contractsAt&&!state.economy)||(squad.selecting&&!choices.some(id=>progress(id).remaining<=10));
+  q('[data-action=contract]').disabled=(!state.contractsAt&&!state.economy)||(squad.selecting&&!choices.length);
   q('[data-action=money-sale]').hidden=!state.economy;
   const trade=state.economy?.request;
   const salePending=trade?.route==='direct' && trade.status==='pending';
@@ -2107,9 +2107,12 @@ root.addEventListener('click',event=>{
     case 'club-detail': void clubDetail(id); break;
     case 'refresh-club': void clubDetail(id,true); break;
     case 'retry-sort': rosterLoadFailed=false; renderRoster(); break;
+    case 'renew-starters':
+      void perform(()=>economyView.renewals(state.submitted.ids.filter(id=>state.club.owned.includes(id))));
+      break;
     case 'contract':
       if (state.economy) {
-        economyView.renewals(squad.selecting?[...squad.selected]:state.club.owned);
+        void perform(()=>economyView.renewals(squad.selecting?[...squad.selected]:[]));
       } else contractDialog();
       break;
     case 'renew': void perform(async()=>{

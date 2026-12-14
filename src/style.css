@@ -285,6 +285,18 @@
   #touchline .tl-highlight b{font-size:12px;display:block}
   #touchline .tl-overlay{position:absolute;inset:0;z-index:8;display:grid;place-items:start center;padding:75px 16px 18px;background:#08130caf}
   #touchline .tl-overlay .tl-dialog{width:min(100%,390px);border:1px solid var(--line);border-radius:13px;background:var(--surface);box-shadow:0 16px 46px #07120c77;padding:16px;display:grid;gap:11px}
+  #touchline .tl-renew{display:grid;gap:10px;min-width:0}
+  #touchline .tl-renew-list{max-height:clamp(115px,36dvh,365px);overflow:auto;overscroll-behavior:contain}
+  #touchline .tl-dialog .tl-renew-row{grid-template-columns:19px minmax(0,1fr) auto;gap:9px;align-items:center;padding:9px 3px;border-bottom:1px solid var(--line);color:var(--text);font-size:14px}
+  #touchline .tl-renew-row:has(:checked){background:#baff7710}
+  #touchline .tl-dialog .tl-renew-row input{min-height:0;width:18px;height:18px;margin:0;accent-color:var(--accent)}
+  #touchline .tl-renew small{display:block;color:var(--muted);font-size:12px}
+  #touchline .tl-renew-cost{text-align:right}
+  #touchline .tl-renew-cost small,#touchline #tl-renew-total strong{color:var(--accent)}
+  #touchline .tl-renew-steps{display:grid;grid-template-columns:repeat(5,1fr);gap:5px}
+  #touchline .tl-renew-steps .tl-btn{min-width:0;padding:8px 2px}
+  #touchline #tl-renew-total{display:grid;grid-template-columns:1fr auto;gap:4px;font-size:15px}
+  #touchline #tl-renew-total :nth-child(even){text-align:right}
   #touchline .tl-dialog h2{font-size:19px;font-weight:780}
   #touchline .tl-dialog form{display:grid;gap:10px}
   #touchline .tl-dialog label{display:grid;gap:4px;color:var(--muted);font-size:12px;font-weight:670}

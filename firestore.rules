@@ -227,14 +227,14 @@ service cloud.firestore {
         !existsAfter(training(uid,r.card));
     }
     function renewalSummary(r) {
-      return {'kind':'renew','id':r.id,'label':'선수 계약 10경기 연장','at':r.at,'delta':r.delta,'available':r.available};
+      return {'kind':'renew','id':r.id,'label':r.label,'at':r.at,'delta':r.delta,'available':r.available};
     }
     function validRenewalWallet(uid,old,c) {
       let ref=saleReceipt(uid,c.ledger[0].id);
       let r=getAfter(ref).data;
       let cfg=config();
       let s=get(seasonDoc(cfg.seasonId)).data;
-      let prior=old.players[r.card];
+      let prior=old.players.get(r.card,{'remaining':30,'level':0,'failures':0});
       let newer=c.players[r.card];
       let recent=old.ledger.size()>19 ? old.ledger[0:19] : old.ledger;
       let held=old.bids.get('1',{}).get('amount',0)+old.bids.get('2',{}).get('amount',0);
@@ -265,7 +265,7 @@ service cloud.firestore {
     function verifyRenewalPart(registry,r,uid,part){
       let row=registry.cards[r.card];
       let profile=registry.profiles[row[0]];
-      let player=get(wallet(uid)).data.players[r.card];
+      let player=get(wallet(uid)).data.players.get(r.card,{'remaining':30,'level':0,'failures':0});
       let history=get(training(uid,r.card));
       let stamps=history==null ? {} : history.data.get('stamps',{});
       let legacy='upgradeGains' in player ? player.get('legacyLevel',0) : player.level;
@@ -785,13 +785,14 @@ service cloud.firestore {
           let before=get(wallet(uid)).data;
           let after=getAfter(wallet(uid)).data;
           let registry=renewalRegistry(r.card);
-          return r.keys().hasOnly(['id','kind','label','at','delta','available','card','before','remaining','parts','committed']) &&
-            r.id==id && id.matches('[a-f0-9-]{36}') && r.committed==request.time && r.label=='선수 계약 10경기 연장' &&
+          let n=r.get('rounds',1);
+          return r.keys().hasOnly(['id','kind','label','at','delta','available','card','before','remaining','parts','committed','rounds']) &&
+            r.id==id && id.matches('[a-f0-9-]{36}') && r.committed==request.time && r.label==(n==1 ? '선수 계약 10경기 연장' : '선수 계약 다회 연장') &&
             r.at is int && r.at>=clockMs()-30000 && r.at<=clockMs()+5000 &&
-            r.card is string && r.card.size()<=60 && r.before is int && r.before>=0 && r.before<=10 &&
-            r.remaining==r.before+10 && r.parts is list && r.parts.size()==3 &&
+            r.card is string && r.card.size()<=60 && r.before is int && r.before>=0 && n is int && n>=1 && n<=900719925474099 &&
+            r.remaining is int && r.remaining<=9007199254740991 && r.remaining==r.before+10*n && r.parts is list && r.parts.size()==3 &&
             r.parts[0] is int && r.parts[1] is int && r.parts[2] is int &&
-            r.delta==-renewalPrice(registry,r) && verifyRenewalPart(registry,r,uid,0) &&
+            r.delta is int && r.delta>=-9007199254740991 && r.delta==-renewalPrice(registry,r)*n && verifyRenewalPart(registry,r,uid,0) &&
             after.balance==before.balance+r.delta && after.ledger[0]==renewalSummary(r);
         }
         allow create: if own(uid) && request.resource.data.kind=='renew' && validRenewalEntry(request.resource.data);
