@@ -1,6 +1,6 @@
 import {
   applyPack, carriedLineup, defaultLineup, ENGINE_VERSION, EXCHANGES_PER_POSITION, latestLineup, LIVE_MS, makeSeason, MILESTONES,
-  packFor, POSITIONS, randomFrom, seasonFinished, standings, simulateMatch, validateLineup
+  packFor, POSITIONS, randomFrom, seasonFinished, standings, simulateMatch, fixtureCards, validateLineup
 } from './game.js';
 import {isEarnedReward,matchRewardIds,unopenedRewards} from './earned-rewards.js';
 import {quizDay,quizQuestion,quizRewardId} from './daily-quiz.js';
@@ -298,7 +298,7 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
           const matchLoans={home:[],away:[]};
           if (economy && ids.includes('local')) {
             const at=ids.indexOf('local');
-            const {lineup,loans}=contractLineupFor(lineups[at],saved.club.owned,cards,saved.wallet,starters);
+            const {lineup,loans}=contractLineupFor(lineups[at],saved.club.owned,fixtureCards(cards,fixture.kickoff),saved.wallet,starters);
             lineups[at]=lineup;matchLoans[at===0?'home':'away']=loans;
             enhancements=ids.map((id,i)=>i===at?Object.fromEntries(lineup.ids.filter(id=>!loans.includes(id) && condition(saved.wallet,id).level)
               .map(id=>[id,cardEnhancement(condition(saved.wallet,id))])):{});

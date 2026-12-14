@@ -11,7 +11,13 @@ const layers=/<link rel="stylesheet" href="\.\/(src\/[a-z-]+\.css)" data-layer>/
 const base = markup.replace(layers,'');
 const css = (await Promise.all(['src/style.css',...Array.from(markup.matchAll(layers),m=>m[1])].map(name=>
   readFile(new URL(name,root),'utf8')))).join('\n');
+import koreaRatings from '../data/korea-ratings.json' with {type:'json'};
+const korean=cardSeasons.flatMap(s=>s.cards.filter(c=>c.scouting?.country==='KR'));
+if(korean.length!==Object.keys(koreaRatings).length||korean.some(c=>!c.previousRatings||koreaRatings[c.id]?.name!==c.nameKo))
+  throw Error('한국 선수 시즌 카드와 능력치 표가 일치하지 않습니다.');
 const packDetails=cardSeasons.map(data=>{
+  const previous={...data,cards:data.cards.map(({previousRatings,...card})=>previousRatings?{...card,...previousRatings}:card)};
+  return [data,previous].map(data=>{
   const summaries=data.cards.map(({attributes,starts,appearances,sourceLang,sourceRevision,...card})=>card);
   const leagues=Object.fromEntries(Object.keys(data.leagues).map(league=>[league,{
     cards:summaries.filter(card=>card.league===league),
@@ -20,9 +26,10 @@ const packDetails=cardSeasons.map(data=>{
   const draw=summaries.map(({id,tier,position,legacyTier})=>({id,tier,position,legacyTier}));
   const detailVersion=createHash('sha256').update(JSON.stringify(leagues)).update(JSON.stringify(draw)).digest('hex').slice(0,16);
   return {data,leagues,detailVersion,draw};
+  });
 });
 const embedded=(data,league)=>data.season===originalSeason && league==='ENG-PL';
-const onlineData=packDetails.map(({data,detailVersion})=>({...data,detailVersion,
+const onlineData=packDetails.map(([{data,detailVersion}])=>({...data,detailVersion,
   cards:data.cards.map(({id,league,position,starts,appearances,sourceLang,sourceRevision,...card})=>
     embedded(data,league)?{id,league,position,...card}:{id,league,position,extraTeam:card.clubId,extraTier:card.tier,
       extraKorean:card.country==='KR'||card.scouting?.country==='KR'})}));
@@ -90,7 +97,7 @@ await Promise.all([
   writeFile(new URL('dist/admin/app.js',root),admin.outputFiles[0].text,'utf8'),
   cp(new URL('admin/style.css',root),new URL('dist/admin/style.css',root)),
   cp(new URL('public/portraits/',root),new URL('dist/portraits/',root),{recursive:true}),
-  ...packDetails.map(async({data,leagues,detailVersion,draw})=>{
+  ...packDetails.flat().map(async({data,leagues,detailVersion,draw})=>{
     const directory=new URL('dist/cards/'+detailVersion+'/',root);
     await mkdir(directory,{recursive:true});
     await Promise.all([

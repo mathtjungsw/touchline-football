@@ -1,3 +1,4 @@
+import koreaRatings from '../data/korea-ratings.json' with {type:'json'};
 import original from '../data/players-2010-11.json' with {type:'json'};
 import season2011 from '../data/players-2011-12.json' with {type:'json'};
 import season2012 from '../data/players-2012-13.json' with {type:'json'};
@@ -21,6 +22,12 @@ for (const season of cardSeasons) {
       if(!Object.hasOwn(card,'legacyTrait')){
         card.legacyTrait=card.tier==='S' ? (card.sourceQid==='Q50603'?'two-hearts':'quick-support') : null;
         if(card.tier!=='S')card.legacyTier=card.tier;
+      }
+      const rating=koreaRatings[card.id];
+      if(rating && !card.previousRatings){
+        card.previousRatings={overall:card.overall,attributes:card.attributes};
+        card.overall=rating.overall;
+        card.attributes={...card.attributes,...rating.skills};
       }
       card.tier='S';
       card.scouting.trait=card.sourceQid==='Q50603' ? 'two-hearts' : 'quick-support';

@@ -18,7 +18,7 @@ test('기기 연장은 실제 가격, 입찰 보류액, 중복 차감, 계약 �
     await env.clearFirestore();
     const db=env.authenticatedContext('club').firestore(),other=env.authenticatedContext('other').firestore();
     const edition=cardSeasons[0],cards=new Map(edition.cards.map(p=>[p.id,p]));
-    const card=edition.cards.find(p=>p.scouting?.trait);
+    const card=edition.cards.find(p=>p.nameKo==='박지성');
     const midfield=edition.cards.find(p=>p.position==='MF'&&!dataset.overallProfileWeights[p.profile]&&p.id!==card.id);
     const threshold=edition.cards.find(p=>p.overall>=80&&p.id!==card.id&&p.id!==midfield.id);
     const fresh=edition.cards.find(p=>p.tier==='C'&&p.id!==midfield.id&&p.id!==threshold.id&&p.id!==card.id);
@@ -30,12 +30,12 @@ test('기기 연장은 실제 가격, 입찰 보류액, 중복 차감, 계약 �
     }};
     await env.withSecurityRulesDisabled(async ctx=>{
       const admin=ctx.firestore(),batch=writeBatch(admin);
-      batch.set(doc(admin,'system/league'),{seasonId:'s2',deviceGames:true,browserRenewals:true,catalogRelease});
+      batch.set(doc(admin,'system/league'),{seasonId:'s2',deviceGames:true,browserRenewals:true,koreaRatingsAt:1,catalogRelease});
       batch.set(doc(admin,'seasons/s2'),{...newOnlineSeason(2,now,now+3600000),engine:'5'});
       batch.set(doc(admin,'clubs/club'),{owned});
       batch.set(doc(admin,'clubs/other'),{owned:[]});
       batch.set(doc(admin,'wallets/club'),wallet);
-      batch.set(doc(admin,'cardRegistries',catalogRelease,'seasons',edition.season,'blocks','contract-renewals-v1'),renewalPriceTable(edition));
+      batch.set(doc(admin,'cardRegistries',catalogRelease,'seasons',edition.season,'blocks','contract-renewals-v2'),renewalPriceTable(edition));
       batch.set(doc(admin,'workshops/club/players',card.id),{stamps:{[skill]:{first:Timestamp.fromMillis(now-5000)}}});
       await batch.commit();
     });
@@ -43,6 +43,7 @@ test('기기 연장은 실제 가격, 입찰 보류액, 중복 차감, 계약 �
     const send=(intent,deck=cards,connection=db)=>settleDeviceRenewal(connection,{uid:'club',seasonId:'s2',intent,cards:deck,clock:Date.now});
     const improved=improveCard(card,{[skill]:1},dataset.overallWeights,dataset.overallProfileWeights,cardEnhancement(player));
     const price=contractCost(improved),first=request(card.id,0,price);
+    assert.equal(price,36);
     const forgedCard={...card,overall:40,scouting:{}};
     const forgedDeck=new Map(cards).set(card.id,forgedCard);
     await assertFails(send(request(card.id,0,contractCost(forgedCard)),forgedDeck));

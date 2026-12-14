@@ -16,7 +16,7 @@
 // clubs/{uid}/seasonPacks/{id} stores one ranked reward and commits with the owner's roster update.
 // Device upgrades bind the wallet, the private receipt and any changed match projection.
 // Device renewals store the card and its before/after contract in a private immutable receipt.
-// cardRegistries/{release}/seasons/{edition}/blocks/contract-renewals-v1 contains trusted price and rating inputs.
+// cardRegistries/{release}/seasons/{edition}/blocks/contract-renewals-v1 and -v2 contain versioned price and rating inputs.
 // The current FA market and completed auctions are member-readable; open bid amounts stay in each wallet.
 // Economy match queues contain immutable requests for a scheduled engine 5 fixture.
 // The trusted verifier pins matchInputs; a member can offer one bounded matchCandidate for it.
@@ -259,8 +259,10 @@ service cloud.firestore {
     function renewalRegistry(cardId){
       let parts=cardId.split('-');
       let edition=parts[1]+'-'+parts[2];
-      let release=config().catalogRelease;
-      return get(/databases/$(db)/documents/cardRegistries/$(release)/seasons/$(edition)/blocks/contract-renewals-v1).data;
+      let cfg=config();
+      let release=cfg.catalogRelease;
+      let table=cfg.get('koreaRatingsAt',0)>0?'contract-renewals-v2':'contract-renewals-v1';
+      return get(/databases/$(db)/documents/cardRegistries/$(release)/seasons/$(edition)/blocks/$(table)).data;
     }
     function verifyRenewalPart(registry,r,uid,part){
       let row=registry.cards[r.card];
@@ -1863,7 +1865,8 @@ service cloud.firestore {
             c.engine=='5' && c.generation==l.generation && l.uid==request.auth.uid && c.tab==l.tab && l.get('mid',mid)==mid &&
             l.until>=at && c.settledAt==request.time &&
             c.keys().hasOnly(['home','away','kickoff','homeLineup','awayLineup','engine','homeGoals','awayGoals','shots','homePossession',
-              'events','moves','settledAt','tab','kicks','lineupPolicy','growth','enhancements','versions','device','generation','loans','sequence','broadcastAt','stats','movementVersion','stoppage','tacticalVersion','ratings','kits']) &&
+              'events','moves','settledAt','tab','kicks','lineupPolicy','growth','enhancements','versions','device','generation','loans','sequence','broadcastAt','stats','movementVersion','stoppage','tacticalVersion','ratings','kits','ratingPolicy']) &&
+            (kickoff<cfg.get('koreaRatingsAt',9007199254740991) || c.get('ratingPolicy',1)==2) &&
             c.home==f.home && c.away==f.away && c.kickoff==kickoff && kickoff<=at &&
             c.broadcastAt>=kickoff && c.broadcastAt<=at+3000 && c.broadcastAt<=kickoff+600000 &&
             c.homeGoals is int && c.homeGoals>=0 && c.homeGoals<=40 && c.awayGoals is int && c.awayGoals>=0 && c.awayGoals<=40 &&

@@ -5,6 +5,7 @@ import {availableCards,dataset} from '../src/catalog.js';
 import {acquiredProgress} from '../src/club-collection.js';
 import {carriedLineup,defaultLineup,fixtureEngine,LEGACY_ODDS,lineupPolicy,LIVE_MS,ODDS,POSITION_ENGINE_VERSION,randomFrom} from '../src/game.js';
 import {growthAt} from '../src/training.js';
+import {fixtureCards} from '../src/game.js';
 import {compactMatchResult,runPreparedMatch} from '../src/browser-match.js';
 import {applyEconomyRequest,blankWallet,condition,contractLineupFor,madeMarket,matchPoints,missingUpgradeGains,PACK_PRICE,rebalanceUpgrade,SALE_BATCH,SALE_LIMIT,SALE_PRICE,seasonPoints,settleMarket,topUpUpgrade,walletEntry,wearContracts} from '../src/economy.js';
 
@@ -65,7 +66,7 @@ async function officialMatch(db,seasonRef,job,config,now) {
       const list=submitted.docs[0]?.data().lineup || carriedLineup(season,uid,fixture.kickoff)?.lineup ||
         defaultLineup(profile.data().startingIds||config.starterIds,cards);
       const account=wallet.data()||blankWallet();
-      const {lineup,loans}=contractLineupFor(list,owned,cards,account,config.starterIds);
+      const {lineup,loans}=contractLineupFor(list,owned,fixtureCards(cards,fixture.kickoff),account,config.starterIds);
       const profiles=lineup.ids.filter(id=>!loans.includes(id)).map(id=>playerRef(db,uid,id));
       const staff=profiles.length && config.trainingEffectiveAt && config.trainingEffectiveAt<=fixture.kickoff ?
         await tx.getAll(...profiles) : [];

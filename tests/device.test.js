@@ -59,7 +59,7 @@ test('공식 경기의 선발·후보·훈련 카드 계약과 만료 판매를 
     const late=dataset.cards.find(card=>!owned.includes(card.id)).id;
     await env.withSecurityRulesDisabled(async ctx=>{
       const admin=ctx.firestore(),batch=writeBatch(admin);
-      batch.set(doc(admin,'system/league'),{deviceGames:true,seasonId:'s1',starterIds:starters,catalogRelease,squadContractsAt:kickoff});
+      batch.set(doc(admin,'system/league'),{deviceGames:true,seasonId:'s1',starterIds:starters,catalogRelease,koreaRatingsAt:kickoff,squadContractsAt:kickoff});
       batch.set(doc(admin,'seasons/s1'),active);
       batch.set(doc(admin,'clubs/a'),{owned:[...owned,late],favorites:[reserves[0]]});
       batch.set(doc(admin,'clubs/b'),{owned:starters});

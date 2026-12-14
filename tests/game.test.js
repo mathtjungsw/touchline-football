@@ -1,3 +1,4 @@
+import {fixtureCards,KOREA_RATINGS_AT} from '../src/game.js';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import test from 'node:test';
@@ -405,16 +406,51 @@ test('expanded seasons have separate sets of 20 cards per club and join draws on
   assert(packFor(enabled,()=>.999,'GK').every(id=>latest.cards.some(card=>card.id===id && card.position==='GK')));
 });
 
+test('한국 선수 45장만 S급으로 올리고 이전 경기와 성장 원본을 보존한다',()=>{
+  const cards=new Map(catalog.cards.map(c=>[c.id,c]));
+  const old=fixtureCards(cards,KOREA_RATINGS_AT-1),current=fixtureCards(cards,KOREA_RATINGS_AT);
+  const korea=catalog.cards.filter(c=>c.scouting?.country==='KR');
+  assert.equal(korea.length,45);
+  assert.equal(new Set(korea.map(c=>c.nameKo)).size,15);
+  assert.equal(korea.filter(c=>c.overall>=90).length,11);
+  for(const card of catalog.cards){
+    const prior=old.get(card.id);
+    if(card.scouting?.country!=='KR'){assert.equal(prior,card);continue;}
+    assert.equal(current.get(card.id),card);
+    assert.equal(card.tier,'S');
+    assert.ok(card.scouting.trait&&card.overall>prior.overall&&card.overall>=85&&card.overall<=94);
+    for(const [key,v] of Object.entries(card.attributes))assert.ok(Number.isInteger(v)&&v>=prior.attributes[key]&&v<=20);
+    const weights=Object.entries(catalog.overallProfileWeights[card.profile]||catalog.overallWeights[card.position]);
+    assert.equal(Math.round(5*weights.reduce((n,[k,w])=>n+w*card.attributes[k],0)/weights.reduce((n,[,w])=>n+w,0)),card.overall);
+  }
+});
+
+test('한국 카드 업데이트 시각 경계에서 경기 엔진과 강화 상한을 보존한다',()=>{
+  const deck=new Map(catalog.cards.map(c=>[c.id,c]));
+  const son=deck.get('euro-2017-18-q439722');
+  const gains={legacyLevel:0,upgradeGains:{finishing:2,passing:1}};
+  const trained=improveCard(son,{finishing:1},catalog.overallWeights,catalog.overallProfileWeights,gains);
+  assert.equal(trained.attributes.finishing,20);
+  assert.equal(trained.upgradeGains.finishing,2);
+  assert.equal(son.attributes.finishing,19);
+  const home={...base,ids:base.ids.with(9,son.id)};
+  const old=new Map(deck).set(son.id,{...son,...son.previousRatings});
+  const play=(cards,kickoff)=>simulateMatch({id:'s3',engine:'5',seed:11,movementVersion:2,tacticalVersion:2},
+    {id:'m1',kickoff,home:'a',away:'b'},home,base,cards).moves;
+  assert.equal(play(deck,KOREA_RATINGS_AT-1),play(old,KOREA_RATINGS_AT));
+  assert.notEqual(play(deck,KOREA_RATINGS_AT),play(old,KOREA_RATINGS_AT));
+});
+
 test('Park’s Manchester United cards have S-tier pressing ratings',()=>{
   const [prior,later,qpr]=catalog.cards.filter(card=>card.sourceQid==='Q50603');
-  for (const [card,overall] of [[prior,90],[later,89]]) {
+  for (const [card,overall] of [[prior,94],[later,93]]) {
     assert.equal(card.tier,'S');
     assert.equal(card.profile,'pressingMid');
     assert.equal(card.overall,overall);
     assert.equal(card.attributes.workRate,20);
     assert.equal(card.attributes.stamina,20);
-    assert.equal(card.attributes.positioning,18);
-    assert.equal(card.attributes.tackling,15);
+    assert.equal(card.attributes.positioning,19);
+    assert.equal(card.attributes.tackling,19);
     const weights=Object.entries(catalog.overallProfileWeights[card.profile]);
     assert.equal(card.overall,Math.round(5*weights.reduce((sum,[key,weight])=>sum+card.attributes[key]*weight,0) /
       weights.reduce((sum,[,weight])=>sum+weight,0)));
@@ -422,7 +458,7 @@ test('Park’s Manchester United cards have S-tier pressing ratings',()=>{
   assert.equal(cardSeason(qpr),'2012-13');
   assert.equal(qpr.tier,'S');
   assert.equal(qpr.legacyTier,'A');
-  assert.equal(qpr.overall,81);
+  assert.equal(qpr.overall,90);
 });
 
 test('manual starter swaps preserve the seats and auto selection keeps locked players',()=>{

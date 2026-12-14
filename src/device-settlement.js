@@ -3,7 +3,7 @@ import {blankWallet,condition,matchPoints,walletEntry} from './economy.js';
 import {gameSide,matchReceipt} from './device-game.js';
 import {applyRecordedWear,expiryCandidates,expireCards,EXPIRY_CHUNK,stageContractWear} from './squad-contracts.js';
 import {regularResultUpdate} from './league.js';
-import {lineupPolicy} from './game.js';
+import {lineupPolicy,fixtureCards} from './game.js';
 import {runPreparedMatch} from './browser-match.js';
 import {contributions} from './player-leaders.js';
 import {readLocal,writeLocal} from './match-sync.js';
@@ -98,7 +98,7 @@ async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLi
     }
     const canUseLineup=lineup.ids.every(id=>snapshot.owned.includes(id) && condition(wallet,id).remaining>0);
     await loadDetails(canUseLineup?lineup.ids:[...snapshot.owned,...starters]);
-    const side=gameSide(lineup,{owned:snapshot.owned,players:wallet.players},[],cards,starters);
+    const side=gameSide(lineup,{owned:snapshot.owned,players:wallet.players},[],fixtureCards(cards,fixture.kickoff),starters);
     const ids=side.lineup.ids.join(',');
     if(fixed.ids!==ids){fixed.abilities=await growth(id,side.lineup);fixed.ids=ids;}
     side.abilities=fixed.abilities;
@@ -121,7 +121,7 @@ async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLi
     if(!owns() || s.closedAt || !s.byMatch[fixture.id] || l?.tab!==tab || l.generation!==lease.generation || l.until<=at)return false;
     if([home,away].some((b,i)=>(b.data()?.seq||0)!==prepared[i].seq))return false;
     const broadcastAt=observed<fixture.kickoff+120000 && at<fixture.kickoff+600000 ? Math.max(at,fixture.kickoff) : fixture.kickoff;
-    const match={...calculated,...lineupPolicy(s,fixture.kickoff),tab,broadcastAt,settledAt:serverTimestamp(),device:1,
+    const match={...calculated,ratingPolicy:2,...lineupPolicy(s,fixture.kickoff),tab,broadcastAt,settledAt:serverTimestamp(),device:1,
       generation:lease.generation,versions:prepared.map(p=>p.version),loans:{home:input.home.loans,away:input.away.loans},
       sequence:prepared.map(p=>p.seq+1)};
     const stats=contributions(match);

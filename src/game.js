@@ -376,7 +376,18 @@ function unit(lineup,cards) {
   };
 }
 
+// The first official kickoff after the Korean card update. Practice uses a synthetic clock.
+export const KOREA_RATINGS_AT=Date.parse('2026-12-15T08:00:00+09:00');
+export function fixtureCards(cards,kickoff){
+  if(!(kickoff<KOREA_RATINGS_AT))return cards;
+  return {has:id=>cards.has(id),get(id){
+    const card=cards.get(id);
+    return card?.previousRatings?{...card,...card.previousRatings}:card;
+  }};
+}
+
 export function simulateMatch(season,fixture,homeLineup,awayLineup,cards,growth,enhancements) {
+  if(!season.practicePair)cards=fixtureCards(cards,fixture.kickoff);
   if(season.cardChangeAt && fixture.kickoff<season.cardChangeAt){
     const source=cards;
     cards={get(id){

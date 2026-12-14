@@ -15,6 +15,7 @@ import {enableDeviceGames} from './device-games.mjs';
 import {drawStarterSquad} from '../src/starter-squad.js';
 import {activateRandomUpgrades,configureBrowserUpgrades,finishPendingPacks,tickEconomy} from './economy.mjs';
 import {activateCardRelease,stageCardRelease,stageSeasonRegistry} from './card-release.mjs';
+import {publishKoreaRatings} from './korea-ratings.mjs';
 import {stageRenewalPrices} from './renewal-prices.mjs';
 import {finishMatchdayRollout,prepareDecemberSeason} from './matchday-rollout.mjs';
 import {resetOpeningSquads} from './opening-reset.mjs';
@@ -555,6 +556,7 @@ try {
   if (command==='init') await init();
   else if(command==='starter-draw')await prepareStarterSquads();
   else if(command==='stage-card-release')await stageCardRelease(db);
+  else if(command==='korea-ratings')console.log(await publishKoreaRatings(db,args.mode));
   else if(command==='stage-renewal-prices')console.log({written:await stageRenewalPrices(db)});
   else if(command==='activate-card-release')console.log(await activateCardRelease(db,random));
   else if(command==='reset-opening-squads')console.log(await resetOpeningSquads(db,args.reset,random));

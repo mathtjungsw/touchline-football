@@ -326,13 +326,19 @@ function ownCard(id) {
     state.economy?cardEnhancement(progress(id)):0) : card;
 }
 const ability=(card,key)=>card.attributes[key]+(card.increases?.[key]?' (훈련 +'+card.increases[key]+')':'')+
-  (card.upgradeGains?.[key]?' (강화 +'+card.upgradeGains[key]+')':'');
+  (card.upgradeGains?.[key]?' (강화 +'+card.upgradeGains[key]+')':'')+
+  (capNotice(card,key)?' ('+capNotice(card,key)+')':'');
+function capNotice(card,key){
+  const base=cards.get(card.id)?.attributes?.[key];
+  return base+(card.upgradeGains?.[key]||0)+(card.increases?.[key]||0)>20?'상한 20 적용 · 실제 +'+(20-base):'';
+}
 function abilityDisplay(card,key){
   const boost=card.upgradeGains?.[key]||0, training=card.increases?.[key]||0;
-  const capped=cards.get(card.id)?.attributes?.[key]+boost+training>20;
+  const capped=capNotice(card,key);
   return '<span>'+card.attributes[key]+'</span>'+
     (training?' <small class="tl-quiet">훈련 +'+training+'</small>':'')+
-    (boost?' <small class="tl-upgrade-gain">강화 +'+boost+(capped?' · 상한 적용':'')+'</small>':'');
+    (boost?' <small class="tl-upgrade-gain">강화 +'+boost+'</small>':'')+
+    (capped?' <small class="tl-quiet">'+capped+'</small>':'');
 }
 function upgradeTotals(card){
   const raised=Object.entries(card.upgradeGains||{});

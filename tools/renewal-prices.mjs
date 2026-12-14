@@ -20,11 +20,11 @@ export function renewalPriceTable(season) {
   return {...schema,hash:createHash('sha256').update(JSON.stringify(schema)).digest('hex')};
 }
 
-export async function stageRenewalPrices(db) {
+export async function stageRenewalPrices(db,table='contract-renewals-v2') {
   const base=db.collection('cardRegistries').doc(catalogRelease).collection('seasons');
   let written=0;
   for(const season of cardSeasons){
-    const doc=base.doc(season.season).collection('blocks').doc('contract-renewals-v1');
+    const doc=base.doc(season.season).collection('blocks').doc(table);
     const data=renewalPriceTable(season);
     if((await doc.get()).get('hash')===data.hash)continue;
     await doc.set(data);
