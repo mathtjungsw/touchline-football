@@ -127,6 +127,12 @@
     border-radius:50%;background:#163a2a;box-shadow:0 3px 8px #0f291e66;color:#f0fbe9;
     font-size:clamp(9px,calc(var(--tl-marker-size) * .56),18px);font-weight:750;line-height:1;letter-spacing:0}
   #touchline .tl-marker.tl-marker-wide{font-size:clamp(8px,calc(var(--tl-marker-size) * .42),14px)}
+  #touchline .tl-contract-badge{position:absolute;bottom:calc(100% + 3px);justify-self:center;
+    --badge-offset:clamp(0px,calc((var(--tl-token-width) - 38px) / 2),22px);
+    transform:translateX(var(--badge-offset));border-radius:5px;padding:1px clamp(1px,calc(var(--tl-token-width) - 33px),4px);white-space:nowrap;
+    font-size:clamp(10px,calc(var(--tl-token-width) / 3),11px);line-height:14px;font-weight:800;color:#361900;background:#ffb451;box-shadow:0 1px 3px #06100799}
+  #touchline .tl-contract-badge[data-left=true]{transform:translateX(calc(-1 * var(--badge-offset)))}
+  #touchline .tl-contract-badge[data-final=true]{color:white;background:#c32432;outline:1px solid #ff9da4}
   #touchline .tl-token[aria-pressed="true"] .tl-marker{background:#d9ffa9;color:#14291d;border-color:#e4ffc8;outline:2px solid #d7ff9c51;outline-offset:1px}
   #touchline .tl-token-details{max-width:100%;min-width:0;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;gap:1px;
     background:#163528f5;padding:2px 2px 3px;border-radius:4px;box-shadow:0 1px 2px #13281a56}

@@ -339,10 +339,11 @@ function upgradeTotals(card){
   return raised.length?'<span class="tl-upgrade-totals"><strong>누적 강화</strong><span>'+
     raised.map(([key,gain])=>'<span>'+escape(dataset.ratingLabelsKo[key])+' +'+gain+'</span>').join('')+'</span></span>':'';
 }
-function formationHeight(spots) {
+function formationHeight(spots,withBadges=false) {
   const rows=[...new Set(spots.map(slot=>slot.y))].sort((a,b)=>a-b);
   const gap=Math.min(1,...rows.slice(1).map((y,i)=>y-rows[i]));
   // Leave room for the marker and labels between adjacent rows.
+  if(withBadges)return Math.ceil(Math.max(98/gap,38/rows[0],61/(1-rows.at(-1))))+'px';
   return Math.ceil(76/gap)+'px';
 }
 
@@ -367,7 +368,8 @@ function renderDestinations(formSlots) {
   const {draft,selected,editingPositions}=state;
   const choices=editingPositions ? legalCells(draft,selected).filter(cell=>cell!==formSlots[selected].cell).map(cellSlot) : [];
   const spots=formSlots.concat(choices);
-  q('#tl-formation').style.setProperty('--tl-formation-height',formationHeight(spots));
+  const urgent=state.economy && draft.ids.some(id=>id && state.club.owned.includes(id) && progress(id).remaining<=3);
+  q('#tl-formation').style.setProperty('--tl-formation-height',formationHeight(spots,urgent));
   q('#tl-destinations').innerHTML=choices.map(slot=>{
     const position=detailPosition(slot);
     const moveLabel=position+' '+POSITION_DETAIL[position]+' · '+cellName(slot.cell)+'으로 이동';
@@ -446,14 +448,20 @@ function renderLineup() {
     const role=detailPosition(slot);
     const mismatch=player && player.position!==slot.pos ? ' · 주 포지션 '+POSITION_NAMES[player.position] : '';
     const pinned=player && locked.has(player.id);
-    const level=player && state.economy ? progress(player.id).level : 0;
+    const contract=player && state.economy ? progress(player.id) : null;
+    const level=contract?.level||0;
+    const remaining=contract?.remaining;
+    const badge=remaining<=3 ? (remaining===0?'만료':remaining+'경기') : '';
+    const warning=badge ? ' · 계약 '+badge+(remaining?' 남음':'') : '';
     const meta=player ? [player.tier+(pinned?' 🔒':''),...(level?[level+'강']:[])] : [];
     return '<button type="button" class="tl-token'+(mismatch?' tl-out-of-position':'')+'" data-tier="'+(player?.tier||'')+'" style="'+spotStyle(slot,spots)+'" data-action="pick" data-index="'+i+
       '"'+(state.editingPositions && i>0?' draggable="true"':'')+' aria-pressed="'+(i===state.selected)+'" aria-label="'+
       escape(role+' '+POSITION_DETAIL[role]+' 자리 · '+(player?.nameKo||playerName)+mismatch+
         (player?' · 종합능력치 '+player.overall+' · '+player.tier+' 티어':'')+
-        (level?' · '+level+'강':'')+(pinned?' · 고정됨':''))+'">'+
-      ratingMarker(player?.overall)+tokenDetails(playerName,role,meta)+'</button>';
+        (level?' · '+level+'강':'')+(pinned?' · 고정됨':'')+warning)+'">'+
+      ratingMarker(player?.overall)+
+      (badge?'<span aria-hidden="true" class="tl-contract-badge" data-final="'+(remaining<=1)+'" data-left="'+(slot.x>.8)+'">'+badge+'</span>':'')+
+      tokenDetails(playerName,role,meta)+'</button>';
   }).join('');
   const channel=q('#tl-formation').dataset.channel;
   qa('#tl-players .tl-token').forEach((token,i)=>{
