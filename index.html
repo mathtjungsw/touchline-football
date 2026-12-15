@@ -99,6 +99,11 @@
               <div id="tl-destinations" aria-label="이동 가능한 자리"></div>
               <div id="tl-players"></div>
             </div>
+            <button type="button" class="tl-btn" data-action="forecast">계약 만료 후 선발 미리보기</button>
+            <div id="tl-grid-nav" hidden>
+              <div id="tl-grid-info" aria-live="polite"></div>
+              <div class="tl-steps"><button data-action="grid-step" data-id="-1" aria-label="왼쪽">←</button><button data-action="grid-step" data-id="-9" aria-label="앞으로">↑</button><button data-action="grid-step" data-id="9" aria-label="뒤로">↓</button><button data-action="grid-step" data-id="1" aria-label="오른쪽">→</button><button data-action="grid-undo">취소</button></div>
+            </div>
             <div class="tl-position-tools" id="tl-position-tools" hidden>
               <label class="tl-select">선택한 선수 역할 <select id="tl-role-select"></select></label>
               <button class="tl-btn" type="button" data-action="reset-positions" hidden>기본 배치로</button>

@@ -38,3 +38,67 @@ test('교환권 보너스는 일반팩 확정 시 한 번만 누적하고 기존
   assert.equal(ticketInfo({...base,tickets:12,receiptIds:caps},{id:'s3'}).exchanges,0);
   assert.equal(ticketInfo({...base,tickets:12,receiptIds:caps},{id:'s4'}).exchanges,3);
 });
+
+import {GRID,PRESETS,allowed,gridSlot,gridRoles,upgradeGrid} from '../src/grid.js';
+import {FORMATIONS,legalCells,lineupSlots,moveLineupSlot,validLayout} from '../src/formation.js';
+import {MatchCards,TEMP_IDS} from '../src/reserves.js';
+import {contractLineupFor} from '../src/economy.js';
+import {detailedAutoLineup,simulateMatch} from '../src/game.js';
+import {tacticalEdit,opponentAdvice} from '../src/manager-advice.js';
+import {positionSkills} from '../src/player-positions.js';
+
+test('9개 기본형의 63칸 이동, 역할, 복원과 고정 선발',()=>{
+  const cards=new MatchCards(dataset.cards.map(c=>[c.id,c])),ids=createStarter(dataset.cards);
+  assert.equal(GRID.length,64);
+  for(let i=0;i<64;i++)assert.ok(positionSkills(gridSlot(i)).length);
+  for(const [formation,old] of Object.entries(FORMATIONS)){
+    const source={...defaultLineup(ids,cards,formation),cells:old};
+    const v=upgradeGrid(source,old);
+    assert.deepEqual(v.cells,PRESETS[formation]);
+    assert.equal(source.cells[0],35);
+    assert.equal(v.cells[0],63);
+    assert.ok(validLayout(v));
+    for(let i=1;i<11;i++){
+      v.roles=v.cells.map(n=>gridRoles(n).at(-1));
+      for(const c of legalCells(v,i)){
+        const m=moveLineupSlot(v,i,c);
+        assert.ok(validLayout(m));
+        assert.equal(lineupSlots(m)[i].detail,GRID[c]);
+        assert.ok(legalCells(m,i).every(n=>allowed(v.cells[i]).includes(n)));
+      }
+    }
+    assert.ok(!validLayout({...v,cells:v.cells.with(2,v.cells[1])}));
+    assert.equal(moveLineupSlot(v,1,63),null);
+    const after=detailedAutoLineup(v,ids,cards,new Set([v.ids[1]]));
+    assert.equal(v.ids[1],after.ids[1]);assert.deepEqual(after.cells,v.cells);
+  }
+});
+test('임시 0·1·7·11명 충원과 계약 보존 및 도감 제외',()=>{
+  const cards=new MatchCards(dataset.cards.map(c=>[c.id,c]));
+  const l=upgradeGrid(defaultLineup(createStarter(dataset.cards),cards));
+  for(const count of [0,1,7,11]){
+    const players=Object.fromEntries(l.ids.slice(0,count).map(id=>[id,{remaining:0}]));
+    const wallet={players},copy=structuredClone(wallet);
+    const {lineup,loans}=contractLineupFor(l,l.ids,cards,wallet,TEMP_IDS);
+    assert.equal(loans.length,count);
+    assert.equal(new Set(lineup.ids).size,11);
+    assert.equal(cards.get(lineup.ids[0]).position,'GK');
+    assert.ok(loans.every(id=>!cards.has(id)&&cards.get(id).overall===57));
+    assert.deepEqual(wallet,copy);
+  }
+});
+test('같은 전술은 수동·코치 적용이 같고 세부 위치 한 칸은 움직임을 바꾼다',()=>{
+  const cards=new MatchCards(dataset.cards.map(c=>[c.id,c]));
+  const l=upgradeGrid(defaultLineup(createStarter(dataset.cards),cards));
+  const rival={...l,mentality:'공격적'};
+  const season={id:'practice-sandbox',practicePair:true,seed:801,engine:'5',movementVersion:2,tacticalVersion:2,balanceVersion:2};
+  const match=(lineup,opponent=rival,growth)=>simulateMatch(season,{id:'x',home:'a',away:'b',kickoff:1},lineup,opponent,cards,growth);
+  const advice=opponentAdvice(rival,l,k=>cards.get(k),true,k=>cards.get(k));
+  const edited=tacticalEdit(advice,l).lineup;
+  const manual={...l,tactic:edited.tactic,mentality:edited.mentality,instructions:edited.instructions};
+  assert.equal(match(edited).moves,match(manual).moves);
+  assert.notEqual(match(l).moves,match(moveLineupSlot(l,1,37)).moves);
+  assert.notEqual(match(l).moves,match({...l,tactic:'다이렉트'}).moves);
+  assert.notEqual(match(l).moves,match(l,{...rival,mentality:'수비적'}).moves);
+  assert.notEqual(match(l).moves,match(l,rival,[Object.fromEntries(l.ids.map(k=>[k,{acceleration:3,speed:3}])),{}]).moves);
+});

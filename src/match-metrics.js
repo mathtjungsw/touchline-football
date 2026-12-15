@@ -48,7 +48,7 @@ export function matchMetrics(result){
     if(row)row[credit.stat]++;
   }
   const {end,restart}=matchTimeline(result),charts=[chart(),chart()];
-  let previous=0,owner=-1,entered=false,cross=-10,turnover=-Infinity,step=0,from=0;
+  let lastPoint=[.5,.5],previous=0,owner=-1,entered=false,cross=-10,turnover=-Infinity,step=0,from=0;
   for(const a of tacticalActions(result,end)){
     const {actor,target,kind,at,point}=a;
     const half=restart && at>=restart ? restart : 0;
@@ -68,7 +68,7 @@ export function matchMetrics(result){
       if(kind==='save')rows[actor].targets++;
       const linked=step-cross<=5;
       if(linked)team.connected++;
-      const chance={at,actor,kind,side,start:Math.max(half,from,at-195),linked,turnover};
+      const chance={at,actor,kind,side,lane:slot(side,lastPoint[1]),start:Math.max(half,from,at-195),linked,turnover};
       team.chances.push(chance);
       if(at-turnover<=15)charts[1-side].breaks.push(chance);
       owner=-1;cross=-10;
@@ -78,7 +78,7 @@ export function matchMetrics(result){
       charts[owner].sequences.push({side:owner,actor:losses.has(kind)?target:actor,at,start:Math.max(half,from,at-185),lane});
       entered=true;
     }
-    step++;previous=at;
+    lastPoint=point;step++;previous=at;
   }
   for(const row of rows)Object.assign(row,playerGrade(row));
   const mvp=rows.slice().sort((a,b)=>b.exact-a.exact||b.role-a.role||tieKey(result,a)-tieKey(result,b))[0].index;

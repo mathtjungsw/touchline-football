@@ -1,3 +1,4 @@
+import {gridSlot,gridRoles,allowed,PRESETS} from './grid.js';
 export const KEEPER_CELL = 35;
 const LANES = [.14,.23,.37,.50,.63,.77,.86];
 const DEPTHS = [.18,.32,.43,.54,.67];
@@ -44,6 +45,7 @@ export function lineupSlots(lineup) {
   const cells=validCells(lineup) ? lineup.cells : FORMATIONS[lineup.formation];
   return cells.map((cell,index)=>{
     const role=lineup.roles?.[index];
+    if(lineup.grid===2)return {...gridSlot(cell),role:gridRoles(cell).includes(role)?role:'기본'};
     return {...cellSlot(cell),role:role && rolesAt(cell).includes(role) ? role : '기본'};
   });
 }
@@ -71,7 +73,7 @@ export function legalCells(lineup,index) {
   const base=FORMATIONS[lineup.formation];
   if (!Number.isInteger(index) || index<0 || index>=base.length) return [];
   const cells=lineup.cells || base;
-  return nearbyCells(base[index]).filter(cell=>cell===cells[index] || !cells.includes(cell));
+  return (lineup.grid===2?allowed(PRESETS[lineup.formation][index]):nearbyCells(base[index])).filter(cell=>cell===cells[index] || !cells.includes(cell));
 }
 
 export function moveLineupSlot(lineup,index,cell) {
@@ -79,7 +81,7 @@ export function moveLineupSlot(lineup,index,cell) {
   const cells=[...(lineup.cells || FORMATIONS[lineup.formation])];
   const roles=lineup.roles ? [...lineup.roles] : undefined;
   cells[index]=cell;
-  if (roles && !rolesAt(cell).includes(roles[index])) roles[index]='기본';
+  if (roles && !(lineup.grid===2?gridRoles:rolesAt)(cell).includes(roles[index])) roles[index]='기본';
   return roles ? {...lineup,cells,roles} : {...lineup,cells};
 }
 
@@ -87,13 +89,14 @@ function validCells(lineup) {
   const base=FORMATIONS[lineup.formation];
   const cells=lineup.cells;
   return Array.isArray(cells) && cells.length===11 && new Set(cells).size===11 &&
-    base.every((origin,index)=>nearbyCells(origin).includes(cells[index]));
+    base.every((origin,index)=>(lineup.grid===2?allowed(PRESETS[lineup.formation][index]):nearbyCells(origin)).includes(cells[index]));
 }
 
 export function validLayout(lineup) {
+  if('grid' in lineup&&(lineup.grid!==2||!lineup.cells||!PRESETS[lineup.formation]))return false;
   if (Object.hasOwn(lineup,'cells') && !validCells(lineup)) return false;
   if (!Object.hasOwn(lineup,'roles')) return true;
   const cells=lineup.cells || FORMATIONS[lineup.formation];
   return Array.isArray(lineup.roles) && lineup.roles.length===11 &&
-    cells.every((cell,index)=>rolesAt(cell).includes(lineup.roles[index]));
+    cells.every((cell,index)=>(lineup.grid===2?gridRoles:rolesAt)(cell).includes(lineup.roles[index]));
 }

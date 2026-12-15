@@ -1,7 +1,9 @@
+import {MatchCards} from './reserves.js';
 import {cardSeason,cardSeasons,catalogRelease,dataset} from './catalog.js';
 
 export {dataset};
-export const cards=new Map(dataset.cards.map(card=>[card.id,card]));
+export const cards=new MatchCards(dataset.cards.map(card=>[card.id,card]));
+
 const requests=new Map();
 const drawPools=new Map();
 const seasons=new Map(cardSeasons.map(season=>[season.season,season]));

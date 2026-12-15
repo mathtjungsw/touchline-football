@@ -10,8 +10,13 @@
 
 대기 항목 없음.
 
+## 상세계획 작성 완료
+
+개발 대기 항목 없음.
+
 ## 반영 이력
 
+- 2026년 12월 15일 [선수 관리와 전술 효과](DEVELOPMENT_PLAN.md#match-balance-coach) 및 [9열 7줄 포메이션](DEVELOPMENT_PLAN.md#formation-grid-v2)을 구현했다. [검증 결과](BALANCE_2026-12-15.md)
 - 2026년 12월 15일 [한국 선수 15명 · 시즌 카드 45장 S급 능력치 상향](DEVELOPMENT_PLAN.md#korea-s-ratings)을 구현했다.
 
 - 2026년 12월 14일 [주전 계약 미리 연장하기](DEVELOPMENT_PLAN.md#advance-contract-renewal)를 구현했다. 잔여 경기 수에 관계없이 여러 명을 선택해 10경기 단위로 연장할 수 있다.

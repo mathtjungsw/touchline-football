@@ -49,17 +49,21 @@ test('공식 경기의 선발·후보·훈련 카드 계약과 만료 판매를 
     await env.clearFirestore();
     const db=env.authenticatedContext('a').firestore(),same=env.authenticatedContext('a').firestore();
     const now=Date.now(),kickoff=now-3600000,starters=createStarter(dataset.cards),cards=new Map(dataset.cards.map(card=>[card.id,card]));
-    const lineup=defaultLineup(starters,cards);
+    const {upgradeGrid}=await import('../src/grid.js');
+    const {MatchCards}=await import('../src/reserves.js');
+    const lineup=upgradeGrid(defaultLineup(starters,cards));
+    lineup.roles=Array(11).fill('기본');
+    lineup.instructions=(await import('../src/coaching.js')).teamInstructions(lineup,true);
     const reserves=['S','A','B','C'].map((tier,i)=>dataset.cards.find(card=>card.tier===tier && cardSeason(card)==='201'+i+'-'+(11+i) && !starters.includes(card.id)).id);
     const owned=[...new Set([...starters,...reserves,...dataset.cards.slice(0,9).map(card=>card.id)])];
     const expired=[lineup.ids[0],...reserves];
     const fixture={id:'r1m1',round:1,home:'a',away:'b',kickoff};
-    const active={...newOnlineSeason(1,kickoff,kickoff),engine:'5',pending:1,fixtures:[fixture],byMatch:{r1m1:fixture},squadContractsAt:kickoff};
+    const active={...newOnlineSeason(1,kickoff,kickoff),engine:'5',movementVersion:2,tacticalVersion:2,pending:1,fixtures:[fixture],byMatch:{r1m1:fixture},squadContractsAt:kickoff};
     const wallet={...blankWallet(),balance:100,players:Object.fromEntries(expired.map((id,i)=>[id,{remaining:i?1:0,level:0,failures:0}]))};
     const late=dataset.cards.find(card=>!owned.includes(card.id)).id;
     await env.withSecurityRulesDisabled(async ctx=>{
       const admin=ctx.firestore(),batch=writeBatch(admin);
-      batch.set(doc(admin,'system/league'),{deviceGames:true,seasonId:'s1',starterIds:starters,catalogRelease,koreaRatingsAt:kickoff,squadContractsAt:kickoff});
+      batch.set(doc(admin,'system/league'),{deviceGames:true,seasonId:'s1',starterIds:starters,catalogRelease,koreaRatingsAt:kickoff,balanceAt:kickoff,squadContractsAt:kickoff});
       batch.set(doc(admin,'seasons/s1'),active);
       batch.set(doc(admin,'clubs/a'),{owned:[...owned,late],favorites:[reserves[0]]});
       batch.set(doc(admin,'clubs/b'),{owned:starters});
@@ -67,17 +71,18 @@ test('공식 경기의 선발·후보·훈련 카드 계약과 만료 판매를 
       batch.set(doc(admin,'workshops/a'),{slots:[reserves[0],'',''],coaches:[]});
       batch.set(doc(admin,'workshops/a/players',reserves[0]),{slot:0,started:Timestamp.fromMillis(kickoff-5000),stamps:{passing:{early:Timestamp.fromMillis(kickoff-10000)}}});
       for(const uid of ['a','b'])batch.set(doc(admin,'matchBooks',uid,'versions','initial'),{
-        at:Timestamp.fromMillis(kickoff-1000),owned:uid==='a'?owned:starters,players:uid==='a'?wallet.players:{},seq:0});
+        at:Timestamp.fromMillis(kickoff-1000),owned:uid==='a'?owned:starters,players:uid==='a'?wallet.players:Object.fromEntries(starters.map(k=>[k,{remaining:0}])),seq:0});
       for(const id of expired){
         const edition=cardSeason(cards.get(id));
         batch.set(doc(admin,'cardRegistries',catalogRelease,'seasons',edition),{cards:Object.fromEntries(expired.filter(key=>cardSeason(cards.get(key))===edition).map(key=>[key,cards.get(key).tier]))});
       }
       await batch.commit();
     });
-    assert.ok(await settleDeviceGame({db,uid:'a',tab:'one',active,fixture,now:Date.now,cards,starters,loadDetails:async()=>{},growth:async()=>({}),findLineup:async()=>lineup,observed:now}));
+    assert.ok(await settleDeviceGame({db,uid:'a',tab:'one',active:{...active,balanceVersion:2},fixture,now:Date.now,cards:new MatchCards(cards),starters,loadDetails:async()=>{},growth:async()=>({}),findLineup:async()=>lineup,observed:now}));
     const row=(await getDoc(doc(db,'matchBooks/a/games/1'))).data();
     assert.deepEqual(row.contractIds,owned);
     const match=(await getDoc(doc(db,'seasons/s1/results/r1m1'))).data();
+    assert.equal(match.loans.away.length,11);assert.equal(match.balanceVersion,2);
     assert.ok(!match.homeLineup.ids.includes(expired[0]));
     await Promise.all([collectGameCredits(db,'a',Date.now,1,cards),collectGameCredits(same,'a',Date.now,1,cards)]);
     const after=(await getDoc(doc(db,'wallets/a'))).data();

@@ -51,10 +51,10 @@ const CALL = {
   cross:'선수가 문전으로 크로스를 올렸습니다.',tackle:'선수가 태클로 공을 빼앗았습니다.',
   deflect:'선수에게 맞고 나가 코너킥이 됐습니다.',cornerSetup:'선수가 코너킥을 준비합니다.',
   corner:'선수가 코너킥을 연결했습니다.',cornerClear:'선수가 코너킥을 걷어냈습니다.',goalKick:'선수가 골킥으로 경기를 이어 갑니다.',
-  traitPress:'선수가 두 개의 심장으로 첫 압박에 합류합니다.',secondKickoff:'선수가 후반 킥오프를 합니다.',
+  traitSupport:'선수가 빠르게 패스를 받으러 접근합니다.',traitPress:'선수가 두 개의 심장으로 첫 압박에 합류합니다.',secondKickoff:'선수가 후반 킥오프를 합니다.',
 };
 
-export function createViewer(root, cards, clock, nameOf, onEnded, myTeam=()=>null) {
+export function createViewer(root, cards, clock, nameOf, onEnded, myTeam=()=>null,history=()=>({})) {
   const q = selector => root.querySelector(selector);
   const canvas = q('#tl-match-canvas');
   const stage=q('#tl-match-stage');
@@ -328,7 +328,7 @@ export function createViewer(root, cards, clock, nameOf, onEnded, myTeam=()=>nul
     if(mode==='past'){
       const uid=myTeam(),side=uid===fixture.away?1:0;
       const clubs=[fixture.home,fixture.away].map(id=>nameOf(season,id));
-      list.append(reviewSheet({result,side,clubs,cards,uid,season,fixture,scene,jump:moment}));
+      list.append(reviewSheet({result,results:history(season),side,clubs,cards,uid,season,fixture,scene,jump:moment}));
       if(!available.length)return;
       const details=document.createElement('details'),summary=document.createElement('summary');
       summary.textContent='전체 경기 기록 '+available.length+'개';details.append(summary);list.append(details);

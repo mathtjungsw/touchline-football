@@ -1,3 +1,4 @@
+import {MatchCards,TEMP_IDS} from './reserves.js';
 import {
   applyPack, carriedLineup, defaultLineup, ENGINE_VERSION, EXCHANGES_PER_POSITION, latestLineup, LIVE_MS, makeSeason, MILESTONES,
   packFor, POSITIONS, randomFrom, seasonFinished, standings, simulateMatch, fixtureCards, validateLineup
@@ -49,7 +50,8 @@ export function packOptions(club, season, played, expansionPack='',rewardsFrom=0
 }
 
 export function createLocalStore(dataset, starters, {clock=Date.now,storage=globalThis.localStorage,loadDetails=async()=>{},earnedRewards=false,economy=false} = {}) {
-  const cards = new Map(dataset.map(p => [p.id,p]));
+  const cards = new MatchCards(dataset.map(p => [p.id,p]));
+
   let cache;
   let listener = () => {};
   let readError = '';
@@ -298,13 +300,13 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
           const matchLoans={home:[],away:[]};
           if (economy && ids.includes('local')) {
             const at=ids.indexOf('local');
-            const {lineup,loans}=contractLineupFor(lineups[at],saved.club.owned,fixtureCards(cards,fixture.kickoff),saved.wallet,starters);
+            const {lineup,loans}=contractLineupFor(lineups[at],saved.club.owned,fixtureCards(cards,fixture.kickoff),saved.wallet,TEMP_IDS);
             lineups[at]=lineup;matchLoans[at===0?'home':'away']=loans;
             enhancements=ids.map((id,i)=>i===at?Object.fromEntries(lineup.ids.filter(id=>!loans.includes(id) && condition(saved.wallet,id).level)
               .map(id=>[id,cardEnhancement(condition(saved.wallet,id))])):{});
             wearContracts(saved.wallet,lineup.ids,loans);
           }
-          const result=simulateMatch({...season,engine:ENGINE_VERSION,movementVersion:2,matchTimingAt:1},fixture,...lineups,cards,undefined,enhancements);
+          const result=simulateMatch({...season,engine:ENGINE_VERSION,movementVersion:2,balanceVersion:2,matchTimingAt:1},fixture,...lineups,cards,undefined,enhancements);
           result.loans=matchLoans;
           if(result.ratings)result.ratings.loans=result.ratings.ids.flatMap((id,i)=>matchLoans[i<11?'home':'away'].includes(id)?[i]:[]);
           const kits=kitFor({local:saved.style},fixture.home,fixture.away);

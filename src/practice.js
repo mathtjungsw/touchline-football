@@ -1,3 +1,6 @@
+import {tacticalEdit,opponentAdvice,recentStyles} from './manager-advice.js';
+import {improveCard} from './training.js';
+import {dataset} from './catalog.js';
 import {simulateMatch,validateLineup,ENGINE_VERSION,matchState} from './game.js';
 import {matchMetrics,percentages} from './match-metrics.js';
 import {PASS_STYLES,TEAM_INSTRUCTIONS} from './coaching.js';
@@ -11,7 +14,7 @@ const pause=()=>new Promise(resolve=>setTimeout(resolve,25));
 
 export function practiceGame({draft,rival,ownGains,opponent,cards,seed,away=false,styles,uid,id}){
   const fixture={id:'practice',home:away?id:uid,away:away?uid:id,kickoff:1};
-  const season={id:'practice-sandbox',practicePair:true,seed,engine:ENGINE_VERSION,movementVersion:2,tacticalVersion:2,matchTimingAt:1};
+  const season={id:'practice-sandbox',practicePair:true,balanceVersion:2,seed,engine:ENGINE_VERSION,movementVersion:2,tacticalVersion:2,matchTimingAt:1};
   const bySide=(a,b)=>away?[b,a]:[a,b];
   const result=simulateMatch(season,fixture,...bySide(draft,rival),cards,bySide({},opponent.growth||{}),
     bySide(ownGains,opponent.enhancements||{}));
@@ -50,18 +53,18 @@ function replayBox(root,container,game,cards,getName,uid){
 
 function summary(samples){
   const count=samples.length,lanes=[0,0,0];
-  let w=0,d=0,g=0,against=0,p=0,shots=0,cross=0;
+  let w=0,d=0,g=0,against=0,p=0,shots=0,cross=0,breaks=0;
   for(const [i,game] of samples.entries()){
     const r=game.result,side=i%2,report=matchMetrics(r).charts[side];
     const scored=side?r.awayGoals:r.homeGoals,allowed=side?r.homeGoals:r.awayGoals;
     w+=Number(scored>allowed);d+=Number(scored===allowed);
     g+=scored;against+=allowed;shots+=r.shots[side];
-    p+=side?100-r.homePossession:r.homePossession;cross+=report.crosses;
+    p+=side?100-r.homePossession:r.homePossession;cross+=report.crosses;breaks+=report.breaks.length;
     report.lanes.forEach((n,index)=>lanes[index]+=n);
   }
   const avg=n=>(n/count).toFixed(1);
   return [w+'승 '+d+'무 '+(count-w-d)+'패',avg(g)+' / '+avg(against),avg(p)+'%',avg(shots),avg(cross),
-    percentages(lanes)?.join(' / ')||'—'];
+    percentages(lanes)?.join(' / ')||'—',lanes.map(avg).join(' / '),avg(breaks)];
 }
 
 function gainsFor(ids,cards,ownCard){
@@ -87,10 +90,10 @@ export function openPractice({root,store,state,cards,ownCard,loadDetails,openDia
     '<p class="tl-rpt-tip">연습 전용 · 계약 차감, 보상, 공식 기록 반영 없음</p>'+
     (season.tacticalVersion===2?'':'<p class="tl-quiet">다음 시즌의 공격 방향과 전술 조정을 먼저 시험합니다.</p>')+
     '<div class="tl-lab-picks"><label>공개 상대<select data-rival>'+options(opponents.map(t=>t.id),preferred,id=>names(opponents.find(t=>t.id===id)))+'</select></label>'+
-    '<label>B안<select data-variant><option value="-1">전개와 방향 변경</option>'+choices.map((p,i)=>'<option value="'+i+'">'+escape(p.name||'저장 전술 '+(i+1))+'</option>').join('')+'</select></label>'+
+    '<label>B안<select data-variant><option value="-1">전개와 방향 변경</option><option value="-2">수석코치 추천</option>'+choices.map((p,i)=>'<option value="'+i+'">'+escape(p.name||'저장 전술 '+(i+1))+'</option>').join('')+'</select></label>'+
     '<label>패스 전개<select data-pass>'+options(Object.keys(PASS_STYLES),base.tactic==='균형'?'점유':'균형',label)+'</select></label>'+
     '<label>공격 방향<select data-direction>'+options(TEAM_INSTRUCTIONS.direction.choices,base.instructions?.direction||'자동 판단')+'</select></label></div>'+
-    '<details class="tl-lab-preview"><summary>선발 미리보기</summary><div></div></details>'+
+    '<label>각 안의 경기 수 <select data-count><option>10</option><option>50</option><option>100</option></select></label><details class="tl-lab-preview"><summary>선발 미리보기</summary><div></div></details>'+
     '<p class="tl-quiet" data-notice role="status"></p><div class="tl-lab-run">'+
     '<button class="tl-btn" type="button" data-try="A">A 현재안 1경기</button><button class="tl-btn" type="button" data-try="B">B 변경안 1경기</button>'+
     '<button class="tl-btn tl-primary" type="button" data-try="both">A/B 각 10경기 비교</button>'+
@@ -112,6 +115,8 @@ export function openPractice({root,store,state,cards,ownCard,loadDetails,openDia
   observer.observe(root.querySelector('#tl-overlay'),{attributes:true,attributeFilter:['hidden'],childList:true,subtree:true});
   const getName=(_,id)=>id===uid?state.club.name:names(opponents.find(t=>t.id===id));
   const alternative=()=>variant.value==='-1'?{...base,tactic:pass.value,instructions:{...base.instructions,direction:direction.value}}:
+    variant.value==='-2'?(!opponent?base:tacticalEdit(opponentAdvice(opponent.lineup,base,ownCard,season.tacticalVersion===2,
+      id=>improveCard(cards.get(id),opponent.growth?.[id],dataset.overallWeights,dataset.overallProfileWeights,opponent.enhancements?.[id]),recentStyles(season,state.results,pick.value,store.clock())),base,true).lineup):
     structuredClone(choices[Number(variant.value)].lineup);
   const showLineup=l=>escape([l.formation,label(l.tactic),l.instructions?.direction||'자동 판단'].join(' · '));
   const preview=()=>{
@@ -164,7 +169,7 @@ export function openPractice({root,store,state,cards,ownCard,loadDetails,openDia
       await loadDetails(ids);
       if(!current(token))return;
       const ownGains=gainsFor(ids,cards,ownCard),seed=Math.floor(Math.random()*1e9),id=pick.value;
-      const results=variants.map(()=>[]),count=which==='both'?10:1;
+      const results=variants.map(()=>[]),count=which==='both'?Number(q('[data-count]').value):1;
       for(let j=0;j<count;j++){
         for(const [i,draft] of variants.entries()){
           notice.textContent='연습 중 · '+(j*variants.length+i+1)+' / '+(count*variants.length)+'경기';
@@ -178,11 +183,12 @@ export function openPractice({root,store,state,cards,ownCard,loadDetails,openDia
           results[i].push(practiceGame({draft,rival:opponent.lineup,opponent,ownGains,cards,seed:seed+j,away:j%2===1,uid,id,styles:state.teamStyles}));
         }
       }
-      notice.textContent='연습 · 공식 기록 미반영 · '+(which==='both'?'같은 조건으로 각 10경기 · 홈 5 / 원정 5 · 소규모 표본':which+'안');
+      notice.textContent='연습 · 공식 기록 미반영 · '+(which==='both'?'각 '+count+'경기 · 홈과 원정 각 '+count/2+'경기 · 실제 승률과 다를 수 있어요':which+'안');
       if(which==='both'){
         const [left,right]=results.map(summary);
+        if(count===10 || Math.abs(parseInt(left[0])-parseInt(right[0]))<=count*.1)notice.textContent+=' · 우열 불명';
         out.innerHTML='<div class="tl-lab-score"><b>경기당 평균</b><b>A 현재안</b><b>B 변경안</b>'+
-          ['승무패 합계','득점 / 실점','점유율','슈팅','크로스','좌·중·우 진입 %'].map((t,i)=>'<span>'+t+'</span><b>'+left[i]+'</b><b>'+right[i]+'</b>').join('')+'</div>';
+          ['승무패 합계','득점 / 실점','점유율','슈팅','크로스','좌·중·우 진입 %','좌·중·우 횟수','역습 허용'].map((t,i)=>'<span>'+t+'</span><b>'+left[i]+'</b><b>'+right[i]+'</b>').join('')+'</div>';
       }else viewer=replayBox(root,out,results[0][0],cards,getName,uid);
       if(which!=='A'){
         const apply=document.createElement('button');apply.type='button';apply.className='tl-btn';
@@ -203,6 +209,7 @@ export function openPractice({root,store,state,cards,ownCard,loadDetails,openDia
       if(current(token)){controls.forEach(el=>el.disabled=false);q('[data-abort]').hidden=true;}
     }
   }
+  q('[data-count]').onchange=()=>{reset();q('[data-try=both]').textContent='A/B 각 '+q('[data-count]').value+'경기 비교';};
   for(const btn of buttons)btn.onclick=()=>void run(btn.dataset.try);
   void selectRival();
 }

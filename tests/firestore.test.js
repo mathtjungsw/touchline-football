@@ -839,6 +839,12 @@ test('regular quotas, last-minute entrants and playoff winners are saved atomica
     const submit=(id,value)=>setDoc(doc(user,'seasons','s2','lineups','alice','entries',id),{at:serverTimestamp(),lineup:value});
     for (const shape of Object.keys(FORMATIONS)) await assertSucceeds(submit(shape,defaultLineup(owned,cards,shape)));
     await assertSucceeds(submit('custom',custom));
+    const {PRESETS,gridRoles}=await import('../src/grid.js');
+    for(const [formation,cells] of Object.entries(PRESETS)){
+      const g={...custom,formation,cells,grid:2,roles:cells.map(n=>gridRoles(n).at(-1))};
+      await assertSucceeds(submit('new'+formation,g));
+      await assertFails(submit('illegal'+formation,{...g,cells:cells.with(1,0)}));
+    }
     await assertFails(submit('duplicate', {...custom,cells:custom.cells.with(2,custom.cells[1])}));
     await assertFails(submit('outside-range', {...custom,cells:custom.cells.with(1,7)}));
     await assertFails(submit('shifted-keeper', {...custom,cells:custom.cells.with(0,27)}));

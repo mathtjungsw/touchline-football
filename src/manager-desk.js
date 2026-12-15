@@ -13,7 +13,7 @@ export function changes(before,after,directional=true){
   let edits=Number(before.tactic!==after.tactic)+Number((before.mentality||'균형')!==(after.mentality||'균형'))+
     Object.keys(a).filter(key=>a[key]!==b[key]).length;
   const old=lineupSlots(before),next=lineupSlots(after);
-  if(before.formation!==after.formation)edits++;
+  if(before.grid!==after.grid||before.formation!==after.formation)edits++;
   else edits+=next.filter((slot,i)=>old[i].cell!==slot.cell).length;
   edits+=next.filter((slot,i)=>old[i].role!==slot.role).length;
   return {players,edits};

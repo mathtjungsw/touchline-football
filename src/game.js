@@ -118,7 +118,7 @@ export function editFormation(lineup, formation, owned, cards) {
   const next = defaultLineup([...new Set([...lineup.ids,...owned])],cards,formation,lineup.tactic);
   const used = new Set(next.ids.filter(Boolean));
   const spare = owned.filter(id => !used.has(id) && cards.get(id).position !== 'GK');
-  const {cells,roles,...settings}=lineup;
+  const {cells,grid,roles,...settings}=lineup;
   return {...settings,formation,ids:next.ids.map(id => id || spare.shift())};
 }
 
@@ -406,7 +406,7 @@ export function simulateMatch(season,fixture,homeLineup,awayLineup,cards,growth,
     const positions=lineups.map(lineup=>expandedEngine(engine) ? lineupSlots(lineup) : slots(lineup.formation));
     const timing=engine===ENGINE_VERSION && timedKickoff(season.matchTimingAt,fixture.kickoff) ? randomFrom(seed.join('|')+'|stoppage') : null;
     const stoppage=timing?[1+Math.floor(timing()*3),2+Math.floor(timing()*4)]:undefined;
-    const match=simulateTactical(fixture,lineups,positions,cards,rand,engine,growth,enhancements,season.movementVersion,stoppage,season.tacticalVersion);
+    const match=simulateTactical(fixture,lineups,positions,cards,rand,engine,growth,enhancements,season.movementVersion,stoppage,season.tacticalVersion,season.balanceVersion);
     if(match.tacticalVersion===2)match.ratings=ratingSummary(match);
     return match;
   }

@@ -1,3 +1,4 @@
+import {MatchCards,TEMP_IDS} from '../src/reserves.js';
 import {versionFor,catchUpWallet} from './device-games.mjs';
 import {randomBytes} from 'node:crypto';
 import {FieldValue,Timestamp} from 'firebase-admin/firestore';
@@ -11,7 +12,8 @@ import {applyEconomyRequest,blankWallet,condition,contractLineupFor,madeMarket,m
 
 import {regularResultUpdate} from '../src/league.js';
 
-const cards=new Map(dataset.cards.map(card=>[card.id,card]));
+const cards=new MatchCards(dataset.cards.map(card=>[card.id,card]));
+
 const oldCards=new Map(dataset.cards.map(card=>[card.id,card.legacyTier ?
   {...card,tier:card.legacyTier,scouting:{...card.scouting,trait:card.legacyTrait}} : card]));
 const initialRandom=()=>randomBytes(16).toString('hex');
@@ -66,7 +68,7 @@ async function officialMatch(db,seasonRef,job,config,now) {
       const list=submitted.docs[0]?.data().lineup || carriedLineup(season,uid,fixture.kickoff)?.lineup ||
         defaultLineup(profile.data().startingIds||config.starterIds,cards);
       const account=wallet.data()||blankWallet();
-      const {lineup,loans}=contractLineupFor(list,owned,fixtureCards(cards,fixture.kickoff),account,config.starterIds);
+      const {lineup,loans}=contractLineupFor(list,owned,fixtureCards(cards,fixture.kickoff),account,fixture.kickoff>=config.balanceAt?TEMP_IDS:config.starterIds);
       const profiles=lineup.ids.filter(id=>!loans.includes(id)).map(id=>playerRef(db,uid,id));
       const staff=profiles.length && config.trainingEffectiveAt && config.trainingEffectiveAt<=fixture.kickoff ?
         await tx.getAll(...profiles) : [];
@@ -84,7 +86,7 @@ async function officialMatch(db,seasonRef,job,config,now) {
       tx.create(inputRef,input);
       return input.deadline;
     }
-    const match=runPreparedMatch({...season,matchTimingAt:mode?.matchTimingAt},fixture,input,cards);
+    const match=runPreparedMatch({...season,balanceVersion:fixture.kickoff>=mode?.balanceAt?2:1,matchTimingAt:mode?.matchTimingAt},fixture,input,cards);
     const verified=candidate && candidate.payload===compactMatchResult(match);
     const onTime=millis(job.data().at)<fixture.kickoff+LIVE_MS;
     const broadcastAt=onTime && now<fixture.kickoff+10*60*1000 ? Math.max(now,fixture.kickoff) : fixture.kickoff;

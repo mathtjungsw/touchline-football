@@ -1,3 +1,4 @@
+import {TEMP_IDS} from './reserves.js';
 import {collection,doc,getDocFromServer,getDocsFromServer,limit,orderBy,query,runTransaction,serverTimestamp,Timestamp,updateDoc,where} from 'firebase/firestore';
 import {blankWallet,condition,matchPoints,walletEntry} from './economy.js';
 import {gameSide,matchReceipt} from './device-game.js';
@@ -21,7 +22,7 @@ export function writeMatchProjection(db,tx,uid,owned,wallet,renewalId) {
 
 async function calculate(active,fixture,input,cards) {
   const season={id:active.id,seed:active.seed,engine:active.engine,movementVersion:active.movementVersion,cardChangeAt:active.cardChangeAt,
-    matchTimingAt:active.matchTimingAt,tacticalVersion:active.tacticalVersion};
+    balanceVersion:active.balanceVersion,matchTimingAt:active.matchTimingAt,tacticalVersion:active.tacticalVersion};
   const keys=[...new Set([...input.home.lineup.ids,...input.away.lineup.ids])];
   if(typeof Worker==='undefined') return runPreparedMatch(season,fixture,input,cards);
   const worker=new Worker(new URL('device-worker.js',document.baseURI),{type:'module'});
@@ -98,9 +99,13 @@ async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLi
     }
     const canUseLineup=lineup.ids.every(id=>snapshot.owned.includes(id) && condition(wallet,id).remaining>0);
     await loadDetails(canUseLineup?lineup.ids:[...snapshot.owned,...starters]);
-    const side=gameSide(lineup,{owned:snapshot.owned,players:wallet.players},[],fixtureCards(cards,fixture.kickoff),starters);
+    const side=gameSide(lineup,{owned:snapshot.owned,players:wallet.players},[],fixtureCards(cards,fixture.kickoff),active.balanceVersion===2?TEMP_IDS:starters);
     const ids=side.lineup.ids.join(',');
-    if(fixed.ids!==ids){fixed.abilities=await growth(id,side.lineup);fixed.ids=ids;}
+    if(fixed.ids!==ids){
+      const eligible=side.lineup.ids.filter(key=>!key.startsWith('loan-'));
+      fixed.abilities=eligible.length?await growth(id,{...side.lineup,ids:eligible}):{};
+      fixed.ids=ids;
+    }
     side.abilities=fixed.abilities;
     return {side,seq,version,contractIds:active.squadContractsAt && fixture.kickoff>=active.squadContractsAt?snapshot.owned:undefined};
   }));
