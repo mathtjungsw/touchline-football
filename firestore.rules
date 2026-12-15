@@ -135,10 +135,9 @@ service cloud.firestore {
     }
     function checkedSaleLine(r,version,oldTiers,players,i) {
       let id = r.keys[i];
-      let line = r.sold[i];
       let tier = version=='' ? oldTiers.get(id,'') : releaseTier(version,id);
       let price = {'C':1,'B':3,'A':6,'S':12}.get(tier,0);
-      return price>0 && line=={'id':id,'price':price,'level':players.get(id,{}).get('level',0)} ? price : -1000000;
+      return price>0 && r.sold[i]=={'id':id,'price':price,'level':players.get(id,{}).get('level',0)} ? price : -1000000;
     }
     function validSaleAmount(r,players) {
       let version = config().get('catalogRelease','');
@@ -146,7 +145,8 @@ service cloud.firestore {
       let n = r.keys.size();
       return r.delta is int && r.delta>0 && r.delta==
         checkedSaleLine(r,version,oldTiers,players,0)+(n>=2 ? checkedSaleLine(r,version,oldTiers,players,1) : 0)+
-        (n>=3 ? checkedSaleLine(r,version,oldTiers,players,2) : 0)+(n>=4 ? checkedSaleLine(r,version,oldTiers,players,3) : 0);
+        (n>=3 ? checkedSaleLine(r,version,oldTiers,players,2) : 0)+(n>=4 ? checkedSaleLine(r,version,oldTiers,players,3) : 0)+
+        (n>=5 ? checkedSaleLine(r,version,oldTiers,players,4) : 0)+(n>=6 ? checkedSaleLine(r,version,oldTiers,players,5) : 0);
     }
     function validSaleWallet(uid,old,c,r) {
       let held = old.bids.get('1',{}).get('amount',0)+old.bids.get('2',{}).get('amount',0);
@@ -159,7 +159,9 @@ service cloud.firestore {
         c.ledger==[saleSummary(r)].concat(previous) && !existsAfter(training(uid,keys[0])) &&
         (keys.size()<2 || !existsAfter(training(uid,keys[1]))) &&
         (keys.size()<3 || !existsAfter(training(uid,keys[2]))) &&
-        (keys.size()<4 || !existsAfter(training(uid,keys[3])));
+        (keys.size()<4 || !existsAfter(training(uid,keys[3]))) &&
+        (keys.size()<5 || !existsAfter(training(uid,keys[4]))) &&
+        (keys.size()<6 || !existsAfter(training(uid,keys[5])));
     }
     function saleFixtureReady(uid,sid,games,i) {
       return games.size()<=i || !(uid in [games[i].home,games[i].away]) || games[i].get('cancelled',false) ||
@@ -168,7 +170,7 @@ service cloud.firestore {
     function saleLineupReady(uid,sid,s) {
       let rounds = s.roundFixtures;
       return s.pending==0 || (saleFixtureReady(uid,sid,rounds,0) && saleFixtureReady(uid,sid,rounds,1) &&
-        saleFixtureReady(uid,sid,rounds,2) && saleFixtureReady(uid,sid,rounds,3));
+        saleFixtureReady(uid,sid,rounds,2) && saleFixtureReady(uid,sid,rounds,3) && saleFixtureReady(uid,sid,rounds,4));
     }
     function upgradeProof(uid) {
       let id=getAfter(wallet(uid)).data.ledger[0].id;
@@ -765,6 +767,7 @@ service cloud.firestore {
           request.resource.data.label=='시즌 마감 보상' && request.resource.data.keys().hasOnly(['id','at','kind','label','delta','available']) &&
           getAfter(wallet(uid)).data.ledger[0]==request.resource.data && getAfter(wallet(uid)).data.balance> (exists(wallet(uid)) ? get(wallet(uid)).data.balance : 0);
         allow create: if own(uid) && request.resource.data.kind=='match' && validGameEntry(request.resource.data);
+        allow create: if own(uid) && request.resource.data.kind=='sell' && validReceipt(request.resource.data);
         function validGameEntry(c) {
           let w=getAfter(wallet(uid)).data;
           let row=get(gameRow(uid,string(w.paidGameSeq))).data;
@@ -845,8 +848,8 @@ service cloud.firestore {
           return pending.kind=='sell' && pending.route=='direct' && pending.status=='pending' &&
             id==pending.id+'-'+string(pending.processed) && r.id==id && r.committed==request.time &&
             r.keys().hasOnly(['id','at','kind','label','delta','available','hasSale','sold','keys','committed']) &&
-            r.kind=='sell' && r.hasSale==true && r.at is int && r.at>=clockMs()-30000 && r.at<=clockMs()+5000 &&
-            r.keys is list && r.keys.size()>=1 && r.keys.size()<=4 && r.sold is list && r.sold.size()==r.keys.size() &&
+            r.hasSale==true && r.at is int && r.at>=clockMs()-30000 && r.at<=clockMs()+5000 &&
+            r.keys is list && r.keys.size()>=1 && r.keys.size()<=6 && r.sold is list && r.sold.size()==r.keys.size() &&
             r.label=='선수 카드 '+string(r.keys.size())+'장 판매' &&
             pending.keys[pending.processed:pending.processed+r.keys.size()]==r.keys && validSaleAmount(r,old.players) &&
             getAfter(club(uid)).data.lastCardSale==id &&
@@ -854,7 +857,6 @@ service cloud.firestore {
         }
         allow get: if own(uid) && member();
         allow list: if own(uid) && member() && request.query.limit>0 && request.query.limit<=20;
-        allow create: if own(uid) && request.resource.data.kind=='sell' && validReceipt(request.resource.data);
       }
     }
     match /economyRequests/{uid} {

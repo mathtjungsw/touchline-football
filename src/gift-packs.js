@@ -1,14 +1,25 @@
-import {doc,getDocFromServer,runTransaction} from 'firebase/firestore';
+import {doc,getDocFromServer,runTransaction,updateDoc} from 'firebase/firestore';
 import {applyPack} from './game.js';
 import {packCredit} from './squad-rewards.js';
 
 import {writeMatchProjection} from './device-settlement.js';
 
-export async function openGiftPack(db,uid,job,index,isCurrent=()=>true,deviceGames=false) {
+export async function openGiftPack(db,uid,job,index,isCurrent=()=>true,deviceGames=false,hint) {
   const club=doc(db,'clubs',uid), gift=doc(club,'gifts',job);
   let sealed=doc(gift,'packs',String(index));
   const alreadyRedeemed=()=>{ throw new Error('이미 개봉한 선물 팩입니다.'); };
-  const reserved=await runTransaction(db,async tx=>{
+  if(!isCurrent())throw Error('구단이 변경되었습니다.');
+  // The rules permit only pending to change. Echoing the observed counters makes
+  // a stale reservation fail without first downloading the same gift again.
+  let direct=hint?.id===job && !hint.stockVersion && hint.opened===index && hint.remaining>0;
+  if(direct && !hint.pending){
+    try{await updateDoc(gift,{pending:true,opened:index,remaining:hint.remaining});}
+    catch(error){
+      if(error.code!=='permission-denied')throw error;
+      direct=false;
+    }
+  }
+  const reserved=direct || await runTransaction(db,async tx=>{
     const data=(await tx.get(gift)).data();
     if (!isCurrent()) throw new Error('구단이 변경되었습니다.');
     if (!data || data.opened!==index || data.remaining<1) alreadyRedeemed();
@@ -37,11 +48,11 @@ export async function openGiftPack(db,uid,job,index,isCurrent=()=>true,deviceGam
   });
   if(!reserved)throw Error('선물 팩 재고를 준비하고 있습니다. 수량은 보관되며 다음 보충 후 열 수 있습니다.');
   try {
-    const deck=(await getDocFromServer(sealed)).data();
-    if (!deck) throw new Error('팩 내용을 불러오지 못했습니다. 개봉을 다시 눌러 주세요.');
     return await runTransaction(db,async tx=>{
-      const [giftSnap,profileSnap]=await Promise.all([tx.get(gift),tx.get(club)]);
-      const data=giftSnap.data(), profile=profileSnap.data();
+      const [giftSnap,profileSnap,sealedSnap]=await Promise.all([direct?null:tx.get(gift),tx.get(club),tx.get(sealed)]);
+      const data=direct?{...hint,pending:true}:giftSnap.data(), profile=profileSnap.data();
+      const deck=sealedSnap.data();
+      if (!deck) throw new Error('팩 내용을 불러오지 못했습니다. 개봉을 다시 눌러 주세요.');
       if (!isCurrent()) throw new Error('구단이 변경되었습니다.');
       if (data?.opened>index) return {cards:deck.cards,alreadyRedeemed:true};
       if (!data?.pending || data.opened!==index || data.remaining<1) alreadyRedeemed();

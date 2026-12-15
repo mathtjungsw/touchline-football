@@ -1,10 +1,13 @@
-import {collection,doc,getDocFromServer,runTransaction,serverTimestamp} from 'firebase/firestore';
+import {collection,doc,documentId,query,where,getDocsFromServer,getDocFromServer,runTransaction,serverTimestamp} from 'firebase/firestore';
 import {applyEconomyRequest,blankWallet} from './economy.js';
 import {carriedLineup} from './game.js';
 
 import {writeMatchProjection} from './device-settlement.js';
 
-const CHUNK=4;
+export const SALE_CHUNK=6;
+const edition=id=>id.split('-').slice(1,3).join('-');
+// Group new requests only. Already persisted sales retain their exact receipt offsets.
+export const saleOrder=keys=>[...keys].sort((a,b)=>edition(a).localeCompare(edition(b)));
 const VALIDATION_ERROR='판매 목록이 바뀌었습니다. 판매할 수 있는 카드만 다시 선택해 주세요.';
 
 export async function settleDirectSale(db,{uid,requestId,seasonId,cards,clock,loadSummaries=async()=>{},isCurrent=()=>true,deviceGames=false}) {
@@ -13,6 +16,7 @@ export async function settleDirectSale(db,{uid,requestId,seasonId,cards,clock,lo
   const walletRef=doc(db,'wallets',uid);
   const workshopRef=doc(db,'workshops',uid);
   const seasonRef=doc(db,'seasons',seasonId);
+  let compact=!deviceGames,training;
   while (isCurrent()) {
     let startedAt=-1;
     const outcome=await runTransaction(db,async tx=>{
@@ -31,7 +35,9 @@ export async function settleDirectSale(db,{uid,requestId,seasonId,cards,clock,lo
         return {waiting:'경기 정산이 끝나면 판매를 이어갑니다.'};
       if(deviceGames && ((await tx.get(doc(db,'matchBooks',uid))).data()?.seq||0)>(account.gameSeq||0))
         return {waiting:'출전 기록을 반영한 뒤 판매를 이어갑니다.'};
-      const selected=pending.keys.slice(pending.processed,pending.processed+CHUNK);
+      const offset=pending.processed;
+      let selected=pending.keys.slice(offset,offset+(compact?4:SALE_CHUNK));
+      while(new Set(selected.map(edition)).size>4)selected.pop();
       const starters=club.lineupHead?.ids||carriedLineup(season,uid)?.lineup.ids||season.teams?.find(team=>team.id===uid)?.lineup?.ids||[];
       const protectedIds=[...starters,...(staffDoc.data()?.slots||[])];
       const checked=pending.processed ? selected : pending.keys;
@@ -42,7 +48,16 @@ export async function settleDirectSale(db,{uid,requestId,seasonId,cards,clock,lo
         return {...pending,...result};
       }
       await loadSummaries(selected);
-      const retired=deviceGames ? await Promise.all(selected.map(id=>tx.get(doc(workshopRef,'players',id)))) : [];
+      // Prefetch up to four groups. Only positive matches need a transactional read.
+      // The rules require every sold profile to be absent after commit, even on a cache miss.
+      if(deviceGames && !compact && (!training || offset<training.start || offset+selected.length>training.end)){
+        const ids=pending.keys.slice(offset,offset+SALE_CHUNK*4);
+        const found=await getDocsFromServer(query(collection(workshopRef,'players'),where(documentId(),'in',ids)));
+        training={start:offset,end:offset+ids.length,ids:new Set(found.docs.map(d=>d.id))};
+      }
+      if(!compact && selected.some(id=>training?.ids.has(id)))selected=selected.slice(0,4);
+      const check=compact?selected:selected.filter(id=>training?.ids.has(id));
+      const retired=deviceGames ? await Promise.all(check.map(id=>tx.get(doc(workshopRef,'players',id)))) : [];
       if(!isCurrent())return null;
       for(const s of retired){
         if(Object.keys(s.data()?.stamps||{}).length)tx.set(doc(collection(db,'matchBooks',uid,'departures')),{card:s.id,at:serverTimestamp(),stamps:s.data().stamps});
@@ -68,6 +83,7 @@ export async function settleDirectSale(db,{uid,requestId,seasonId,cards,clock,lo
       const latest=(await getDocFromServer(requestRef)).data();
       if (latest?.id!==requestId) return null;
       if (latest.status!=='pending' || latest.processed>startedAt) return latest;
+      if(!compact){compact=true;return latest;}
       throw error;
     });
     if (!outcome || outcome.status!=='pending') return outcome;

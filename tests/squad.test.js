@@ -1,3 +1,4 @@
+import {saleOrder,SALE_CHUNK} from '../src/direct-sales.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {applyEconomyRequest,blankWallet,contractCost,condition,SALE_BATCH,SALE_PRICE} from '../src/economy.js';
@@ -110,6 +111,20 @@ test('판매 대상에서 보호·S·강화 선수를 제외하고 등급 조건
   assert.equal(bulkEligible({id:'c',tier:'B'},wallet,protectedIds,'B'),false);
   assert.equal(bulkEligible({id:'d',tier:'B'},wallet,protectedIds,'BC'),false);
   assert.equal(bulkEligible({id:'e',tier:'A'},wallet,protectedIds,'all'),true);
+});
+
+test('새 일괄판매는 시즌별로 묶고 기존 선택 순서와 가격은 보존한다',()=>{
+  const groups=Array.from({length:8},(_,i)=>dataset.cards.filter(c=>c.id.includes('-'+(2010+i)+'-')).slice(0,12));
+  const keys=Array.from({length:96},(_,i)=>groups[i%8][Math.floor(i/8)].id);
+  const original=[...keys],sorted=saleOrder(keys);
+  assert.deepEqual(keys,original);
+  assert.deepEqual([...sorted].sort(),[...original].sort());
+  for(let i=0;i<sorted.length;i+=SALE_CHUNK){
+    const group=sorted.slice(i,i+SALE_CHUNK);
+    assert.equal(new Set(group.map(id=>id.split('-')[1])).size,1);
+  }
+  const total=list=>list.reduce((sum,id)=>sum+SALE_PRICE[cards.get(id).tier],0);
+  assert.equal(total(sorted),total(original));
 });
 
 test('판매 경계 4·5·67·68·101장과 보호 중단 후 재검토에서 카드·가격이 중복되지 않는다',()=>{

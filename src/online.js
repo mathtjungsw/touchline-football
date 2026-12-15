@@ -26,7 +26,7 @@ import {earnedStockWaiting,isEarnedReward,rewardDeckId} from './earned-rewards.j
 import {acknowledgeGrantNotices,readGrantNotices} from './card-grant-notices.js';
 import {quizDay,quizQuestion,quizRewardId} from './daily-quiz.js';
 import {blankWallet,condition,CONTRACT_STEP} from './economy.js';
-import {settleDirectSale} from './direct-sales.js';
+import {saleOrder,settleDirectSale} from './direct-sales.js';
 import {archivedClub,archivedSeason,redeemSeasonAward,rollDeviceSeason} from './device-season.js';
 import {isRankedPack,rankedPackIds,seasonPrizes} from './season-prizes.js';
 import {openRankedPack} from './ranked-packs.js';
@@ -1086,7 +1086,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       }
       const path=doc(db,'economyRequests',activeUid());
       const direct=action.kind==='sell' && config?.browserSales===true;
-      const request={id:crypto.randomUUID(),kind:action.kind,key:action.key||'',keys:action.keys||[],
+      const request={id:crypto.randomUUID(),kind:action.kind,key:action.key||'',keys:direct?saleOrder(action.keys||[]):action.keys||[],
         amount:action.amount||0,confirmed:!!action.confirmed,market:action.market||'',at:serverTimestamp(),status:'pending',
         ...(direct ? {route:'direct',processed:0,awarded:0,receipt:''} : {})};
       await timeout(runTransaction(db,async tx=>{
@@ -1368,7 +1368,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       if(config?.packsPaused)throw Error('카드팩 개봉이 일시 중지되었습니다.');
       if(config?.squadContractsAt && bookSeq>(economyWallet?.gameSeq||0))await timeout(credits(true));
       const uid=activeUid();
-      return timeout(openGiftPack(db,uid,id,index,()=>activeUid()===uid,config?.deviceGames),PACK_OPEN_LIMIT);
+      return timeout(openGiftPack(db,uid,id,index,()=>activeUid()===uid,config?.deviceGames,gifts.find(g=>g.id===id)),PACK_OPEN_LIMIT);
     },
     replay:(sid,mid)=>recordFor(sid).replay(mid),
     async archive(id) {

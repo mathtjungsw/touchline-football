@@ -424,7 +424,9 @@ test('the browser completes a 66-card sale with checked amounts and resumes safe
     const finished=(await getDoc(request)).data();
     assert.equal(finished.status,'complete');
     assert.equal(finished.awarded,198);
-    assert.ok(loaded.every(group=>group.length<=4));
+    assert.equal(firstReceipt.sold.length,4);
+    assert.ok(loaded.every(group=>group.length<=6));
+    assert.equal((await getDocs(query(collection(wallet,'ledger'),limit(20)))).size,12);
     assert.deepEqual((await getDoc(doc(db,'clubs',uid))).data().owned,owned);
     assert.equal((await getDoc(doc(db,'workshops',uid,'players',items[0]))).exists(),false);
     await settleDirectSale(db,options);
