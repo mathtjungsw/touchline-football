@@ -163,7 +163,7 @@ async function pay(job,resume=false) {
         await publishGrantNotice(db,saved);
         if (auth.currentUser?.uid!==job.operator) return;
         clearPending(job.operator);
-        setStatus('총 '+(saved.quantity*saved.targets.length)+'팩 지급 · 전체 안내 등록 완료');
+        setStatus('총 '+(saved.quantity*saved.targets.length)+'팩 지급 · 대상 구단 안내 등록 완료');
         return;
       }catch(error){
         if(error.code!=='permission-denied')throw error;
@@ -203,7 +203,7 @@ async function pay(job,resume=false) {
       return;
     }
     if (auth.currentUser?.uid!==job.operator) return;
-    setStatus(result+(saved.announce?' · 전체 안내 등록 완료':''));
+    setStatus(result+(saved.announce?' · 대상 구단 안내 등록 완료':''));
     clearPending(job.operator);
     if ($('notice').value.trim()===saved.reason) $('notice').value='';
   } catch (error) {

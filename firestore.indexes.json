@@ -1,5 +1,5 @@
 {
-  "indexes": [],
+  "indexes": [{"collectionGroup":"cardGrantNotices","queryScope":"COLLECTION","fields":[{"fieldPath":"targets","arrayConfig":"CONTAINS"},{"fieldPath":"at","order":"ASCENDING"}]}],
   "fieldOverrides": [
     {
       "collectionGroup": "giftStock",

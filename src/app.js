@@ -1735,7 +1735,7 @@ function showGrantNotices() {
   const session=grantNoticeSession;
   if (!session?.notices?.length || session.uid!==store.uid || state.loading || document.hidden || !q('#tl-overlay').hidden) return;
   openDialog('카드팩 지급 안내','<div id="tl-grant-notices">'+session.notices.map(notice=>
-    '<p>'+escape(notice.message)+'</p>').join('')+'</div><p id="tl-grant-notice-status" role="status" hidden></p>'+
+    '<p>'+escape(notice.message)+'</p>').join('')+'</div>'+
     '<div class="tl-release-actions"><button type="button" class="tl-btn tl-primary" data-action="close">확인</button></div>');
 }
 function syncGrantNotices() {
@@ -1752,34 +1752,27 @@ function syncGrantNotices() {
   void store.readGrantNotices().then(notices=>{
     session.notices=notices;
     if (grantNoticeSession===session) showGrantNotices();
-  }).catch(()=>{
-    session.retryAt=performance.now()+15000;
-    setTimeout(()=>{ if (grantNoticeSession===session) syncGrantNotices(); },15100);
+  }).catch(error=>{
+    const limited=error?.code==='resource-exhausted'||/quota exceeded/i.test(error?.message||'');
+    const wait=limited?300000:Math.min(300000,30000*2**(session.failures||0));
+    session.failures=(session.failures||0)+1;
+    session.retryAt=performance.now()+wait;
+    setTimeout(()=>{ if (grantNoticeSession===session) syncGrantNotices(); },wait+100);
   }).finally(()=>{ session.loading=false; });
 }
-async function dismissDialog() {
-  if (!q('#tl-grant-notices')) { closeDialog(); return; }
+function dismissDialog() {
   const session=grantNoticeSession;
-  if (!session || session.confirming || session.uid!==store.uid) return;
-  session.confirming=true;
-  const buttons=qa('#tl-dialog [data-action=close]');
-  buttons.forEach(button=>{ button.disabled=true; });
-  const status=q('#tl-grant-notice-status');
-  status.hidden=true;
-  try {
-    const page=session.notices;
-    await store.acknowledgeGrantNotices(page.at(-1));
-    if (grantNoticeSession!==session) return;
-    session.notices=page.length===GRANT_NOTICE_PAGE_SIZE ? undefined : [];
-    closeDialog();
-    syncGrantNotices();
-  } catch {
-    status.textContent='확인 상태를 저장하지 못했습니다. 다시 눌러 주세요.';
-    status.hidden=false;
-  } finally {
-    buttons.forEach(button=>{ button.disabled=false; });
-    session.confirming=false;
-  }
+  const page=q('#tl-grant-notices') && session?.uid===store.uid && session?.notices;
+  if (!page?.length) { closeDialog(); return; }
+  session.notices=[];
+  closeDialog();
+  // The local cursor is saved synchronously. Network errors must never trap a player.
+  void store.acknowledgeGrantNotices(page.at(-1)).then(()=>{
+    if(grantNoticeSession===session && page.length===GRANT_NOTICE_PAGE_SIZE){
+      session.notices=undefined;
+      syncGrantNotices();
+    }
+  }).catch(()=>{});
 }
 function showReleaseNotice() {
   if(store.online){

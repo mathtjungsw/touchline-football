@@ -1000,7 +1000,7 @@ service cloud.firestore {
       function validNotice(n) {
         let job = get(grantJob(id)).data;
         let targets = job.targets;
-        return n.keys().hasOnly(['message','at']) && n.at==request.time &&
+        return n.keys().hasOnly(['message','at','targets']) && n.targets==targets && n.at==request.time &&
           n.message is string && n.message.size()>=1 && n.message.size()<=180 &&
           job.kind=='pack' && job.operator==request.auth.uid && job.get('announce',false)==true && n.message==job.reason &&
           targets.size()>=1 && targets.size()<=10 && delivered(targets,0) && delivered(targets,1) &&
@@ -1008,15 +1008,16 @@ service cloud.firestore {
           delivered(targets,6) && (targets.size()<=8 ? delivered(targets,7) :
             getAfter(/databases/$(db)/documents/cardGrantChecks/$(id)).data.at==request.time);
       }
-      allow get: if signed();
-      allow list: if signed() && request.query.limit>0 && request.query.limit<=10;
+      allow get: if operator() || (signed() && request.auth.uid in resource.data.targets);
+      allow list: if signed() && request.auth.uid in resource.data.targets && request.query.limit>0 && request.query.limit<=10;
       allow create: if operator() && id.matches('[A-Za-z0-9]{20}') && validNotice(request.resource.data);
     }
     match /cardGrantNoticeReads/{uid} {
       function validCursor(c) {
         return c.keys().hasOnly(['at','notice']) && c.at is timestamp && c.at<=request.time &&
           c.notice is string && c.notice.matches('[A-Za-z0-9]{20}') &&
-          get(/databases/$(db)/documents/cardGrantNotices/$(c.notice)).data.at==c.at;
+          get(/databases/$(db)/documents/cardGrantNotices/$(c.notice)).data.at==c.at &&
+          uid in get(/databases/$(db)/documents/cardGrantNotices/$(c.notice)).data.targets;
       }
       allow get: if own(uid);
       allow create: if own(uid) && validCursor(request.resource.data);
