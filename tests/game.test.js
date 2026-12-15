@@ -22,6 +22,7 @@ import {matchRewardIds,unopenedRewards} from '../src/earned-rewards.js';
 import {QUIZ_CYCLE,QUIZ_TOPICS,quizDay,quizQuestion,quizRewardId} from '../src/daily-quiz.js';
 import {applyEconomyRequest,blankWallet,condition,heldPoints,rebalanceUpgrade,settleMarket,spendable,topUpUpgrade,UPGRADE_SKILLS,wearContracts} from '../src/economy.js';
 import {bestAssignments,detailPosition} from '../src/player-positions.js';
+import {positionsOf} from '../src/player-positions.js';
 import {drawStarterSquad} from '../src/starter-squad.js';
 
 const dataset=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import.meta.url),'utf8'));
@@ -84,7 +85,7 @@ test('random starter squads cover a 4-4-2 with fifteen different low-rated C pla
     assert.deepEqual(['GK','DF','MF','FW'].map(pos=>squad.filter(c=>c.position===pos).length),[2,5,5,3]);
     assert.ok(squad.every(c=>c.tier==='C' && c.overall<=caps[c.position]));
     assert.ok(validateLineup(lineup,ids,map));
-    assert.deepEqual(lineup.ids.map(id=>map.get(id).scouting.main),['GK','LB','CB','CB','RB','LM','CM','CM','RM','ST','ST']);
+    for(const [i,role] of ['GK','LB','CB','CB','RB','LM','CM','CM','RM','ST','ST'].entries())assert.ok(positionsOf(map.get(lineup.ids[i])).main.includes(role));
     groups.add(ids.join(','));
   }
   assert.equal(groups.size,32);

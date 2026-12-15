@@ -14,7 +14,7 @@ const pause=()=>new Promise(resolve=>setTimeout(resolve,25));
 
 export function practiceGame({draft,rival,ownGains,opponent,cards,seed,away=false,styles,uid,id}){
   const fixture={id:'practice',home:away?id:uid,away:away?uid:id,kickoff:1};
-  const season={id:'practice-sandbox',practicePair:true,balanceVersion:2,seed,engine:ENGINE_VERSION,movementVersion:2,tacticalVersion:2,matchTimingAt:1};
+  const season={id:'practice-sandbox',practicePair:true,positionVersion:2,balanceVersion:2,seed,engine:ENGINE_VERSION,movementVersion:2,tacticalVersion:2,matchTimingAt:1};
   const bySide=(a,b)=>away?[b,a]:[a,b];
   const result=simulateMatch(season,fixture,...bySide(draft,rival),cards,bySide({},opponent.growth||{}),
     bySide(ownGains,opponent.enhancements||{}));

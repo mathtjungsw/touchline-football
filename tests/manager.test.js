@@ -102,3 +102,47 @@ test('같은 전술은 수동·코치 적용이 같고 세부 위치 한 칸은 
   assert.notEqual(match(l).moves,match(l,{...rival,mentality:'수비적'}).moves);
   assert.notEqual(match(l).moves,match(l,rival,[Object.fromEntries(l.ids.map(k=>[k,{acceleration:3,speed:3}])),{}]).moves);
 });
+
+import {positionsOf,matchesPosition,positionFit,legacyPositionFit,POSITION_DETAIL} from '../src/player-positions.js';
+test('시즌 카드 전부와 임시 선수의 허용 칸 판정 및 필터',()=>{
+  const cards=new MatchCards(dataset.cards.map(c=>[c.id,c]));
+  const all=[...cards.values(),...TEMP_IDS.map(k=>cards.get(k))];
+  const slots=GRID.map((_,i)=>gridSlot(i));
+  assert.equal(all.length,15711);
+  for(const card of all){
+    const {main,other,origin}=positionsOf(card);
+    assert.ok(origin&&main.length,card.id);
+    assert.equal(new Set([...main,...other]).size,main.length+other.length);
+    for(const p of main){
+      assert.ok(POSITION_DETAIL[p]&&matchesPosition(card,'main-'+p),card.id);
+      assert.equal(positionFit(card,{detail:p,pos:card.position}).factor,1);
+    }
+    for(const p of other){
+      assert.ok(POSITION_DETAIL[p]&&matchesPosition(card,p)&&!matchesPosition(card,'main-'+p));
+      assert.equal(positionFit(card,{detail:p,pos:card.position}).factor,.96);
+    }
+    for(const spot of slots){
+      const fit=positionFit(card,spot);
+      if((card.position==='GK')!==(spot.pos==='GK'))assert.equal(fit.factor,0);
+      else assert.ok([1,.96,.9,.83].includes(fit.factor)&&fit.label!=='미확인',card.id);
+    }
+  }
+});
+test('멀티 주 포지션, 좌우 구분, 기존 경기와 새 경기 버전',()=>{
+  const cards=new MatchCards(dataset.cards.map(c=>[c.id,c]));
+  const son=cards.get('euro-2016-17-q439722');
+  assert.equal(positionFit(son,gridSlot(1)).factor,1);
+  assert.equal(positionFit(son,gridSlot(4)).factor,1);
+  assert.equal(positionFit(son,gridSlot(7)).factor,.96);
+  assert.equal(legacyPositionFit(son,gridSlot(7)).label,'미확인');
+  const cm={positions:'CM,LM|RM|R20',position:'MF'};
+  assert.equal(positionFit(cm,gridSlot(30)).factor,1);
+  assert.equal(positionFit(cm,gridSlot(34)).factor,.96);
+  assert.equal(positionFit(cm,gridSlot(4)).factor,.83);
+  const lineup=upgradeGrid(defaultLineup(createStarter(dataset.cards),cards));
+  const run=v=>simulateMatch({engine:'5',id:'x',seed:9,positionVersion:v,tacticalVersion:2,balanceVersion:2},
+    {id:'f',kickoff:1,home:'a',away:'b'},lineup,lineup,cards);
+  assert.equal(run().moves,run(1).moves);
+  assert.equal(run(2).positionVersion,2);
+  assert.notEqual(run(2).moves,run(1).moves);
+});

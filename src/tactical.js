@@ -1,6 +1,6 @@
 import {MENTALITIES,PASS_STYLES,teamInstructions} from './coaching.js';
 import {boostedCards} from './training.js';
-import {positionFit} from './player-positions.js';
+import {legacyPositionFit,positionFit} from './player-positions.js';
 import {matchTimeline} from './match-time.js';
 
 const ACTIONS = ['carry','pass','switch','through','cross','intercept','tackle','goal','save','wide','restart',
@@ -34,7 +34,7 @@ function preferredLane(aim,side,y) {
   }
 }
 
-function pitch(lineups,formations,cards,engine,growth,enhancements,movementVersion,tacticalVersion,balanceVersion) {
+function pitch(lineups,formations,cards,engine,growth,enhancements,movementVersion,tacticalVersion,balanceVersion,positionVersion) {
   const advanced=engine==='5';
   const modern=advanced && tacticalVersion===2;
   const bySide=[0,1].map(side=>boostedCards(cards,growth?.[side],advanced?enhancements?.[side]:null));
@@ -42,7 +42,7 @@ function pitch(lineups,formations,cards,engine,growth,enhancements,movementVersi
     const id=lineups[side].ids[index];
     const card=bySide[side].get(id);
     return {id,side,load:0,detail:slot.detail,pos:slot.pos,index:side*11+index,width:modern?attackWidth(side,slot.x):slot.x,base:.09+(1-slot.y)*.59,role:slot.role,
-      fit:advanced && card ? positionFit(card,slot).factor : card?.position===slot.pos ? 1 : .83,
+      fit:advanced && card ? (positionVersion===2?positionFit:legacyPositionFit)(card,slot).factor : card?.position===slot.pos ? 1 : .83,
       skills:card?.attributes,trait:advanced ? card?.scouting?.trait : null};
   }));
   const coaching=engine==='3' || engine==='4' || advanced ? lineups.map(lineup=>({style:PASS_STYLES[lineup.tactic],
@@ -530,8 +530,8 @@ export function* tacticalActions(result,seconds) {
   }
 }
 
-export function simulateTactical(fixture,lineups,formations,cards,random,engine,growth,enhancements,movementVersion,stoppage,tacticalVersion,balanceVersion) {
-  const field=pitch(lineups,formations,cards,engine,growth,enhancements,movementVersion,tacticalVersion,balanceVersion);
+export function simulateTactical(fixture,lineups,formations,cards,random,engine,growth,enhancements,movementVersion,stoppage,tacticalVersion,balanceVersion,positionVersion) {
+  const field=pitch(lineups,formations,cards,engine,growth,enhancements,movementVersion,tacticalVersion,balanceVersion,positionVersion);
   const {end,restart,halfEnd}=matchTimeline({stoppage});
   Object.assign(field,{restart,halfEnd});
   let state=initial(field);
@@ -563,7 +563,7 @@ export function simulateTactical(fixture,lineups,formations,cards,random,engine,
     state=apply(field,state,action);
   }
   return {home:fixture.home,away:fixture.away,kickoff:fixture.kickoff,homeLineup:lineups[0],awayLineup:lineups[1],
-    engine,...(field.balanced?{balanceVersion:2}:{}),...(field.modern?{tacticalVersion:2}:{}),...(movementVersion===2?{movementVersion}:{}),...(stoppage?{stoppage}:{}),homeGoals:goals[0],awayGoals:goals[1],
+    engine,...(positionVersion===2?{positionVersion}:{}),...(field.balanced?{balanceVersion:2}:{}),...(field.modern?{tacticalVersion:2}:{}),...(movementVersion===2?{movementVersion}:{}),...(stoppage?{stoppage}:{}),homeGoals:goals[0],awayGoals:goals[1],
     shots,homePossession:Math.round(homeTime*100/(end-(restart?restart-halfEnd:0))),
     events,moves:plays.join(';'),...(growth?.some(side=>Object.keys(side).length)?{growth}:{}),
     ...(enhancements?.some(side=>Object.keys(side).length)?{enhancements}:{})};
@@ -590,7 +590,7 @@ function routeFrame(field,from,to,action) {
 }
 
 export function tacticalScene(result,formations,cards) {
-  const field=pitch([result.homeLineup,result.awayLineup],formations,cards,result.engine,result.growth,result.enhancements,result.movementVersion,result.tacticalVersion,result.balanceVersion);
+  const field=pitch([result.homeLineup,result.awayLineup],formations,cards,result.engine,result.growth,result.enhancements,result.movementVersion,result.tacticalVersion,result.balanceVersion,result.positionVersion);
   const {end,restart,halfEnd}=matchTimeline(result);
   Object.assign(field,{restart,halfEnd});
   const reverse=point=>point.map(value=>1-value);

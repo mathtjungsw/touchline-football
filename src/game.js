@@ -104,6 +104,7 @@ export function detailedAutoLineup(lineup,owned,cards,locked=new Set()) {
     if ((slot.pos==='GK')!==(card.position==='GK')) return -4e6;
     const fit=positionFit(card,slot);
     // Across the full lineup the primary-position preference can offset up to one point.
+    if(card.positions)return Math.round(card.overall*fit.factor*100)*100+Number(lineup.ids[index]===id)*5+Number(fit.factor===1);
     const primaryBonus=fit.label==='주 포지션' ? Math.floor(1200/free.length) : 0;
     return Number(fit.suitable)*2e6 + Math.round(card.overall*fit.factor*100)*12 + primaryBonus + Number(lineup.ids[index]===id);
   }));
@@ -406,7 +407,7 @@ export function simulateMatch(season,fixture,homeLineup,awayLineup,cards,growth,
     const positions=lineups.map(lineup=>expandedEngine(engine) ? lineupSlots(lineup) : slots(lineup.formation));
     const timing=engine===ENGINE_VERSION && timedKickoff(season.matchTimingAt,fixture.kickoff) ? randomFrom(seed.join('|')+'|stoppage') : null;
     const stoppage=timing?[1+Math.floor(timing()*3),2+Math.floor(timing()*4)]:undefined;
-    const match=simulateTactical(fixture,lineups,positions,cards,rand,engine,growth,enhancements,season.movementVersion,stoppage,season.tacticalVersion,season.balanceVersion);
+    const match=simulateTactical(fixture,lineups,positions,cards,rand,engine,growth,enhancements,season.movementVersion,stoppage,season.tacticalVersion,season.balanceVersion,season.positionVersion);
     if(match.tacticalVersion===2)match.ratings=ratingSummary(match);
     return match;
   }

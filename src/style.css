@@ -773,3 +773,11 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 #touchline[data-phone] #tl-grid-nav .tl-steps{margin:4px 0}
 #touchline[data-phone] #tl-formation.tl-grid-edit .tl-destination{height:35px}
 #touchline[data-phone] .tl-formation-panel>[data-action=forecast]{flex:none;min-height:40px;margin:0}
+
+#touchline .tl-scout-line{overflow-wrap:anywhere}
+#touchline .tl-main-role,#touchline .tl-other-role{display:block;line-height:1.55;font-weight:700}
+#touchline .tl-main-role{color:#c9ffa2}
+#touchline .tl-other-role{color:#ade4ff}
+#touchline #tl-formation.tl-grid-edit [data-fit="다른 계열"]{background:#552c19;color:#ffe5c3;border-color:#ffaf70}
+#touchline .tl-sub em{font-size:10px;white-space:normal;overflow-wrap:anywhere}
+#touchline :is(#tl-fa-position,#tl-bench-position){max-width:min(55vw,230px)}

@@ -306,7 +306,7 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
               .map(id=>[id,cardEnhancement(condition(saved.wallet,id))])):{});
             wearContracts(saved.wallet,lineup.ids,loans);
           }
-          const result=simulateMatch({...season,engine:ENGINE_VERSION,movementVersion:2,balanceVersion:2,matchTimingAt:1},fixture,...lineups,cards,undefined,enhancements);
+          const result=simulateMatch({...season,engine:ENGINE_VERSION,movementVersion:2,positionVersion:2,balanceVersion:2,matchTimingAt:1},fixture,...lineups,cards,undefined,enhancements);
           result.loans=matchLoans;
           if(result.ratings)result.ratings.loans=result.ratings.ids.flatMap((id,i)=>matchLoans[i<11?'home':'away'].includes(id)?[i]:[]);
           const kits=kitFor({local:saved.style},fixture.home,fixture.away);

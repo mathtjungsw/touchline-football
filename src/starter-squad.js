@@ -1,3 +1,4 @@
+import {positionsOf} from './player-positions.js';
 // The first four defenders and midfielders are ordered for the initial 4-4-2.
 const places={GK:['GK','GK'],DF:['LB','CB','CB','RB',null],MF:['LM','CM','CM','RM',null],FW:['ST','ST',null]};
 
@@ -10,8 +11,8 @@ export function drawStarterSquad(cards,random=Math.random) {
     const pool=ranked.filter(card=>card.overall<=cutoff);
     for(const role of roles){
       const free=pool.filter(card=>!names.has(card.name) && (!card.sourceQid || !people.has(card.sourceQid)));
-      const main=role ? free.filter(card=>card.scouting?.main===role) : free;
-      const other=main.length || !role ? [] : free.filter(card=>card.scouting?.other?.includes(role));
+      const main=role ? free.filter(card=>positionsOf(card).main.includes(role)) : free;
+      const other=main.length || !role ? [] : free.filter(card=>positionsOf(card).other.includes(role));
       const candidates=main.length?main:other.length?other:free;
       if(!candidates.length)throw new Error('시작 선수 후보가 부족합니다. '+position);
       const card=candidates[Math.floor(random()*candidates.length)];

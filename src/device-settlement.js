@@ -22,7 +22,7 @@ export function writeMatchProjection(db,tx,uid,owned,wallet,renewalId) {
 
 async function calculate(active,fixture,input,cards) {
   const season={id:active.id,seed:active.seed,engine:active.engine,movementVersion:active.movementVersion,cardChangeAt:active.cardChangeAt,
-    balanceVersion:active.balanceVersion,matchTimingAt:active.matchTimingAt,tacticalVersion:active.tacticalVersion};
+    positionVersion:active.positionVersion,balanceVersion:active.balanceVersion,matchTimingAt:active.matchTimingAt,tacticalVersion:active.tacticalVersion};
   const keys=[...new Set([...input.home.lineup.ids,...input.away.lineup.ids])];
   if(typeof Worker==='undefined') return runPreparedMatch(season,fixture,input,cards);
   const worker=new Worker(new URL('device-worker.js',document.baseURI),{type:'module'});
@@ -99,7 +99,7 @@ async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLi
     }
     const canUseLineup=lineup.ids.every(id=>snapshot.owned.includes(id) && condition(wallet,id).remaining>0);
     await loadDetails(canUseLineup?lineup.ids:[...snapshot.owned,...starters]);
-    const side=gameSide(lineup,{owned:snapshot.owned,players:wallet.players},[],fixtureCards(cards,fixture.kickoff),active.balanceVersion===2?TEMP_IDS:starters);
+    const side=gameSide(lineup,{owned:snapshot.owned,players:wallet.players},[],fixtureCards(cards,fixture.kickoff),active.balanceVersion===2?TEMP_IDS:starters,active.positionVersion||1);
     const ids=side.lineup.ids.join(',');
     if(fixed.ids!==ids){
       const eligible=side.lineup.ids.filter(key=>!key.startsWith('loan-'));

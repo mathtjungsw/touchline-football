@@ -1,3 +1,4 @@
+import {positionText} from './player-positions.js';
 import {cardSeason} from './catalog.js';
 import {loadCardSummaries,needsCardSummaries} from './card-data.js';
 import {watchPortraits} from './portraits.js';
@@ -234,7 +235,7 @@ export function createClubView({root,state,store,cards,openDialog,closeDialog,op
     const card=cards.get(id),events=careerMoments(data,id),row=data.people.find(p=>p.playerId===id);
     const yearStats=data.seasons.flatMap(r=>r.people.filter(p=>p.playerId===id).map(p=>({...p,season:r.number,name:r.name}))).reverse();
     box.innerHTML='<div class="cr-hero"><small>'+e(state.club.name)+' · 구단 통산</small><h3>'+e(playerName(id))+
-      '</h3><div>'+e(card?shortSeason(cardSeason(card)):'')+' · '+e(card?.scouting?.main||card?.position||'')+'</div></div>'+
+      '</h3><div>'+e(card?shortSeason(cardSeason(card)):'')+' · '+e(positionText(card))+'</div></div>'+
       (row?summaryCards(Object.entries(recordLabels).map(([key,label])=>[label,row[key]||((key==='mvp'||key==='appearances')&&data.partial?'–':'0')]))+
         '<h4>시즌별 출전과 기록</h4>'+yearStats.map(r=>'<div class="cr-row"><span>시즌 '+r.season+' · '+e(r.name)+
         '<small>'+(r.appearances?r.appearances+'경기':'출전 수 미집계')+' · '+r.goals+'골 · '+r.assists+'도움 · '+r.saves+'선방</small></span>'+
@@ -469,7 +470,7 @@ export function createClubView({root,state,store,cards,openDialog,closeDialog,op
           '<text x="50" y="51" text-anchor="middle" fill="#14291f" font-size="24" font-weight="800">'+e(card.shirtNumber||card.position)+'</text></svg>'+
           (card.photo?.file?'<img loading="lazy" alt="" data-portrait="'+e(card.photo.file)+'">':'');
         return '<button type="button" class="cr-card '+(border||'')+'" '+(known?'data-club-panel="career" data-card="'+e(r.id)+'"':'disabled')+'>'+
-          '<span class="cr-photo" data-tier="'+e(r.tier)+'" aria-hidden="true">'+image+'<b>'+e(r.tier)+' · '+e(card.scouting?.main||r.position)+'</b></span>'+
+          '<span class="cr-photo" data-tier="'+e(r.tier)+'" aria-hidden="true">'+image+'<b>'+e(r.tier)+' · '+e(positionText(card)||r.position)+'</b></span>'+
           '<strong>'+e(card.nameKo)+'</strong><small>'+shortSeason(r.season)+' · '+e(r.team)+'</small><span>'+(held?'보유 중':known?'과거 보유':'미수집')+'</span></button>';
       }).join('');
       watchPortraits(grid);

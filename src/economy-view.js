@@ -1,3 +1,4 @@
+import {positionText,matchesPosition} from './player-positions.js';
 import {condition,CONTRACT_STEP,contractCost,FAILURE_LIMIT,heldPoints,PACK_PRICE,SALE_LIMIT,SALE_PRICE,spendable,UPGRADE_CHANCE,UPGRADE_COST,UPGRADE_SKILLS} from './economy.js';
 import {watchPortraits} from './portraits.js';
 
@@ -92,6 +93,10 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     return stats.count+'건'+(stats.count<3?' · 참고 표본 적음':'')+
       '<br>최저 '+points(stats.min)+' · 중앙 '+points(stats.median)+' · 최고 '+points(stats.max)+(stats.unsold?' · 유찰 '+stats.unsold+'건':'');
   }
+  let marketRole='';
+  root.addEventListener('change',event=>{
+    if(event.target.id==='tl-fa-position'){marketRole=event.target.value;draw();q('#tl-fa-position')?.focus({preventScroll:true});}
+  });
   function marketInfo(card){
     const fit=marketFit(lineup(),card,ownCard),history=past?marketPrices(card,past,cards):null;
     return '<div class="tl-market-stats">최초 30경기 · 연장 예상 '+points(contractCost(card))+
@@ -125,13 +130,16 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     const stateLabel=request?.message||(busy?'거래 처리 대기 중입니다.':'');
     const ledger=[...new Map([...account.ledger,...older].map(row=>[row.id,row])).values()]
       .sort((a,b)=>b.at-a.at || (b.id>a.id ? 1 : b.id===a.id ? 0 : -1));
+    const shown=market?.items.filter(item=>!marketRole||!cards.get(item.card)?.nameKo||matchesPosition(cards.get(item.card),marketRole));
     q('#tl-money').innerHTML='<div class="tl-money-balances">'+
       [['사용 가능',spendable(account)],['보류',heldPoints(account)],['총 보유',account.balance]].map(([name,amount])=>
         '<div><span class="tl-quiet">'+name+'</span><strong class="tl-mono">'+points(amount)+'</strong></div>').join('')+'</div>'+
       budgetBlock()+(stateLabel?'<p class="tl-status" role="status">'+escape(stateLabel)+'</p>':'')+
       '<div class="tl-split"><h2>FA 시장</h2>'+button('past','지난 시장')+'</div>'+
+      '<label class="tl-select">영입 포지션 <select id="tl-fa-position">'+q('#tl-roster-position').innerHTML+'</select></label>'+
+      (shown?.length===0?'<p>일치하는 선수가 없습니다.</p>':'')+
       (market?'<p class="tl-quiet">'+market.number+'회차 · '+dateTime(market.closesAt)+' 마감'+
-        (store.clock()>=market.closesAt?' · 정산 중':'')+'</p><div class="tl-fa-list">'+market.items.map(item=>{
+        (store.clock()>=market.closesAt?' · 정산 중':'')+'</p><div class="tl-fa-list">'+shown.map(item=>{
           const card=cards.get(item.card);
           if (!card?.nameKo) return '<p class="tl-quiet">선수 자료를 불러오는 중입니다.</p>';
           const bid=account.bids[item.id];
@@ -140,7 +148,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
           return '<article class="tl-panel tl-fa-card"><div class="tl-split"><span class="tl-quiet">정산 순서 '+item.id+'</span>'+
             tierBadge(card.tier)+'</div><div class="tl-fa-profile"><div><h3>'+escape(card.nameKo)+'</h3><p class="tl-quiet">'+escape(seasonLabel(cardSeason(card)))+
             ' · '+escape(clubs.get(card.clubId) || '')+'</p><p class="tl-quiet">'+
-            escape(card.scouting?.main || positionNames[card.position])+' · 종합 '+card.overall+
+            escape(positionText(card,true))+' · 종합 '+card.overall+
             '</p></div>'+(card.photo?'<img alt="" data-portrait="'+escape(card.photo.file)+'" width="64" height="64">':'')+
             '</div>'+marketInfo(card)+'<p>최저 입찰 '+points(item.min)+(bid?' · 내 입찰 '+points(bid.amount):'')+'</p>'+
             '<div class="tl-chips">'+button('bid',owned?'이미 보유':bid?'입찰 수정':'비공개 입찰',item.id,true,inactive||owned)+
@@ -153,6 +161,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
         (row.delta>0?'+':'')+points(row.delta)+'</strong></div>').join('')+
         '</div>':'<p class="tl-quiet">아직 포인트 내역이 없습니다.</p>')+
       (ledger.length>historyLimit || (store.olderWallet && ledger.length>=20 && !fullyLoaded)?button('more','더 보기'):'');
+    q('#tl-fa-position').value=marketRole;
     watchPortraits(q('#tl-money'));
   }
   function reset() {
@@ -202,7 +211,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     const season=q('#tl-sale-season').value,position=q('#tl-sale-position').value;
     return state.club.owned.filter(id=>!visibleScope||visibleScope.has(id)).map(id=>cards.get(id)).filter(card=>
       card&&card.nameKo.normalize('NFC').includes(term)&&matchesSaleGrade(card.tier,tier)&&(!season||cardSeason(card)===season)&&
-      (!position||card.position===position||card.scouting?.main===position||card.scouting?.other?.includes(position)));
+      matchesPosition(card,position));
   }
   function drawSale(){
     const locks=protections();

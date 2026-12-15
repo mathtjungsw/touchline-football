@@ -16,6 +16,7 @@
 
 ## 반영 이력
 
+- 2026년 12월 15일 [전 선수 포지션 보완과 복수 주 포지션](DEVELOPMENT_PLAN.md#multi-primary-positions)을 구현했다. [자료 분류 결과](data/POSITIONS_V2.md)
 - 2026년 12월 15일 [선수 관리와 전술 효과](DEVELOPMENT_PLAN.md#match-balance-coach) 및 [9열 7줄 포메이션](DEVELOPMENT_PLAN.md#formation-grid-v2)을 구현했다. [검증 결과](BALANCE_2026-12-15.md)
 - 2026년 12월 15일 [한국 선수 15명 · 시즌 카드 45장 S급 능력치 상향](DEVELOPMENT_PLAN.md#korea-s-ratings)을 구현했다.
 

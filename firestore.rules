@@ -1895,7 +1895,8 @@ service cloud.firestore {
             c.engine=='5' && c.generation==l.generation && l.uid==request.auth.uid && c.tab==l.tab && l.get('mid',mid)==mid &&
             l.until>=at && c.settledAt==request.time &&
             c.keys().hasOnly(['home','away','kickoff','homeLineup','awayLineup','engine','homeGoals','awayGoals','shots','homePossession',
-              'events','moves','settledAt','tab','kicks','lineupPolicy','growth','enhancements','versions','device','generation','loans','sequence','broadcastAt','stats','movementVersion','stoppage','tacticalVersion','ratings','kits','ratingPolicy','balanceVersion']) &&
+              'events','moves','settledAt','tab','kicks','lineupPolicy','growth','enhancements','versions','device','generation','loans','sequence','broadcastAt','stats','movementVersion','stoppage','tacticalVersion','ratings','kits','ratingPolicy','balanceVersion','positionVersion']) &&
+            c.get('positionVersion',1)==(kickoff>=cfg.get('positionsAt',9007199254740991)?2:1) &&
             c.get('balanceVersion',1)==(kickoff>=cfg.get('balanceAt',9007199254740991)?2:1) &&
             (kickoff<cfg.get('koreaRatingsAt',9007199254740991) || c.get('ratingPolicy',1)==2) &&
             c.home==f.home && c.away==f.away && c.kickoff==kickoff && kickoff<=at &&

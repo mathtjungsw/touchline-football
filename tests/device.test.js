@@ -63,7 +63,7 @@ test('공식 경기의 선발·후보·훈련 카드 계약과 만료 판매를 
     const late=dataset.cards.find(card=>!owned.includes(card.id)).id;
     await env.withSecurityRulesDisabled(async ctx=>{
       const admin=ctx.firestore(),batch=writeBatch(admin);
-      batch.set(doc(admin,'system/league'),{deviceGames:true,seasonId:'s1',starterIds:starters,catalogRelease,koreaRatingsAt:kickoff,balanceAt:kickoff,squadContractsAt:kickoff});
+      batch.set(doc(admin,'system/league'),{deviceGames:true,seasonId:'s1',starterIds:starters,catalogRelease,koreaRatingsAt:kickoff,positionsAt:kickoff,balanceAt:kickoff,squadContractsAt:kickoff});
       batch.set(doc(admin,'seasons/s1'),active);
       batch.set(doc(admin,'clubs/a'),{owned:[...owned,late],favorites:[reserves[0]]});
       batch.set(doc(admin,'clubs/b'),{owned:starters});
@@ -78,11 +78,11 @@ test('공식 경기의 선발·후보·훈련 카드 계약과 만료 판매를 
       }
       await batch.commit();
     });
-    assert.ok(await settleDeviceGame({db,uid:'a',tab:'one',active:{...active,balanceVersion:2},fixture,now:Date.now,cards:new MatchCards(cards),starters,loadDetails:async()=>{},growth:async()=>({}),findLineup:async()=>lineup,observed:now}));
+    assert.ok(await settleDeviceGame({db,uid:'a',tab:'one',active:{...active,balanceVersion:2,positionVersion:2},fixture,now:Date.now,cards:new MatchCards(cards),starters,loadDetails:async()=>{},growth:async()=>({}),findLineup:async()=>lineup,observed:now}));
     const row=(await getDoc(doc(db,'matchBooks/a/games/1'))).data();
     assert.deepEqual(row.contractIds,owned);
     const match=(await getDoc(doc(db,'seasons/s1/results/r1m1'))).data();
-    assert.equal(match.loans.away.length,11);assert.equal(match.balanceVersion,2);
+    assert.equal(match.loans.away.length,11);assert.equal(match.balanceVersion,2);assert.equal(match.positionVersion,2);
     assert.ok(!match.homeLineup.ids.includes(expired[0]));
     await Promise.all([collectGameCredits(db,'a',Date.now,1,cards),collectGameCredits(same,'a',Date.now,1,cards)]);
     const after=(await getDoc(doc(db,'wallets/a'))).data();

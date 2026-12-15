@@ -26,7 +26,7 @@ for(const [top,bottom] of [[78,78],[80,76],[80,72],[81,69],[83,67]]){
     const mean=l=>l.ids.reduce((s,id)=>s+cards.get(id).overall,0)/11;
     diff+=mean(teams[0])-mean(teams[1]);
     if(i%2)teams.reverse();
-    const m=simulateMatch({id:'practice-sandbox',practicePair:true,seed,engine:'5',movementVersion:2,tacticalVersion:2,matchTimingAt:1,balanceVersion:version},{id:'x',home:'h',away:'a',kickoff:1},...teams,cards);
+    const m=simulateMatch({id:'practice-sandbox',practicePair:true,seed,engine:'5',movementVersion:2,tacticalVersion:2,matchTimingAt:1,balanceVersion:version,positionVersion:Number(process.argv[4]||1)},{id:'x',home:'h',away:'a',kickoff:1},...teams,cards);
     const [a,b]=i%2?[m.awayGoals,m.homeGoals]:[m.homeGoals,m.awayGoals];
     saves+=matchMetrics(m).rows.reduce((total,r)=>total+r.saves,0);w+=a>b;d+=a===b;gf+=a;ga+=b;shots+=m.shots[0]+m.shots[1];zero+=a+b===0;
   }

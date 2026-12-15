@@ -31,7 +31,7 @@ export function detailPosition(slot) {
 const family={LCM:'CM',RCM:'CM',LDM:'CDM',RDM:'CDM',LCB:'CB',RCB:'CB'};
 const adjacent={LF:['LW','ST'],RF:['RW','ST'],CF:['ST','CAM'],LAM:['LM','CAM','LW'],RAM:['RM','CAM','RW'],LWB:['LB','LM'],RWB:['RB','RM'],SW:['CB']};
 Object.assign(POSITION_SKILLS,{LF:['finishing','acceleration','ballControl'],RF:['finishing','acceleration','ballControl'],CF:['vision','passing','finishing'],LWB:['stamina','crossing','tackling'],RWB:['stamina','crossing','tackling'],SW:['positioning','decisions','speed'],LAM:POSITION_SKILLS.CAM,RAM:POSITION_SKILLS.CAM});
-export function positionFit(card,slot) {
+export function legacyPositionFit(card,slot) {
   const role=detailPosition(slot);
   const match=card.position===slot.pos;
   if (slot.pos==='GK') return {role,factor:1,label:'주 포지션',suitable:true};
@@ -39,6 +39,48 @@ export function positionFit(card,slot) {
   if (card.scouting?.other?.includes(family[role]||role)||adjacent[role]?.includes(card.scouting?.main)) return {role,factor:.96,label:'보조 포지션',suitable:true};
   return {role,factor:match ? (card.scouting?.complete ? .9 : 1) : .83,
     label:card.scouting?.complete?'낯선 자리':'미확인',suitable:match};
+}
+
+const groups={DF:['LB','RB','CB','SW','LWB','RWB'],MF:['CM','CAM','CDM','LM','RM','LAM','RAM'],FW:['LW','RW','ST','LF','RF','CF'],GK:['GK']};
+const groupOf=p=>Object.keys(groups).find(k=>groups[k].includes(family[p]||p));
+const decoded=new Map();
+export function positionsOf(card){
+  const code=card?.positions;
+  if(!code)return {main:card?.scouting?.main?[card.scouting.main]:[],other:card?.scouting?.other||[]};
+  if(!decoded.has(code)){
+    const [first,extra,source]=code.split('|');
+    decoded.set(code,{main:first.split(','),other:extra?extra.split(','):[],origin:{R:'시즌 기록',N:'인접 시즌 추정',V:'게임 설정'}[source[0]],starts:Number(source.slice(1))});
+  }
+  return decoded.get(code);
+}
+export function positionText(card,full=false){
+  const {main}=positionsOf(card);
+  return main.length?(full?main.join(' · '):main.slice(0,2).join(' · ')+(main.length>2?' +'+(main.length-2):'')):card?.position||'';
+}
+export function secondaryRoles(card){
+  const {main,other}=positionsOf(card);
+  if(!card?.positions)return other;
+  const extra=Object.values(groups).flat().filter(p=>!main.includes(p)&&main.some(r=>adjacent[p]?.includes(r)||adjacent[r]?.includes(p)));
+  return [...new Set([...other,...extra])];
+}
+export function matchesPosition(card,filter,only=false){
+  if(!filter)return true;
+  if(filter.startsWith('main-'))return matchesPosition(card,filter.slice(5),true);
+  const {main,other}=positionsOf(card);
+  const roles=only?main:main.concat(groups[filter]?other:secondaryRoles(card));
+  return groups[filter]?roles.some(r=>groupOf(r)===filter)||(!only&&card.position===filter):
+    roles.includes(family[filter]||filter);
+}
+export function positionFit(card,slot){
+  if(!card.positions)return legacyPositionFit(card,slot);
+  const role=detailPosition(slot),p=family[role]||role;
+  const {main,other}=positionsOf(card);
+  if((role==='GK')!==(card.position==='GK'))return {role,factor:0,label:'배치 불가',suitable:false};
+  if(main.includes(p))return {role,factor:1,label:'주 포지션',suitable:true};
+  if(other.includes(p)||main.some(r=>adjacent[p]?.includes(r)||adjacent[r]?.includes(p)))
+    return {role,factor:.96,label:'보조 포지션',suitable:true};
+  const same=main.some(r=>groupOf(r)===groupOf(p));
+  return {role,factor:same?.90:.83,label:same?'낯선 자리':'다른 계열',suitable:same};
 }
 
 export function positionScore(card,slot,fit=card && positionFit(card,slot)) {

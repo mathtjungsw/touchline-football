@@ -39,7 +39,7 @@ const compactCatalog=datasets=>({
   name:'touchline-catalog',
   setup(build) {
     const byFile=new Map(datasets.map(data=>['players-'+data.season+'.json',data]));
-    build.onLoad({filter:/scouting\.json$/},()=>({contents:'{}',loader:'json'}));
+    build.onLoad({filter:/(scouting|positions-v2)\.json$/},()=>({contents:'{}',loader:'json'}));
     build.onLoad({filter:/players-\d{4}-\d{2}\.json$/},({path})=>{
       const data=byFile.get(basename(path));
       if(!data)return;

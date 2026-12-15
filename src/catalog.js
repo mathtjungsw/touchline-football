@@ -7,6 +7,7 @@ import season2014 from '../data/players-2014-15.json' with {type:'json'};
 import season2015 from '../data/players-2015-16.json' with {type:'json'};
 import season2016 from '../data/players-2016-17.json' with {type:'json'};
 import season2017 from '../data/players-2017-18.json' with {type:'json'};
+import positions from '../data/positions-v2.json' with {type:'json'};
 import scouting from '../data/scouting.json' with {type:'json'};
 
 export const originalSeason=original.season;
@@ -16,6 +17,7 @@ export const catalogRelease='cards-2017-18';
 for (const season of cardSeasons) {
   for (const card of season.cards) {
     if (!card.nameKo) continue;
+    if(positions[card.id])card.positions=positions[card.id];
     card.scouting={...scouting[card.id],...card.scouting};
     if (card.country==='KR' || card.scouting.country==='KR') {
       card.scouting.country='KR';

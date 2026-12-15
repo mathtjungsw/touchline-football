@@ -3,7 +3,7 @@ import {applyRecordedWear} from './squad-contracts.js';
 import {dataset} from './catalog.js';
 import {cardEnhancement,improveCard} from './training.js';
 
-export function gameSide(lineup,projection,outstanding,cards,starterIds) {
+export function gameSide(lineup,projection,outstanding,cards,starterIds,positionVersion=2) {
   const wallet={players:structuredClone(projection.players||{})};
   const owned=new Set(projection.owned);
   for (const receipt of outstanding) applyRecordedWear(wallet,receipt,owned);
@@ -11,7 +11,11 @@ export function gameSide(lineup,projection,outstanding,cards,starterIds) {
     const card=cards.get(id),state=wallet.players[id];
     return state?.level?improveCard(card,{},dataset.overallWeights,dataset.overallProfileWeights,cardEnhancement(state)):card;
   }}:cards;
-  const side=contractLineupFor(lineup,projection.owned,selection,wallet,starterIds);
+  const pool=positionVersion===2?selection:{get(id){
+    const card=selection.get(id);
+    return card?.positions?{...card,positions:undefined}:card;
+  }};
+  const side=contractLineupFor(lineup,projection.owned,pool,wallet,starterIds);
   side.boosts=Object.fromEntries(side.lineup.ids.filter(id=>!side.loans.includes(id) && condition(wallet,id).level)
     .map(id=>[id,cardEnhancement(condition(wallet,id))]));
   return side;

@@ -1,6 +1,6 @@
 import {MENTALITIES,PASS_STYLES,TEAM_INSTRUCTIONS,teamInstructions} from './coaching.js';
 import {lineupSlots} from './formation.js';
-import {detailPosition} from './player-positions.js';
+import {detailPosition,positionFit} from './player-positions.js';
 
 const average=(players,skill)=>{
   const values=players.map(player=>player?.attributes?.[skill]).filter(Number.isFinite);
@@ -59,7 +59,13 @@ export function teamTacticalEffects(before,draft,cardFor,withDirection=false){
 export function opponentAdvice(opponent,draft,cardFor,withDirection=false,rivalFor,recent=[]){
   const opposition=lineupSlots(opponent);
   const own=lineupSlots(draft);
-  const players=own.map((slot,index)=>({slot,card:cardFor(draft.ids[index])}));
+  const assigned=(card,slot)=>{
+    if(!card?.positions||!card.attributes)return card;
+    const factor=positionFit(card,slot).factor;
+    if(factor===1)return card;
+    return {...card,attributes:Object.fromEntries(Object.entries(card.attributes).map(([k,v])=>[k,Math.round(v*factor*10)/10]))};
+  };
+  const players=own.map((slot,index)=>({slot,card:assigned(cardFor(draft.ids[index]),slot)}));
   const central=opposition.filter(slot=>slot.pos!=='GK' && slot.y>=.43 && !flankOf(slot)).length;
   const choices=[];
 
@@ -105,7 +111,7 @@ export function opponentAdvice(opponent,draft,cardFor,withDirection=false,rivalF
       risk:'가까운 지원이 줄면 압박 속에서 패스가 끊길 수 있어요.'});
   }
   if(rivalFor){
-    const rivals=opposition.map((slot,i)=>({slot,card:rivalFor(opponent.ids[i])})).filter(p=>p.card?.attributes);
+    const rivals=opposition.map((slot,i)=>({slot,card:assigned(rivalFor(opponent.ids[i]),slot)})).filter(p=>p.card?.attributes);
     const line=rivals.filter(p=>p.slot.pos==='DF').map(p=>p.card);
     const pace=average(line,'speed'),air=average(line,'aerialPlay');
     const forwards=players.filter(p=>p.slot.pos==='FW'&&p.card?.attributes).map(p=>p.card);
