@@ -258,7 +258,7 @@ async function marketTick(db,config,active,now) {
     const pending=(await tx.get(db.collection('economyRequests').where('status','==','pending'))).docs;
     if (pending.some(row=>['bid','cancelBid'].includes(row.data().kind) && row.data().market===market.id &&
       millis(row.data().at)<market.closesAt)) return;
-    const registered=(await tx.get(db.collection('clubs').limit(8))).docs;
+    const registered=(await tx.get(db.collection('clubs').limit(10))).docs;
     const teams=await Promise.all(registered.map(async doc=>{
       const wallet=await tx.get(projectWallet(db,doc.id));
       const state=wallet.data()||blankWallet();

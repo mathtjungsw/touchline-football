@@ -1184,7 +1184,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       const uid = activeUid();
       const profileRef = clubRef();
       const available = query(collection(db,'invites'),where('ownerUid','==',''),limit(1));
-      for (let attempt=0;attempt<8;attempt++) {
+      for (let attempt=0;attempt<10;attempt++) {
         const options = await timeout(getDocsFromServer(available));
         const candidate = options.docs[0];
         if (!candidate) {

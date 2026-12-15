@@ -97,9 +97,9 @@ async function init() {
     format=(await db.doc('seasons/'+(initial.data().seasonId || 's1')).get()).data()?.format || 1;
   }
   const count = Number(args.seats||args.invites||8);
-  if (!Number.isInteger(count) || count<1 || count>8) throw new Error('참가 자리 수는 1~8이어야 합니다.');
+  if (!Number.isInteger(count) || count<1 || count>10) throw new Error('참가 자리 수는 1~10이어야 합니다.');
   const existing=(await db.collection('invites').count().get()).data().count;
-  if (existing+count>8) throw new Error('이 리그에는 참가 자리를 최대 8개까지 만들 수 있습니다.');
+  if (existing+count>10) throw new Error('이 리그에는 참가 자리를 최대 10개까지 만들 수 있습니다.');
   const batch = db.batch();
   const codes = Array.from({length:count},()=>emulator ? 'touchline-test-'+randomBytes(7).toString('hex') : randomBytes(16).toString('hex'));
   for (const code of codes) {
@@ -149,10 +149,10 @@ async function startSeason(expectedSeasonId) {
     const previousDoc = await tx.get(db.doc('seasons/'+(current.seasonId || 's1')));
     const previous = previousDoc.data();
     const [roster,clubList,inviteList] = await Promise.all([
-      tx.get(db.doc('system/roster')),tx.get(db.collection('clubs').orderBy('createdAt').limit(9)),tx.get(db.collection('invites')),
+      tx.get(db.doc('system/roster')),tx.get(db.collection('clubs').orderBy('createdAt').limit(11)),tx.get(db.collection('invites')),
     ]);
     const people = clubList.docs;
-    if (people.length>8) throw new Error('등록된 구단은 최대 8개입니다.');
+    if (people.length>10) throw new Error('등록된 구단은 최대 10개입니다.');
     if (!expectedSeasonId && args['first-kickoff'] && previous?.format>=2 && !previous.closedAt && previous.firstKickoff===requestedKickoff) {
       if (argv.includes('--economy') && previous.engine!=='5') throw new Error('지정 시각으로 먼저 등록된 시즌의 엔진을 확인해 주세요.');
       return {season:previous,clubs:people.length,unchanged:true};
@@ -446,7 +446,7 @@ async function backfillLineups() {
     const season=(await tx.get(path)).data();
     if (!season || season.closedAt) throw new Error('라인업을 이월할 활성 시즌이 없습니다.');
     if (season.lineupEffectiveAt) return {id,effectiveAt:season.lineupEffectiveAt,total:Object.keys(season.carriedLineups || {}).length,changed:false};
-    const people=(await tx.get(db.collection('clubs').orderBy('createdAt').limit(8))).docs;
+    const people=(await tx.get(db.collection('clubs').orderBy('createdAt').limit(10))).docs;
     const carriedLineups=await carrySubmissions(tx,people,season.number-1);
     const lineupEffectiveAt=nextOnlineSlot(Date.now()+5000);
     tx.update(path,{carriedLineups,lineupEffectiveAt});

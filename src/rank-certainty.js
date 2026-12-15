@@ -1,7 +1,7 @@
 import {matchState} from './game.js';
 import {HOME_AWAY_LIMIT} from './league.js';
 
-const MAX_CLUBS=8;
+const MAX_CLUBS=10;
 const MAX_ENUMERATED_MATCHES=8;
 const MAX_GOALS=40;
 const outcomes=[[[3,1,40,1,40],[0,-40,-1,0,39]],[[1,0,0,0,40],[1,0,0,0,40]],[[0,-40,-1,0,39],[3,1,40,1,40]]];

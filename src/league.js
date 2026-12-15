@@ -11,7 +11,7 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const SEOUL = 9 * HOUR;
 export const HOME_AWAY_LIMIT = 2;
-export const playoffName = {8:'8강',4:'준결승',2:'결승'};
+export const playoffName = {16:'8강 진출전',8:'8강',4:'준결승',2:'결승'};
 export const decemberPreparationAt=Date.parse('2026-12-11T17:00:00+09:00');
 export const decemberResumeAt=Date.parse('2026-12-11T18:00:00+09:00');
 const decemberPauseAt=Date.parse('2026-12-11T10:00:00+09:00');
@@ -297,10 +297,10 @@ function planOpponentRound(season,members) {
   };
 }
 
-const bracketOrder = {2:[1,2],4:[1,4,2,3],8:[1,8,4,5,2,7,3,6]};
+const bracketOrder = {2:[1,2],4:[1,4,2,3],8:[1,8,4,5,2,7,3,6],16:[1,16,8,9,4,13,5,12,2,15,7,10,3,14,6,11]};
 
 export function bracketRounds(seeds,results) {
-  const size = seeds.length<=2 ? 2 : seeds.length<=4 ? 4 : 8;
+  const size = seeds.length<=2 ? 2 : seeds.length<=4 ? 4 : seeds.length<=8 ? 8 : 16;
   let entrants = bracketOrder[size].map(seed=>seeds[seed-1] || '');
   const rounds = [];
   for (let level=size;level>=2;level/=2) {

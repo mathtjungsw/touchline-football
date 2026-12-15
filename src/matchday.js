@@ -32,7 +32,7 @@ export function headToHead(season,results,uid,opponent,now){
 
 export function seedOutlook(rows,uid){
   const index=rows.findIndex(row=>row.id===uid);
-  if(index<0 || rows.length<2 || rows.length>8)return '';
+  if(index<0 || rows.length<2 || rows.length>10)return '';
   const pair=bracketRounds(rows.map(r=>r.id),{})[0].games.find(g=>g.home===uid || g.away===uid);
   const other=rows.find(r=>r.id===(pair.home===uid?pair.away:pair.home));
   const gap=index?rows[index-1].pts-rows[index].pts:null;

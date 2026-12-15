@@ -573,10 +573,10 @@ test('new regular schedules respect kickoff hours and home/away caps at every ro
   assert.equal(nextOnlineSlot(opening-1),opening);
   assert.equal(nextOnlineSlot(Date.parse('2026-12-07T22:00:00+09:00')),opening+86400000);
   assert.equal(regularSlot(newOnlineSeason(2,opening-1,opening),{a:member(opening-5),b:member(opening)}),opening+3600000);
-  for (const [number,perVenue] of [[1,2],[2,1]]) for (let count=2;count<=8;count++) {
-    const members=Object.fromEntries(teams.slice(0,count).map(team=>[team.id,member(opening-1)]));
+  for (const [number,perVenue] of [[1,2],[2,1]]) for (let count=2;count<=10;count++) {
+    const members=Object.fromEntries(Array.from({length:count},(_,i)=>['t'+i,member(opening-1)]));
     let season=newOnlineSeason(number,opening-1,opening);
-    for (let index=0;index<32 && !season.regularEnd;index++) {
+    for (let index=0;index<40 && !season.regularEnd;index++) {
       const plan=planRegularRound(season,members);
       assert(plan,'The remaining matches are schedulable');
       const participants=plan.roundFixtures.flatMap(game=>[game.home,game.away]);
@@ -591,6 +591,18 @@ test('new regular schedules respect kickoff hours and home/away caps at every ro
       for (const away of Object.keys(members).filter(id=>id!==home)) assert.equal(season.pairCounts[home][away],perVenue);
     }
   }
+});
+
+test('two new clubs can join eight founders in the next open round',()=>{
+  const opening=Date.parse('2026-12-15T08:00:00+09:00');
+  const roster=Object.fromEntries(Array.from({length:10},(_,i)=>['t'+i,{at:{toMillis:()=>opening+(i<8?-1:1)}}]));
+  let season=newOnlineSeason(4,opening-1,opening);
+  season={...season,...planRegularRound(season,roster)};
+  assert.equal(season.founders.length,8);
+  const round=planRegularRound(season,roster);
+  assert.equal(round.activeIds.length,10);
+  assert.equal(round.roundFixtures.length,5);
+  assert.equal(round.roundFixtures[0].kickoff,opening+3600000);
 });
 
 test('전체 일정 미리보기는 실제 라운드와 일치하고 확정 경기나 정산 상태를 변경하지 않는다',()=>{
@@ -647,9 +659,9 @@ test('late joining teams can reach the playoffs with fewer regular games',()=>{
   assert(playoff.roundFixtures.every(f=>f.kickoff>season.regularEnd));
 });
 
-test('playoff brackets produce a single champion and n-1 matches for 2–8 seeds',()=>{
-  for (let count=2;count<=8;count++) {
-    const seeds=teams.slice(0,count).map(team=>team.id);
+test('playoff brackets produce a single champion and n-1 matches for 2–10 seeds',()=>{
+  for (let count=2;count<=10;count++) {
+    const seeds=Array.from({length:count},(_,i)=>'t'+i);
     const results={};
     const rounds=bracketRounds(seeds,results);
     assert.equal(rounds[0].games.filter(game=>game.bye).length,rounds[0].level-count);

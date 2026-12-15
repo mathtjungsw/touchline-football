@@ -30,8 +30,13 @@ export function rankedPlacements(season,stage,first,now){
       const match=season.byMatch[id];
       return match?[match.home,match.away]:[];
     });
+    const quarterfinalists=['p8m1','p8m2','p8m3','p8m4'].flatMap(id=>{
+      const match=season.byMatch[id];
+      return match?[match.home,match.away]:[];
+    });
+    const earlier=seeds.filter(id=>!finalists.includes(id) && !contenders.includes(id));
     order=[...finalists,...seeds.filter(id=>!finalists.includes(id) && contenders.includes(id)),
-      ...seeds.filter(id=>!finalists.includes(id) && !contenders.includes(id))];
+      ...earlier.filter(id=>quarterfinalists.includes(id)),...earlier.filter(id=>!quarterfinalists.includes(id))];
   }
   const regular=stage==='regular';
   return order.map((id,index)=>{

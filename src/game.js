@@ -232,8 +232,8 @@ export function planOnlineRound(season,members) {
 
 export function makeSeason(number, teams, now, firstKickoff = openingAfter(now)) {
   const fixed = [...teams.map(team => team.id)];
-  if (fixed.length < 2 || fixed.length > 8 || new Set(fixed).size !== fixed.length) {
-    throw new Error('시즌에는 서로 다른 구단이 2~8개 필요합니다.');
+  if (fixed.length < 2 || fixed.length > 10 || new Set(fixed).size !== fixed.length) {
+    throw new Error('시즌에는 서로 다른 구단이 2~10개 필요합니다.');
   }
   if (fixed.length % 2) fixed.push(null);
   const rotation = [...fixed];

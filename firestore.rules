@@ -645,7 +645,7 @@ service cloud.firestore {
       return seedAt(seeds,1)==id ? 1 : seedAt(seeds,2)==id ? 2 :
         seedAt(seeds,3)==id ? 3 : seedAt(seeds,4)==id ? 4 :
         seedAt(seeds,5)==id ? 5 : seedAt(seeds,6)==id ? 6 :
-        seedAt(seeds,7)==id ? 7 : 8;
+        seedAt(seeds,7)==id ? 7 : seedAt(seeds,8)==id ? 8 : seedAt(seeds,9)==id ? 9 : 10;
     }
     function rankedReceipt(uid,id) {
       return /databases/$(db)/documents/clubs/$(uid)/seasonPacks/$(id);
@@ -657,8 +657,9 @@ service cloud.firestore {
     function playoffPackOrder(s) {
       let finalists=gameClubs(s,'p2m1');
       let semis=gameClubs(s,'p4m1').concat(gameClubs(s,'p4m2'));
+      let quarters=gameClubs(s,'p8m1').concat(gameClubs(s,'p8m2')).concat(gameClubs(s,'p8m3')).concat(gameClubs(s,'p8m4'));
       let earlier=s.seeds.removeAll(finalists.concat(semis));
-      return [s.champion].concat(finalists.removeAll([s.champion])).concat(s.seeds.removeAll(finalists.concat(earlier))).concat(earlier);
+      return [s.champion].concat(finalists.removeAll([s.champion])).concat(s.seeds.removeAll(finalists.concat(earlier))).concat(earlier.removeAll(earlier.removeAll(quarters))).concat(earlier.removeAll(quarters));
     }
     function rankedPackLimit(order,uid,stage) {
       let p=seedPosition(order,uid);
@@ -683,7 +684,7 @@ service cloud.firestore {
       return old.pending==0 && old.get('closedAt',0)==0 && old.phase in ['playoff','finished'] &&
         m.settledAt.toMillis()<=c.closedAt && c.closedAt>=end && c.closedAt<=clockMs() &&
         c.closedAt<= (end>m.settledAt.toMillis() ? end : m.settledAt.toMillis()+1) &&
-        c.champion==deviceFinal(m) && c.phase=='finished' && c.teams is list && c.teams.size()<=8 &&
+        c.champion==deviceFinal(m) && c.phase=='finished' && c.teams is list && c.teams.size()<=10 &&
         c.diff(old).affectedKeys().hasOnly(['phase','closedAt','champion','teams','prizes']) &&
         (!('prizes' in c) || validSeasonPrizes(old,c.prizes)) &&
         getAfter(/databases/$(db)/documents/system/league).data.seasonId==next;
@@ -699,7 +700,7 @@ service cloud.firestore {
         c.phase=='regular' && c.published==0 && c.counts=={} && c.pairCounts=={} && c.requiredPlayed==0 &&
         c.champion=='' && c.playoff==0 && c.regularEnd==0 && c.pending==0 && c.lastSavedMatch=='' &&
         c.fixtures==[] && c.byMatch=={} && c.byeSlots==[] && c.founders==[] && c.roundFixtures==[] && c.activeIds==[] && c.seeds==[] &&
-        c.carriedLineups is map && c.carriedLineups.size()<=8 && c.keys().hasOnly(['id','number','format','engine','seed','rolling',
+        c.carriedLineups is map && c.carriedLineups.size()<=10 && c.keys().hasOnly(['id','number','format','engine','seed','rolling',
           'openedAt','firstKickoff','nextAt','phase','published','founders','counts','fixtures','byMatch','byeSlots','regularEnd','pending',
           'lastSavedMatch','roundFixtures','activeIds','seeds','playoff','champion','pairCounts','requiredPlayed','gamesPerVenue','lineupEffectiveAt','carriedLineups','previousId','movementVersion','tableFormat','regularGames','tacticalVersion']) &&
           c.get('tacticalVersion',1)==config().get('nextTacticalVersion',1) && c.get('movementVersion',1) in [1,2] && (c.get('tableFormat',1) in [1,2]) && c.get('regularGames',{})=={} && (c.get('tableFormat',1)!=2 || c.regularGames=={}) &&
@@ -917,7 +918,7 @@ service cloud.firestore {
       }
       allow get: if member() || operator();
       allow create: if signed() && request.resource.data.members.keys().hasOnly([request.auth.uid]) && memberEntry(request.auth.uid);
-      allow update: if signed() && request.resource.data.members.keys().size()<=8 &&
+      allow update: if signed() && request.resource.data.members.keys().size()<=10 &&
         request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid]) &&
         !(request.auth.uid in resource.data.members) && memberEntry(request.auth.uid);
     }
@@ -964,7 +965,7 @@ service cloud.firestore {
           j.kind=='pack' && j.quantity is int && quantity>=1 && quantity<=1960 &&
           j.operator==request.auth.uid && j.at==request.time && j.reason is string &&
           j.reason.size()>=1 && j.reason.size()<=180 && j.targets is list &&
-          j.targets.size()>=1 && j.targets.size()<=8 && j.targets.toSet().size()==j.targets.size() &&
+          j.targets.size()>=1 && j.targets.size()<=10 && j.targets.toSet().size()==j.targets.size() &&
           j.targets.hasOnly(get(roster()).data.members.keys());
       }
       allow get: if operator();
@@ -983,6 +984,15 @@ service cloud.firestore {
       allow read: if operator();
       allow create: if operator() && confirmed(request.resource.data);
     }
+    // For large grants, check the last receipts in a separate write to stay within the read limit.
+    match /cardGrantChecks/{id} {
+      function tail(job) {
+        let t=job.targets;
+        return t.size()>8 && job.operator==request.auth.uid && request.resource.data=={'at':request.time} &&
+          exists(grant(id+'_'+t[7])) && exists(grant(id+'_'+t[8])) && (t.size()==9 || exists(grant(id+'_'+t[9])));
+      }
+      allow create: if operator() && tail(get(grantJob(id)).data);
+    }
     match /cardGrantNotices/{id} {
       function delivered(targets,i) {
         return targets.size()<=i || exists(grant(id+'_'+targets[i]));
@@ -993,9 +1003,10 @@ service cloud.firestore {
         return n.keys().hasOnly(['message','at']) && n.at==request.time &&
           n.message is string && n.message.size()>=1 && n.message.size()<=180 &&
           job.kind=='pack' && job.operator==request.auth.uid && job.get('announce',false)==true && n.message==job.reason &&
-          targets.size()>=1 && targets.size()<=8 && delivered(targets,0) && delivered(targets,1) &&
+          targets.size()>=1 && targets.size()<=10 && delivered(targets,0) && delivered(targets,1) &&
           delivered(targets,2) && delivered(targets,3) && delivered(targets,4) && delivered(targets,5) &&
-          delivered(targets,6) && delivered(targets,7);
+          delivered(targets,6) && (targets.size()<=8 ? delivered(targets,7) :
+            getAfter(/databases/$(db)/documents/cardGrantChecks/$(id)).data.at==request.time);
       }
       allow get: if signed();
       allow list: if signed() && request.query.limit>0 && request.query.limit<=10;
@@ -1528,7 +1539,8 @@ service cloud.firestore {
           (n<5 || included(ids[4],members,at,active)) &&
           (n<6 || included(ids[5],members,at,active)) &&
           (n<7 || included(ids[6],members,at,active)) &&
-          (n<8 || included(ids[7],members,at,active));
+          (n<8 || included(ids[7],members,at,active)) &&
+          (n<9 || included(ids[8],members,at,active)) && (n<10 || included(ids[9],members,at,active));
       }
       function roundTeams(c,at,members) {
         let rest = c.rests[c.published-1];
@@ -1556,7 +1568,7 @@ service cloud.firestore {
         return f.keys().hasOnly(['id','round','kickoff','home','away','playoff','required']) &&
           ((c.format==3 && level==0) ? f.required is bool : !('required' in f)) &&
           f.get('playoff',0)==level && f.round==c.published && f.kickoff==at &&
-          (level!=0 || f.id.matches('r[0-9]+m[1-4]')) &&
+          (level!=0 || f.id.matches('r[0-9]+m[1-5]')) &&
           f.home!=f.away && c.byMatch[f.id]==f;
       }
       function storedFixture(f,round,keys) {
@@ -1564,18 +1576,20 @@ service cloud.firestore {
       }
       function scheduleTeams(games) {
         return sides(games[0]).concat(games.size()>1 ? sides(games[1]) : [])
-          .concat(games.size()>2 ? sides(games[2]) : []).concat(games.size()>3 ? sides(games[3]) : []);
+          .concat(games.size()>2 ? sides(games[2]) : []).concat(games.size()>3 ? sides(games[3]) : [])
+          .concat(games.size()>4 ? sides(games[4]) : []);
       }
       function scheduleShape(c,old,at) {
         let games = c.roundFixtures;
         let edits = c.byMatch.diff(old.byMatch);
         let keys = edits.addedKeys();
         let n = games.size();
-        return onlineSlot(at) && c.published==old.published+1 && n>=1 && n<=4 &&
+        return onlineSlot(at) && c.published==old.published+1 && n>=1 && n<=5 &&
           c.pending==old.pending+n && c.fixtures==old.fixtures.concat(games) &&
           edits.affectedKeys()==keys && keys.size()==n &&
           storedFixture(games[0],c.published,keys) && (n<2 || storedFixture(games[1],c.published,keys)) &&
           (n<3 || storedFixture(games[2],c.published,keys)) && (n<4 || storedFixture(games[3],c.published,keys)) &&
+          (n<5 || storedFixture(games[4],c.published,keys)) &&
           c.activeIds==scheduleTeams(games) && c.activeIds.toSet().size()==n*2;
       }
       function countGame(f,after,before,members,at,perOpponent) {
@@ -1595,9 +1609,9 @@ service cloud.firestore {
         let games = c.roundFixtures;
         let n = games.size();
         let hosts = [c.activeIds[0]].concat(n>1 ? [c.activeIds[2]] : [])
-          .concat(n>2 ? [c.activeIds[4]] : []).concat(n>3 ? [c.activeIds[6]] : []);
+          .concat(n>2 ? [c.activeIds[4]] : []).concat(n>3 ? [c.activeIds[6]] : []).concat(n>4 ? [c.activeIds[8]] : []);
         let required = (games[0].required ? 1 : 0) + (n>1 && games[1].required ? 1 : 0) +
-          (n>2 && games[2].required ? 1 : 0) + (n>3 && games[3].required ? 1 : 0);
+          (n>2 && games[2].required ? 1 : 0) + (n>3 && games[3].required ? 1 : 0) + (n>4 && games[4].required ? 1 : 0);
         let target = old.get('gamesPerVenue',2)*c.founders.size()*(c.founders.size()-1);
         return c.pairCounts.diff(old.pairCounts).affectedKeys()==hosts.toSet() &&
           c.requiredPlayed==old.requiredPlayed+required && c.requiredPlayed<=target &&
@@ -1609,7 +1623,8 @@ service cloud.firestore {
         return n>=2 && completeCount(ids[0],counts) && completeCount(ids[1],counts) &&
           (n<3 || completeCount(ids[2],counts)) && (n<4 || completeCount(ids[3],counts)) &&
           (n<5 || completeCount(ids[4],counts)) && (n<6 || completeCount(ids[5],counts)) &&
-          (n<7 || completeCount(ids[6],counts)) && (n<8 || completeCount(ids[7],counts));
+          (n<7 || completeCount(ids[6],counts)) && (n<8 || completeCount(ids[7],counts)) &&
+          (n<9 || completeCount(ids[8],counts)) && (n<10 || completeCount(ids[9],counts));
       }
       // Season 1 resumes at 18:00 KST. Its completed morning fixtures stay immutable.
       function scheduledRegularAt(old) {
@@ -1632,6 +1647,15 @@ service cloud.firestore {
           (teams.size()<5 || decemberRow(games,teams[4])) && (teams.size()<6 || decemberRow(games,teams[5])) &&
           (teams.size()<7 || decemberRow(games,teams[6])) && (teams.size()<8 || decemberRow(games,teams[7]));
       }
+      function openingTeams(c,members,cutoff) {
+        // Each active club's registration time is already checked on its fixture.
+        let idle=members.keys().removeAll(c.activeIds);
+        return idle.size()<=2 ?
+          c.founders.toSet().hasAll(c.activeIds) && c.founders.toSet().hasOnly(members.keys()) &&
+          (idle.size()<1 || included(idle[0],members,cutoff,c.founders)) &&
+          (idle.size()<2 || included(idle[1],members,cutoff,c.founders)) :
+          correctTeams(members,cutoff,c.founders);
+      }
       function appendRegular(c,old) {
         let at = c.roundFixtures[0].kickoff;
         let members = get(roster()).data.members;
@@ -1643,10 +1667,9 @@ service cloud.firestore {
           changes(['published','nextAt','fixtures','roundFixtures','byMatch','pending','founders','counts','byeSlots',
             'regularEnd','activeIds','pairCounts','requiredPlayed']) &&
           scheduleShape(c,old,at) && c.nextAt==at+onlineGap(at) &&
-          c.byeSlots.size()>=old.byeSlots.size() && c.byeSlots.size()<=old.byeSlots.size()+8 &&
+          c.byeSlots.size()>=old.byeSlots.size() && c.byeSlots.size()<=old.byeSlots.size()+10 &&
           (old.published==0 ? c.founders.size()>=2 && c.founders.toSet().size()==c.founders.size() &&
-            (c.founders.toSet()==c.activeIds.toSet() && c.activeIds.size()==members.size() ||
-              correctTeams(members,cutoff,c.founders)) : c.founders==old.founders) &&
+            openingTeams(c,members,cutoff) : c.founders==old.founders) &&
           (old.format==3 ? opponentAccounting(c,old,at) :
             !('pairCounts' in c) && !('requiredPlayed' in c) &&
             c.regularEnd==(c.published>=4 && completeFounders(c.founders,c.counts) ? at+120000 : 0)) &&
@@ -1671,9 +1694,11 @@ service cloud.firestore {
       }
       function bracketGame(id,c,old) {
         let seeds = c.seeds;
-        return id=='p8m1' ? seededPair(c,id,seeds[0],seedAt(seeds,8)) :
+        return id=='p16m2' ? seededPair(c,id,seeds[7],seeds[8]) :
+          id=='p16m6' ? seededPair(c,id,seeds[6],seeds[9]) :
+          id=='p8m1' ? seededPair(c,id,seeds[0],advances(old,'p16m2',seedAt(seeds,8))) :
           id=='p8m2' ? seededPair(c,id,seeds[3],seeds[4]) :
-          id=='p8m3' ? seededPair(c,id,seeds[1],seedAt(seeds,7)) :
+          id=='p8m3' ? seededPair(c,id,seeds[1],advances(old,'p16m6',seedAt(seeds,7))) :
           id=='p8m4' ? seededPair(c,id,seeds[2],seedAt(seeds,6)) :
           id=='p4m1' ? (old.playoff==8 ?
             expectedPair(c,id,advances(old,'p8m1',seeds[0]),advances(old,'p8m2',seeds[3])) :
@@ -1686,20 +1711,21 @@ service cloud.firestore {
             seededPair(c,id,seeds[0],seeds[1]));
       }
       function bracketKeys(level,count) {
-        return level==8 ? (count==8 ? ['p8m1','p8m2','p8m3','p8m4'] : count==7 ? ['p8m2','p8m3','p8m4'] :
+        return level==16 ? (count==9 ? ['p16m2'] : ['p16m2','p16m6']) :
+          level==8 ? (count>=8 ? ['p8m1','p8m2','p8m3','p8m4'] : count==7 ? ['p8m2','p8m3','p8m4'] :
           count==6 ? ['p8m2','p8m4'] : ['p8m2']) : level==4 ?
           (count==3 ? ['p4m2'] : ['p4m1','p4m2']) : ['p2m1'];
       }
       function appendPlayoff(c,old) {
         let at = c.nextAt;
         let count = c.seeds.size();
-        let level = old.phase=='regular' ? (count<=2 ? 2 : count<=4 ? 4 : 8) : (old.playoff==8 ? 4 : 2);
+        let level = old.phase=='regular' ? (count<=2 ? 2 : count<=4 ? 4 : count<=8 ? 8 : 16) : (old.playoff==16 ? 8 : old.playoff==8 ? 4 : 2);
         let keys = c.byMatch.diff(old.byMatch).addedKeys();
         let prior = utcTime(at)==82800000 ? at-36000000 : at-3600000;
         return old.pending==0 && c.phase=='playoff' && c.playoff==level &&
           (old.phase=='regular' ? old.regularEnd>0 && old.regularEnd<=clockMs() :
             old.phase=='playoff' && old.playoff>2 && old.nextAt+120000<=clockMs()) &&
-          count>=2 && count<=8 && c.seeds.toSet().size()==count &&
+          count>=2 && count<=10 && c.seeds.toSet().size()==count &&
           (old.phase=='regular' ? correctTeams(get(roster()).data.members,old.regularEnd+1,c.seeds) : c.seeds==old.seeds) &&
           at>clockMs() && prior<=clockMs() &&
           changes(['published','nextAt','fixtures','roundFixtures','byMatch','pending','phase','seeds','playoff','activeIds']) &&

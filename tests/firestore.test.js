@@ -29,6 +29,30 @@ const data=JSON.parse(readFileSync(new URL('../data/players-2010-11.json',import
 const cards=new Map(data.map(card=>[card.id,card]));
 const owned=createStarter(data);
 
+test('seat-cap accepts clubs nine and ten only',async()=>{
+  const env=await initializeTestEnvironment({projectId:'demo-touchline-cap',firestore:{host:'127.0.0.1',port:8280,
+    rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')}});
+  try {
+    await env.clearFirestore();
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const db=ctx.firestore(),batch=writeBatch(db);
+      batch.set(doc(db,'system','league'),{starterIds:owned,seasonId:'s4'});
+      batch.set(doc(db,'system','roster'),{members:Object.fromEntries(Array.from({length:8},(_,i)=>['old'+i,{name:'기존'+i}]))});
+      for(const i of [9,10,11])batch.set(doc(db,'invites','seat'+i),{ownerUid:'',startingIds:owned,chooseFifth:true});
+      await batch.commit();
+    });
+    for(const i of [9,10,11]){
+      const uid='new'+i,invite='seat'+i,db=env.authenticatedContext(uid).firestore(),batch=writeBatch(db);
+      const entry={name:'테스트'+i,owner:'감독'+i,startingIds:owned};
+      batch.update(doc(db,'invites',invite),{ownerUid:uid});
+      batch.set(doc(db,'clubs',uid),{...entry,owned,invite,nextName:'',nextOwner:'',chooseFifth:true,
+        tickets:0,receiptIds:[],pastPacks:[],pendingPack:'',createdAt:serverTimestamp()});
+      batch.set(doc(db,'system','roster'),{members:{[uid]:{...entry,at:serverTimestamp()}}},{merge:true});
+      await (i===11?assertFails:assertSucceeds)(batch.commit());
+    }
+  } finally { await env.cleanup(); }
+});
+
 test('first-login packs reach both registered and new clubs once, and stay sealed until opening',async()=>{
   const projectId='demo-touchline-first-login';
   process.env.FIRESTORE_EMULATOR_HOST='127.0.0.1:8280';
@@ -767,6 +791,16 @@ test('trainer, operator grant and disabled contract writes work through the Fire
     await acknowledgeGrantNotices(otherDevice,'nonrecipient',next);
     await assertFails(setDoc(doc(viewer,'cardGrantNoticeReads','nonrecipient'),{at:news[0].at,notice:job.id}));
     assert.deepEqual(await readGrantNotices(viewer,'nonrecipient'),[]);
+    const full={...followup,id:'ReleaseGrantJob00003',targets:Array.from({length:10},(_,i)=>'club'+i)};
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const admin=ctx.firestore(),batch=writeBatch(admin);
+      batch.set(doc(admin,'cardGrantJobs',full.id),{...full,kind:'pack'});
+      for(const id of full.targets.slice(0,-1))batch.set(doc(admin,'cardGrants',full.id+'_'+id),{uid:id});
+      await batch.commit();
+    });
+    await assertFails(publishGrantNotice(operator,full));
+    await env.withSecurityRulesDisabled(ctx=>setDoc(doc(ctx.firestore(),'cardGrants',full.id+'_club9'),{uid:'club9'}));
+    await assertSucceeds(publishGrantNotice(operator,full));
     await assertFails(getDoc(doc(coachGift,'packs','0')));
     await assertFails(getDoc(doc(rival,'clubs','coach','gifts',job.id)));
     await assertSucceeds(updateDoc(coachGift,{pending:true}));
@@ -927,7 +961,7 @@ test('regular quotas, last-minute entrants and playoff winners are saved atomica
   }
 });
 
-test('rules accept four concurrent fixtures and the eight-team tournament bracket',async()=>{
+for(const size of [8,9,10]) test('rules accept regular rounds and playoffs for '+size+' clubs',async()=>{
   const env=await initializeTestEnvironment({
     projectId:'demo-touchline-rules',
     firestore:{host:'127.0.0.1',port:8280,rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')},
@@ -935,7 +969,7 @@ test('rules accept four concurrent fixtures and the eight-team tournament bracke
   try {
     await env.clearFirestore();
     const kickoff=nextOnlineSlot(Date.now()-96*3600000);
-    const ids=Array.from({length:8},(_,i)=>'team'+i);
+    const ids=Array.from({length:size},(_,i)=>'team'+i);
     const draw=kickoff-1800000;
     const members=Object.fromEntries(ids.map(id=>[id,{name:id,owner:id,at:Timestamp.fromMillis(draw-1000)}]));
     let online={...newOnlineSeason(2,draw-1000,kickoff),openingDrawAt:draw};
@@ -957,16 +991,33 @@ test('rules accept four concurrent fixtures and the eight-team tournament bracke
           [first.home]:{[first.away]:3}}}));
       }
       await assertSucceeds(publishOnline(user,change)).catch(error=>{
-        throw new Error('Eight-team regular round '+change.published,{cause:error});
+        throw new Error(size+'-team regular round '+change.published,{cause:error});
       });
       online={...online,...change};
     }
-    assert.equal(online.requiredPlayed,56);
-    assert.equal(online.fixtures.length,56);
+    assert.equal(online.requiredPlayed,size*(size-1));
+    assert.equal(online.fixtures.length,size*(size-1));
     const teams=ids.map(id=>({id,name:id,joinedAt:kickoff-1000}));
     const results=Object.fromEntries(online.fixtures.map(f=>[f.id,simulateMatch(online,f,lineup,lineup,cards)]));
     online={...online,pending:0};
     await env.withSecurityRulesDisabled(ctx=>updateDoc(doc(ctx.firestore(),'seasons','s2'),{pending:0}));
+    if(size>8){
+      const playIn=advancePlayoff(online,teams,results,Date.now());
+      assert.equal(playIn.roundFixtures.length,size-8);
+      await assertSucceeds(publishOnline(user,playIn));
+      online={...online,...playIn,pending:0,nextAt:Date.now()-130000};
+      await env.withSecurityRulesDisabled(async ctx=>{
+        const admin=ctx.firestore();
+        const batch=writeBatch(admin);
+        for(const f of online.roundFixtures){
+          f.kickoff=online.nextAt;
+          results[f.id]={home:f.home,away:f.away,homeGoals:0,awayGoals:1};
+          batch.set(doc(admin,'seasons','s2','results',f.id),results[f.id]);
+        }
+        batch.set(doc(admin,'seasons','s2'),online);
+        await batch.commit();
+      });
+    }
     const quarterfinal=advancePlayoff(online,teams,results,Date.now());
     await assertSucceeds(publishOnline(user,quarterfinal)).catch(error=>{throw new Error('Quarterfinal seeding',{cause:error});});
     assert.equal(quarterfinal.roundFixtures.length,4);

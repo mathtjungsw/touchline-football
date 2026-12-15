@@ -26,7 +26,7 @@ export function resetOpeningSquads(db,resetId,random) {
     ].map(path=>tx.get(db.collection(path))));
     const members={...registered.get('members')};
     const invites=new Map(seats.docs.map(row=>[row.id,row]));
-    if(clubs.size>8 || Object.keys(members).length!==clubs.size ||
+    if(clubs.size>10 || Object.keys(members).length!==clubs.size ||
       clubs.docs.some(c=>!members[c.id] || invites.get(c.get('invite'))?.get('ownerUid')!==c.id)){
       throw Error('참가 구단과 등록 정보가 일치하는지 확인해 주세요.');
     }

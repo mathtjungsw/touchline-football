@@ -9,7 +9,9 @@ export function publishGrantNotice(db,job) {
   const path=doc(db,noticeCollection,job.id);
   return runTransaction(db,async tx=>{
     const posted=await tx.get(path);
-    if (!posted.exists()) tx.set(path,{message:job.reason,at:serverTimestamp()});
+    if (posted.exists()) return;
+    if (job.targets?.length>8) tx.set(doc(db,'cardGrantChecks',job.id),{at:serverTimestamp()});
+    tx.set(path,{message:job.reason,at:serverTimestamp()});
   });
 }
 
