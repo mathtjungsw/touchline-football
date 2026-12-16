@@ -407,7 +407,7 @@ function renderDestinations(formSlots) {
     const preview=lineupRating(pick,slot);
     const moveLabel=shapeName(moveLineupSlot(draft,selected,slot.cell))+' · '+cellCode(slot.cell)+' '+position+' '+POSITION_DETAIL[position]+' · '+(pick?preview.text:fit)+(gridRoles(slot.cell).includes(spot.role)?'':' · 역할을 기본으로 변경');
     return '<button type="button" class="tl-destination" data-fit="'+fit+'" data-action="move-cell" data-id="'+slot.cell+'" style="'+spotStyle(slot,spots)+
-      '" aria-label="'+escape(moveLabel)+'" title="'+escape(moveLabel)+'"><b>'+position+'</b><small>'+({'주 포지션':'주','보조 포지션':'보조','낯선 자리':'낯섦','다른 계열':'타 계열','선수 선택':'빈칸'}[fit]||'—')+(preview.value==null?'':' '+preview.value)+'</small></button>';
+      '" aria-label="'+escape(moveLabel)+'" title="'+escape(moveLabel)+'"><b>'+position+'</b><small>'+({'주 포지션':'주','보조 포지션':'보조','낯선 자리':'낯섦','다른 계열':'타','선수 선택':'빈칸'}[fit]||'—')+(preview.value==null?'':' '+preview.value)+'</small></button>';
   }).join('');
   return spots;
 }
@@ -441,7 +441,7 @@ function renderLineup() {
   const selected=placedCard(draft.ids[state.selected]);
   const formations=expanded ? Object.keys(FORMATIONS) : LEGACY_FORMATIONS;
   const formationSelect=q('#tl-formation-select');
-  if(formationSelect.options.length!==formations.length+1)formationSelect.innerHTML='<option value="" disabled>기본 대형 선택</option>'+formations.map(option).join('');
+  if(formationSelect.options.length!==formations.length+1)formationSelect.innerHTML='<option value="" disabled>기본형</option>'+formations.map(option).join('');
   formationSelect.value='';
   const info=shapeInfo(draft);
   q('#tl-current-shape').textContent=info.name;
