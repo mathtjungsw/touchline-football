@@ -2,6 +2,7 @@ import {simulateTactical} from './tactical.js';
 import {ratingSummary} from './match-metrics.js';
 import {MENTALITIES,PASS_STYLES,validInstructions} from './coaching.js';
 import {FORMATIONS,lineupSlots,slots,validLayout} from './formation.js';
+import {PRESETS,gridSlot,gridRoles,upgradeGrid} from './grid.js';
 import {bestAssignments,positionFit} from './player-positions.js';
 import {LIVE_MS,MATCH_SECONDS,timedKickoff} from './match-time.js';
 export {FORMATIONS,slots};
@@ -113,6 +114,22 @@ export function detailedAutoLineup(lineup,owned,cards,locked=new Set()) {
     ids[free[row]]=weights[row][column]>-2e6?id:null;
   });
   return {...lineup,ids};
+}
+
+// Reposition just the starting eleven, including empty slots. Never recruit a substitute here.
+export function resetShape(lineup,formation,cards,locked=new Set()){
+  const cells=[...PRESETS[formation]];
+  const old=upgradeGrid(lineup,FORMATIONS[lineup.formation]);
+  const weights=cells.slice(1).map((cell,j)=>old.cells.slice(1).map((from,i)=>{
+    const id=lineup.ids[i+1],card=id&&cards.get(id);
+    const distance=Math.abs(cell%9-from%9)+Math.abs(Math.floor(cell/9)-Math.floor(from/9));
+    const score=card?Math.round(card.overall*positionFit(card,gridSlot(cell)).factor*100):0;
+    return (locked.has(id)?(cell===from?1e11:-distance*1e8):0)+score*10000-distance*32-Number(i!==j);
+  }));
+  const order=[0,...bestAssignments(weights).map(i=>i+1)];
+  const next={...lineup,grid:3,formation,cells,ids:order.map(i=>lineup.ids[i])};
+  if(lineup.roles)next.roles=order.map((i,j)=>gridRoles(cells[j]).includes(lineup.roles[i])?lineup.roles[i]:'기본');
+  return next;
 }
 
 export function editFormation(lineup, formation, owned, cards) {

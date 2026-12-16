@@ -1,3 +1,4 @@
+import {shapeName} from './grid.js';
 import {lineupSlots} from './formation.js';
 import {teamInstructions} from './coaching.js';
 import {matchState,standings,validateLineup,detailedAutoLineup} from './game.js';
@@ -52,7 +53,7 @@ export function managerDesk({root,store,state,cards,ownCard,openDialog,closeDial
     openDialog('저장한 전술','<p class="tl-quiet">이 기기에 3개까지 보관합니다. 편집 후 직접 제출해 주세요.</p>'+
       (message?'<p role="status" class="tl-desk-success">'+escape(message)+'</p>':'')+
       rows.map((row,i)=>'<section class="tl-save-slot"><label>전술 '+(i+1)+'<input id="tl-preset-'+i+'" maxlength="16" value="'+escape(row?.name||['주력','강팀 상대','약팀 상대'][i])+'"></label>'+
-        (row?'<p>'+escape(row.lineup.formation+' · '+row.lineup.tactic+' · '+dateTime(row.at))+'</p>':'')+
+        (row?'<p>'+escape(shapeName(row.lineup)+' · '+row.lineup.tactic+' · '+dateTime(row.at))+'</p>':'')+
         '<div class="tl-desk-buttons">'+(row?button('preview','불러오기',i,'tl-primary'):'')+
         button('save',row?'덮어쓰기':'현재 전술 저장',i)+(row?button('delete','삭제',i):'')+'</div></section>').join(''));
   }
@@ -62,11 +63,12 @@ export function managerDesk({root,store,state,cards,ownCard,openDialog,closeDial
     const next=presetLineup(row.lineup,state.draft,available,locked(),{get:ownCard,has:id=>cards.has(id)},fill);
     if(state.season?.tacticalVersion!==2&&next.instructions)delete next.instructions.direction;
     const {players,edits}=changes(state.draft,next);
+    const conflicts=state.draft.ids.filter((id,index)=>locked().has(id)&&row.lineup.ids[index]!==id).length;
     const missing=next.ids.filter(id=>!id).length;
     preview={lineup:next,scope:scope()};
-    openDialog(escape(row.name)+' · 미리보기','<p>'+escape(next.formation+' · '+next.tactic)+' · 선수 '+players+'자리 · 전술 '+edits+'건 변경</p>'+
+    openDialog(escape(row.name)+' · 미리보기',(conflicts?'<p>고정 선수 '+conflicts+'명을 우선 배치했습니다.</p>':'')+'<p>'+escape(shapeName(next)+' · '+next.tactic)+' · 선수 '+players+'자리 · 전술 '+edits+'건 변경</p>'+
       '<p class="tl-quiet">현재 고정 선수와 자리를 우선합니다. 보유·계약 조건이 맞지 않으면 빈 자리로 표시합니다.</p>'+
-      '<ol class="tl-presets-list">'+lineupSlots(next).map((slot,j)=>'<li>'+slot.pos+'　'+escape(cards.get(next.ids[j])?.nameKo||'빈 자리')+
+      '<ol class="tl-presets-list">'+lineupSlots(next).map((slot,j)=>'<li>'+(slot.detail||slot.pos)+'　'+escape(cards.get(next.ids[j])?.nameKo||'빈 자리')+
       (locked().has(next.ids[j])?' · 고정':next.ids[j]!==state.draft.ids[j]?' · 변경':'')+'</li>').join('')+'</ol>'+
       '<div class="tl-desk-buttons">'+button('menu','목록')+(missing?button('fill','빈 '+missing+'자리 추천',i,'tl-primary'):button('apply','편집에 적용',i,'tl-primary'))+'</div>');
   }

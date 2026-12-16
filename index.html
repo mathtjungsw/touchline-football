@@ -65,11 +65,12 @@
             <div class="tl-panel-head">
               <div class="tl-lockup"><h2>선발 라인업</h2><span class="tl-pill" id="tl-lineup-count">11 / 11</span></div>
               <div class="tl-chips">
-                <label class="tl-select tl-formation-choice">포메이션 <select id="tl-formation-select"></select></label>
+                <label class="tl-select tl-formation-choice"><select id="tl-formation-select" aria-label="기본 대형 선택"></select></label>
                 <button class="tl-btn" type="button" data-action="position-mode" aria-pressed="false" hidden>포지션 수정</button>
                 <button class="tl-btn tl-phone-only" type="button" data-phone-sheet="tactics">전술</button>
               </div>
             </div>
+            <div id="tl-shape-bar"><span>현재 대형</span><strong id="tl-current-shape" aria-live="polite"></strong><small id="tl-shape-type"></small><small id="tl-shape-alert"></small></div>
             <section class="tl-coaching" aria-labelledby="tl-coaching-title">
               <div class="tl-sheet-heading">
                 <h3 id="tl-coaching-title">감독 전술</h3>
@@ -102,7 +103,7 @@
             <button type="button" class="tl-btn" data-action="forecast">계약 만료 후 선발 미리보기</button>
             <div id="tl-grid-nav" hidden>
               <div id="tl-grid-info" aria-live="polite"></div>
-              <div class="tl-steps"><button data-action="grid-step" data-id="-1" aria-label="왼쪽">←</button><button data-action="grid-step" data-id="-9" aria-label="앞으로">↑</button><button data-action="grid-step" data-id="9" aria-label="뒤로">↓</button><button data-action="grid-step" data-id="1" aria-label="오른쪽">→</button><button data-action="grid-undo">취소</button></div>
+              <div class="tl-steps"><button data-action="grid-step" data-id="-1" aria-label="왼쪽">←</button><button data-action="grid-step" data-id="-9" aria-label="앞으로">↑</button><button data-action="grid-step" data-id="9" aria-label="뒤로">↓</button><button data-action="grid-step" data-id="1" aria-label="오른쪽">→</button><button data-action="grid-undo">한 단계 전</button><button data-action="grid-cancel">편집 취소</button></div>
             </div>
             <div class="tl-position-tools" id="tl-position-tools" hidden>
               <label class="tl-select">선택한 선수 역할 <select id="tl-role-select"></select></label>

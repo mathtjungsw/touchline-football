@@ -39,7 +39,36 @@ test('교환권 보너스는 일반팩 확정 시 한 번만 누적하고 기존
   assert.equal(ticketInfo({...base,tickets:12,receiptIds:caps},{id:'s4'}).exchanges,3);
 });
 
-import {GRID,PRESETS,allowed,gridSlot,gridRoles,upgradeGrid} from '../src/grid.js';
+import {GRID,PRESETS,allowed,gridSlot,gridRoles,upgradeGrid,shapeName,shapeInfo,adjacentCell} from '../src/grid.js';
+import {resetShape} from '../src/game.js';
+test('자유 배치 판정, 자리 교환과 기본형 복원',()=>{
+  const cards=new MatchCards(dataset.cards.map(c=>[c.id,c])),ids=createStarter(dataset.cards);
+  const l={...upgradeGrid(defaultLineup(ids,cards,'4-4-2')),grid:3};
+  for(const formation of Object.keys(PRESETS)){
+    const v=resetShape(l,formation,cards);
+    assert.equal(shapeName(v),formation);
+    assert.equal(shapeInfo(v).custom,false);
+    assert.deepEqual(new Set(v.ids),new Set(l.ids));
+    assert.equal(v.ids[0],l.ids[0]);
+    assert.ok(validLayout(v));
+    assert.equal(legalCells(v,1).length,63);
+    assert.equal(moveLineupSlot(v,0,1),null);
+    assert.equal(moveLineupSlot(v,1,63),null);
+    assert.equal(moveLineupSlot(v,1,v.cells[1]),null);
+    assert.ok(!validLayout({...v,cells:v.cells.with(1,v.cells[2])}));
+    const swap=moveLineupSlot(v,1,v.cells[10]);
+    assert.equal(swap.cells[10],v.cells[1]);
+    assert.deepEqual(swap.ids,v.ids);
+    assert.ok(validLayout(swap));
+  }
+  assert.equal(adjacentCell(8,1),null);
+  const moved=moveLineupSlot(l,6,0);
+  assert.equal(shapeName(moved),'4-3-3');
+  assert.equal(shapeName(moveLineupSlot(l,1,31)),'3-5-2');
+  const auto=detailedAutoLineup(moved,ids,cards,new Set([moved.ids[6]]));
+  assert.deepEqual(auto.cells,moved.cells);
+  assert.equal(auto.ids[6],moved.ids[6]);
+});
 import {FORMATIONS,legalCells,lineupSlots,moveLineupSlot,validLayout} from '../src/formation.js';
 import {MatchCards,TEMP_IDS} from '../src/reserves.js';
 import {contractLineupFor} from '../src/economy.js';
@@ -93,6 +122,10 @@ test('같은 전술은 수동·코치 적용이 같고 세부 위치 한 칸은 
   const rival={...l,mentality:'공격적'};
   const season={id:'practice-sandbox',practicePair:true,seed:801,engine:'5',movementVersion:2,tacticalVersion:2,balanceVersion:2};
   const match=(lineup,opponent=rival,growth)=>simulateMatch(season,{id:'x',home:'a',away:'b',kickoff:1},lineup,opponent,cards,growth);
+  const high={...l,grid:3,cells:[63,0,1,2,3,4,5,6,7,8,9]};
+  const low={...high,cells:[63,53,54,55,56,57,58,59,60,61,62]};
+  assert.ok(shapeInfo(high).warning&&shapeInfo(low).warning);
+  assert.ok(match(high,low).moves);
   const advice=opponentAdvice(rival,l,k=>cards.get(k),true,k=>cards.get(k));
   const edited=tacticalEdit(advice,l).lineup;
   const manual={...l,tactic:edited.tactic,mentality:edited.mentality,instructions:edited.instructions};

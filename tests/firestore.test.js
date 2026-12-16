@@ -887,6 +887,12 @@ test('regular quotas, last-minute entrants and playoff winners are saved atomica
     for (const shape of Object.keys(FORMATIONS)) await assertSucceeds(submit(shape,defaultLineup(owned,cards,shape)));
     await assertSucceeds(submit('custom',custom));
     const {PRESETS,gridRoles}=await import('../src/grid.js');
+    const free={...custom,grid:3,cells:[63,0,1,2,3,4,5,6,7,8,62],roles:Array(11).fill('기본')};
+    await assertSucceeds(submit('free',free));
+    for(const [i,c] of [63,1,3.5,64,'0',-1].entries())
+      await assertFails(submit('badFree'+i,{...free,cells:free.cells.with(1,c)}));
+    await assertFails(submit('keeperFree',{...free,cells:free.cells.with(0,60)}));
+    await assertFails(submit('roleFree',{...free,roles:free.roles.with(1,'수비 커버')}));
     for(const [formation,cells] of Object.entries(PRESETS)){
       const g={...custom,formation,cells,grid:2,roles:cells.map(n=>gridRoles(n).at(-1))};
       await assertSucceeds(submit('new'+formation,g));

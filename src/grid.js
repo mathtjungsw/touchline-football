@@ -42,7 +42,7 @@ export function gridRoles(n){
 }
 export function upgradeGrid(draft,legacy,reset=false){
   const base=PRESETS[draft.formation],cells=[...base];
-  if(!reset&&draft.grid===2)return draft;
+  if(!reset&&(draft.grid===2||draft.grid===3))return draft;
   if(!reset&&draft.cells){
     const desired=base.map((start,i)=>{
       const old=legacy[i],value=draft.cells[i];
@@ -66,4 +66,32 @@ export function upgradeGrid(draft,legacy,reset=false){
   const result={...draft,grid:2,cells};
   if(draft.roles)result.roles=cells.map((c,i)=>gridRoles(c).includes(draft.roles[i])?draft.roles[i]:'기본');
   return result;
+}
+
+// Wing-backs count by depth here. Skill suitability still comes from gridSlot.
+function lines(cells){
+  const counts=[0,0,0,0,0];
+  for(const cell of cells.slice(1))counts[cell>=45?0:cell>=36?1:cell>=27?2:cell>=18?3:4]++;
+  return counts;
+}
+const names=new Map(Object.entries(PRESETS).map(([name,cells])=>[lines(cells).join(','),name]));
+export function shapeName(lineup){
+  if(lineup?.grid!==3||!lineup.cells)return lineup?.formation||'';
+  const counts=lines(lineup.cells),known=names.get(counts.join(','));
+  if(known)return known;
+  const [def,deep,mid,high,attack]=counts;
+  const center=high?[deep,mid,high].filter(Boolean):[deep+mid];
+  return [def,...center,attack].join('-');
+}
+export function shapeInfo(lineup){
+  const name=shapeName(lineup),base=PRESETS[name];
+  const custom=lineup.grid===3 && (!base||!base.every(n=>lineup.cells.includes(n)));
+  const [def,,,,attack]=lineup.grid===3?lines(lineup.cells):[1,0,0,0,1];
+  const warning=[!def&&'수비선 비어 있음',!attack&&'공격선 비어 있음'].filter(Boolean).join(' · ');
+  return {name,custom,warning};
+}
+export function adjacentCell(cell,step){
+  const next=cell+step;
+  if(!Number.isInteger(cell)||cell>=63||next<0||next>=63||![1,9].includes(Math.abs(step)))return null;
+  return Math.abs(step)===1&&Math.floor(next/9)!==Math.floor(cell/9)?null:next;
 }

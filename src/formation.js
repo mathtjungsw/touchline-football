@@ -45,7 +45,7 @@ export function lineupSlots(lineup) {
   const cells=validCells(lineup) ? lineup.cells : FORMATIONS[lineup.formation];
   return cells.map((cell,index)=>{
     const role=lineup.roles?.[index];
-    if(lineup.grid===2)return {...gridSlot(cell),role:gridRoles(cell).includes(role)?role:'기본'};
+    if(lineup.grid===2||lineup.grid===3)return {...gridSlot(cell),role:gridRoles(cell).includes(role)?role:'기본'};
     return {...cellSlot(cell),role:role && rolesAt(cell).includes(role) ? role : '기본'};
   });
 }
@@ -70,6 +70,7 @@ export function rolesAt(cell) {
 }
 
 export function legalCells(lineup,index) {
+  if(lineup.grid===3)return Number.isInteger(index)&&index>0&&index<11?Array.from({length:63},(_,i)=>i):[];
   const base=FORMATIONS[lineup.formation];
   if (!Number.isInteger(index) || index<0 || index>=base.length) return [];
   const cells=lineup.cells || base;
@@ -80,23 +81,33 @@ export function moveLineupSlot(lineup,index,cell) {
   if (!legalCells(lineup,index).includes(cell)) return null;
   const cells=[...(lineup.cells || FORMATIONS[lineup.formation])];
   const roles=lineup.roles ? [...lineup.roles] : undefined;
+  if(lineup.grid===3){
+    const other=cells.indexOf(cell);
+    if(other===index)return null;
+    if(other>0){
+      cells[other]=cells[index];
+      if(roles&&!gridRoles(cells[other]).includes(roles[other]))roles[other]='기본';
+    }
+  }
   cells[index]=cell;
-  if (roles && !(lineup.grid===2?gridRoles:rolesAt)(cell).includes(roles[index])) roles[index]='기본';
+  if (roles && !(lineup.grid>=2?gridRoles:rolesAt)(cell).includes(roles[index])) roles[index]='기본';
   return roles ? {...lineup,cells,roles} : {...lineup,cells};
 }
 
 function validCells(lineup) {
   const base=FORMATIONS[lineup.formation];
   const cells=lineup.cells;
+  if(lineup.grid===3)return !!base && Array.isArray(cells) && cells.length===11 && cells[0]===63 &&
+    new Set(cells).size===11 && Array.from(cells).every(n=>Number.isInteger(n)&&n>=0&&n<=63);
   return Array.isArray(cells) && cells.length===11 && new Set(cells).size===11 &&
     base.every((origin,index)=>(lineup.grid===2?allowed(PRESETS[lineup.formation][index]):nearbyCells(origin)).includes(cells[index]));
 }
 
 export function validLayout(lineup) {
-  if('grid' in lineup&&(lineup.grid!==2||!lineup.cells||!PRESETS[lineup.formation]))return false;
+  if('grid' in lineup&&(![2,3].includes(lineup.grid)||!lineup.cells||!PRESETS[lineup.formation]))return false;
   if (Object.hasOwn(lineup,'cells') && !validCells(lineup)) return false;
   if (!Object.hasOwn(lineup,'roles')) return true;
   const cells=lineup.cells || FORMATIONS[lineup.formation];
   return Array.isArray(lineup.roles) && lineup.roles.length===11 &&
-    cells.every((cell,index)=>(lineup.grid===2?gridRoles:rolesAt)(cell).includes(lineup.roles[index]));
+    cells.every((cell,index)=>(lineup.grid>=2?gridRoles:rolesAt)(cell).includes(lineup.roles[index]));
 }

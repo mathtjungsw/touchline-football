@@ -118,7 +118,7 @@ export function mobileLayout(root,state,{show,dismissDialog,train,portraits}) {
     else if (b.hasAttribute('data-phone-reset')) q('[data-action=reset-positions]').click();
     else if (b.hasAttribute('data-phone-move')) {
       closeSheet();
-      if (!state.editingPositions) q('[data-action=position-mode]').click();
+      if (!state.editingPositions){const mode=q('[data-action=position-mode]');mode.dataset.preselect='1';mode.click();}
     }
     else if (b.dataset.phoneSheet) openSheet(b.dataset.phoneSheet);
     else if (b.dataset.phonePage) {

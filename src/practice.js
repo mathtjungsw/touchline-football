@@ -1,3 +1,4 @@
+import {shapeName} from './grid.js';
 import {tacticalEdit,opponentAdvice,recentStyles} from './manager-advice.js';
 import {improveCard} from './training.js';
 import {dataset} from './catalog.js';
@@ -118,7 +119,7 @@ export function openPractice({root,store,state,cards,ownCard,loadDetails,openDia
     variant.value==='-2'?(!opponent?base:tacticalEdit(opponentAdvice(opponent.lineup,base,ownCard,season.tacticalVersion===2,
       id=>improveCard(cards.get(id),opponent.growth?.[id],dataset.overallWeights,dataset.overallProfileWeights,opponent.enhancements?.[id]),recentStyles(season,state.results,pick.value,store.clock())),base,true).lineup):
     structuredClone(choices[Number(variant.value)].lineup);
-  const showLineup=l=>escape([l.formation,label(l.tactic),l.instructions?.direction||'자동 판단'].join(' · '));
+  const showLineup=l=>escape([shapeName(l),label(l.tactic),l.instructions?.direction||'자동 판단'].join(' · '));
   const preview=()=>{
     const b=alternative();
     for(const select of [pass,direction])select.parentElement.hidden=variant.value!=='-1';

@@ -16,6 +16,8 @@
 
 ## 반영 이력
 
+- 2026-12-16 · [자유 배치와 포메이션 자동 판정](DEVELOPMENT_PLAN.md#free-grid) 구현 완료.
+
 - 2026-12-16 · [라인업에서 배치한 자리의 능력치 표시](DEVELOPMENT_PLAN.md#lineup-position-rating)와 카드팩 지급 안내의 제목·상세 내용 펼치기 구현 완료.
 
 - 2026년 12월 15일 [전 선수 포지션 보완과 복수 주 포지션](DEVELOPMENT_PLAN.md#multi-primary-positions)을 구현했다. [자료 분류 결과](data/POSITIONS_V2.md)

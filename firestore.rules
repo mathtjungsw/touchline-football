@@ -397,8 +397,13 @@ service cloud.firestore {
     function gridCells(c) {
       return c is list && c.size()==11 && c.toSet().size()==11 && c[0]==63 && c.join(',').matches('63(,([0-9]|[1-5][0-9]|6[0-2])){10}');
     }
+    function freeNumbers(c) {
+      return c[0] is int && c[1] is int && c[2] is int && c[3] is int && c[4] is int && c[5] is int &&
+        c[6] is int && c[7] is int && c[8] is int && c[9] is int && c[10] is int;
+    }
     function expandedSubmission(l) {
-      return l.get('grid',1)==2 ? l.cells.join(',').matches(gridMoves(l.formation)) && (!('roles' in l) || gridRoles(l.roles,l.cells)) :
+      return l.get('grid',1)==3 ? (!('roles' in l) || gridRoles(l.roles,l.cells)) :
+        l.get('grid',1)==2 ? l.cells.join(',').matches(gridMoves(l.formation)) && (!('roles' in l) || gridRoles(l.roles,l.cells)) :
         (!('cells' in l) || l.cells.join(',').matches(formationMoves(l.formation))) &&
         (!('roles' in l) || validRoles(l.roles,('cells' in l ? l.cells : formationCells(l.formation))));
     }
@@ -406,7 +411,7 @@ service cloud.firestore {
         return lineupShape(l) && l.keys().hasOnly(['formation','tactic','ids','mentality','cells','roles','instructions','grid']) &&
           l.formation in ['4-4-2','4-3-3','4-2-3-1','3-5-2','3-4-3','4-1-4-1','4-4-2 다이아몬드','5-3-2','5-4-1'] &&
           l.ids.join(',').size()<=600 &&
-          (l.get('grid',1)==2 ? gridCells(l.cells) : !('cells' in l) || (l.cells is list && l.cells.size()==11 && (!strict ||
+          (l.get('grid',1) in [2,3] ? gridCells(l.cells) : !('cells' in l) || (l.cells is list && l.cells.size()==11 && (!strict ||
             (l.cells.toSet().size()==11 && l.cells[0]==35 && l.cells.join(',').matches('35(,([0-9]|[12][0-9]|3[0-4])){10}'))))) &&
           (!('roles' in l) || (strict ? replayRoles(l.roles) : l.roles is list && l.roles.size()==11)) &&
           (!('instructions' in l) || (l.instructions is map &&
@@ -419,7 +424,7 @@ service cloud.firestore {
     function lineupFields(l,expanded) {
       return expanded ? l.keys().hasOnly(['formation','tactic','ids','mentality','cells','roles','instructions','grid']) &&
         l.formation in ['4-4-2','4-3-3','4-2-3-1','3-5-2','3-4-3','4-1-4-1','4-4-2 다이아몬드','5-3-2','5-4-1'] &&
-        (l.get('grid',1)==2 ? gridCells(l.cells) : !('grid' in l) && (!('cells' in l) || cellList(l.cells))) && (!('roles' in l) || replayRoles(l.roles)) &&
+        (l.get('grid',1) in [2,3] ? gridCells(l.cells) && (l.grid==2 || freeNumbers(l.cells)) : !('grid' in l) && (!('cells' in l) || cellList(l.cells))) && (!('roles' in l) || replayRoles(l.roles)) &&
         (!('instructions' in l) || validInstructions(l.instructions)) :
         l.keys().hasOnly(['formation','tactic','ids','mentality']) && l.formation in ['4-4-2','4-3-3','4-2-3-1'];
     }

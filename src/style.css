@@ -762,6 +762,14 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 #touchline .tl-steps{display:flex;flex-wrap:wrap;gap:5px;margin:6px 0}
 #touchline .tl-steps button{flex:1;min-width:44px;min-height:44px;padding:5px;background:#20372a;border:1px solid #4b6956;color:#e8fcd9;border-radius:9px;font-weight:700}
 #touchline .tl-steps button:disabled{opacity:.42}
+#touchline #tl-shape-bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:5px 12px 7px;font-size:12px;line-height:1.35;flex:none;color:var(--quiet)}
+#touchline #tl-current-shape{font-size:16px;color:var(--accent);font-variant-numeric:tabular-nums}
+#touchline #tl-shape-type:not(:empty){border:1px solid #608d6a;border-radius:5px;padding:1px 5px;color:#d2f6ce}
+#touchline #tl-shape-alert{color:#ffd48e}
+#touchline #tl-formation.tl-grid-edit .tl-token.tl-over{outline:2px solid #fff;border-radius:6px}
+#touchline #tl-grid-nav .tl-steps{display:flex;flex-wrap:wrap;gap:4px}
+#touchline #tl-grid-nav .tl-steps button{font-size:13px;min-width:34px;min-height:36px;padding:4px 7px}
+#touchline #tl-formation.tl-grid-edit .tl-destination small{white-space:nowrap;letter-spacing:-.4px}
 #touchline #tl-grid-nav{padding:8px 12px;background:#102219;color:#d6ffa8;font-size:14px}
 #touchline #tl-formation.tl-grid-edit .tl-token{touch-action:none;--tl-token-width:min(9.5cqw,40px);--tl-marker-size:min(7cqw,25px);min-height:0;gap:0;transform:translate(-50%,-50%)}
 #touchline #tl-formation.tl-grid-edit :is(.tl-token-label,.tl-token-meta,.tl-contract-badge){display:none}
