@@ -16,6 +16,8 @@
 
 ## 반영 이력
 
+- 2026-12-16 · [서버 조회 최적화와 선물 팩 묶음 개봉](DEVELOPMENT_PLAN.md#quota-dec16) 적용. 계약과 판매는 기존 검증 단위 유지.
+
 - 2026-12-16 · [자유 배치와 포메이션 자동 판정](DEVELOPMENT_PLAN.md#free-grid) 구현 완료.
 
 - 2026-12-16 · [라인업에서 배치한 자리의 능력치 표시](DEVELOPMENT_PLAN.md#lineup-position-rating)와 카드팩 지급 안내의 제목·상세 내용 펼치기 구현 완료.

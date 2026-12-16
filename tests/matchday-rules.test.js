@@ -121,7 +121,12 @@ test('large gifts open immediately and previously issued stock gifts can be full
     assert.equal((await gift.get()).get('remaining'),13);
     await updateDoc(doc(db,gift.path),{pending:true});
     await openGiftPack(db,'u',job.id,2,()=>true,true,{...hint(2),pending:true});
-    for(let i=3;i<15;i++)await openGiftPack(db,'u',job.id,i,()=>true,true,hint(i));
+    const batch=await openGiftPack(db,'u',job.id,3,()=>true,true,hint(3),5);
+    assert.equal(batch.cards.length,15);
+    await assert.rejects(openGiftPack(db,'u',job.id,3,()=>true,true,hint(3),5));
+    await updateDoc(doc(db,gift.path),{pending:true,batch:5});
+    await openGiftPack(db,'u',job.id,8,()=>true,true,{...hint(8),pending:true,batch:5});
+    for(let i=13;i<15;i++)await openGiftPack(db,'u',job.id,i,()=>true,true,hint(i));
     assert.equal((await gift.get()).get('remaining'),0);
     assert.equal((await admin.collection('cardGrants').get()).size,7);
 

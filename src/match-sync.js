@@ -1,4 +1,6 @@
-import {collection,doc,documentId,getDocFromCache,getDocFromServer,getDocsFromServer,query,where} from 'firebase/firestore';
+import {collection,doc,documentId,getDocFromCache,query,where} from 'firebase/firestore';
+import {measured} from './firestore-usage.js';
+const {getDocFromServer,getDocsFromServer}=measured('match-sync');
 import {contributions} from './player-leaders.js';
 
 export function matchSummary(match) {

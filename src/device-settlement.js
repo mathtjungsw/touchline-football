@@ -1,5 +1,7 @@
 import {TEMP_IDS} from './reserves.js';
-import {collection,doc,getDocFromServer,getDocsFromServer,limit,orderBy,query,runTransaction,serverTimestamp,Timestamp,updateDoc,where} from 'firebase/firestore';
+import {collection,doc,limit,orderBy,query,serverTimestamp,Timestamp,where} from 'firebase/firestore';
+import {measured} from './firestore-usage.js';
+const {getDocFromServer,getDocsFromServer,runTransaction,updateDoc}=measured('device-settlement');
 import {blankWallet,condition,matchPoints,walletEntry} from './economy.js';
 import {gameSide,matchReceipt} from './device-game.js';
 import {applyRecordedWear,expiryCandidates,expireCards,EXPIRY_CHUNK,stageContractWear} from './squad-contracts.js';
@@ -146,15 +148,20 @@ async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLi
   });
 }
 
+const creditIO=measured('contracts-and-rewards');
 export async function collectGameCredits(db,uid,now,knownHead,cards) {
+  const {getDocFromServer,runTransaction}=creditIO;
   const account=doc(db,'wallets',uid),head=knownHead??((await getDocFromServer(book(db,uid))).data()?.seq||0);
   if(!head)return;
   const checkpoint=w=>[w?.gameSeq||0,w?.paidGameSeq||0,w?.contractWork?.offset||0,w?.ledger?.[0]?.id||''].join('/');
-  let recorded;
+  let recorded,wear;
   for(;;){
-    let previous;
+    let previous,carry;
     const done=await runTransaction(db,async tx=>{
-      const w=(await tx.get(account)).data()||blankWallet();
+      // Intermediate writes are checked against the server's current game row,
+      // wallet and club in squadWearOnly. Never reuse a failed attempt.
+      carry=undefined;
+      const w=wear?{...wear.wallet}:(await tx.get(account)).data()||blankWallet();
       previous=checkpoint(w);
       const next=(w.paidGameSeq||0)+1;
       if(next>head)return true;
@@ -164,8 +171,11 @@ export async function collectGameCredits(db,uid,now,knownHead,cards) {
       recorded=row;
       const needsWear=(w.gameSeq||0)<next;
       const clubRef=doc(db,'clubs',uid);
-      const profile=needsWear && row.contractIds ? (await tx.get(clubRef)).data() : undefined;
-      if(needsWear && !stageContractWear(w,row,new Set(profile?.owned))){tx.set(account,w);return false;}
+      const owned=needsWear && row.contractIds ? wear?.owned??new Set((await tx.get(clubRef)).data()?.owned) : undefined;
+      if(needsWear && !stageContractWear(w,row,owned)){
+        carry={wallet:w,owned};
+        tx.set(account,w);return false;
+      }
       if(row.ready>now()){
         if(needsWear)tx.set(account,w);
         return {ready:row.ready,seq:next};
@@ -200,11 +210,14 @@ export async function collectGameCredits(db,uid,now,knownHead,cards) {
       tx.set(account,w);tx.set(doc(account,'ledger',id),entry);
       return next>=head;
     }).catch(async error=>{
+      carry=undefined;
       if(error.code!=='permission-denied' || previous===undefined)throw error;
+      if(wear)return false;
       const latest=(await getDocFromServer(account)).data();
       if(checkpoint(latest)===previous)throw error;
       return false;
     });
+    wear=carry;
     if(done)return done;
   }
 }

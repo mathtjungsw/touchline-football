@@ -1,4 +1,6 @@
-import {doc,getDocFromServer,runTransaction,serverTimestamp} from 'firebase/firestore';
+import {doc,serverTimestamp} from 'firebase/firestore';
+import {measured} from './firestore-usage.js';
+const {getDocFromServer,runTransaction}=measured('ranked-packs');
 import {applyPack} from './game.js';
 import {packCredit} from './squad-rewards.js';
 import {writeMatchProjection} from './device-settlement.js';

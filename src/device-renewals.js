@@ -1,4 +1,6 @@
-import {doc,getDocFromServer,runTransaction,serverTimestamp} from 'firebase/firestore';
+import {doc,serverTimestamp} from 'firebase/firestore';
+import {measured} from './firestore-usage.js';
+const {getDocFromServer,runTransaction}=measured('device-renewals');
 import {applyEconomyRequest,condition,renewalGames,spendable} from './economy.js';
 import {dataset} from './catalog.js';
 import {writeMatchProjection} from './device-settlement.js';

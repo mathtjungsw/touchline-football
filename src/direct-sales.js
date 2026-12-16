@@ -1,4 +1,6 @@
-import {collection,doc,documentId,query,where,getDocsFromServer,getDocFromServer,runTransaction,serverTimestamp} from 'firebase/firestore';
+import {collection,doc,documentId,query,where,serverTimestamp} from 'firebase/firestore';
+import {measured} from './firestore-usage.js';
+const {getDocsFromServer,getDocFromServer,runTransaction}=measured('direct-sales');
 import {applyEconomyRequest,blankWallet} from './economy.js';
 import {carriedLineup} from './game.js';
 
@@ -16,16 +18,17 @@ export async function settleDirectSale(db,{uid,requestId,seasonId,cards,clock,lo
   const walletRef=doc(db,'wallets',uid);
   const workshopRef=doc(db,'workshops',uid);
   const seasonRef=doc(db,'seasons',seasonId);
-  let compact=!deviceGames,training;
+  let compact=!deviceGames,training,context;
   while (isCurrent()) {
-    let startedAt=-1;
+    let startedAt=-1,carry;
     const outcome=await runTransaction(db,async tx=>{
-      const pending=(await tx.get(requestRef)).data();
+      carry=undefined;
+      const pending=context?.pending??(await tx.get(requestRef)).data();
       if (pending?.id!==requestId || pending.route!=='direct') return null;
       if (pending.status!=='pending') return pending;
       startedAt=pending.processed;
       const [clubDoc,walletDoc,staffDoc,seasonDoc]=await Promise.all([
-        tx.get(clubRef),tx.get(walletRef),tx.get(workshopRef),tx.get(seasonRef),
+        tx.get(clubRef),tx.get(walletRef),context?.staffDoc??tx.get(workshopRef),context?.seasonDoc??tx.get(seasonRef),
       ]);
       const club=clubDoc.data(), account=walletDoc.data()||blankWallet();
       const season=seasonDoc.data(), now=Math.floor(clock());
@@ -77,15 +80,21 @@ export async function settleDirectSale(db,{uid,requestId,seasonId,cards,clock,lo
       tx.update(clubRef,{owned:club.owned,lastCardSale:receiptId});
       for (const id of deviceGames?retired.filter(s=>s.exists()).map(s=>s.id):selected) tx.delete(doc(workshopRef,'players',id));
       tx.update(requestRef,result);
+      // Only reuse after a successful commit. The rules recheck the current
+      // season, training slots, ownership, price and the next receipt offset.
+      if(!complete && deviceGames && !compact)carry={pending:{...pending,...result},staffDoc,seasonDoc};
       return {...pending,...result};
     }).catch(async error=>{
+      carry=undefined;
       if (error.code!=='permission-denied' || startedAt<0) throw error;
       const latest=(await getDocFromServer(requestRef)).data();
       if (latest?.id!==requestId) return null;
       if (latest.status!=='pending' || latest.processed>startedAt) return latest;
+      if(context)return latest;
       if(!compact){compact=true;return latest;}
       throw error;
     });
+    context=carry;
     if (!outcome || outcome.status!=='pending') return outcome;
   }
   return null;

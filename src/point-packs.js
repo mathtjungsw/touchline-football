@@ -1,4 +1,6 @@
-import {doc,getDocFromServer,runTransaction,serverTimestamp} from 'firebase/firestore';
+import {doc,serverTimestamp} from 'firebase/firestore';
+import {measured} from './firestore-usage.js';
+const {getDocFromServer,runTransaction}=measured('point-packs');
 import {PACK_PRICE,spendable,walletEntry} from './economy.js';
 
 function declined(message) {

@@ -1,4 +1,6 @@
-import {collection,doc,getDocFromServer,getDocsFromServer,runTransaction,serverTimestamp} from 'firebase/firestore';
+import {collection,doc,serverTimestamp} from 'firebase/firestore';
+import {measured} from './firestore-usage.js';
+const {getDocFromServer,getDocsFromServer,runTransaction}=measured('device-season');
 import {addSeasonTitles,matchWinner,newOnlineSeason,nextSeasonOpening,seasonCompletedAt} from './league.js';
 import {blankWallet,condition,seasonPoints,walletEntry} from './economy.js';
 

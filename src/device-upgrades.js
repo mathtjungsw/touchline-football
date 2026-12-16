@@ -1,4 +1,6 @@
-import {collection,doc,getDocFromServer,runTransaction,serverTimestamp} from 'firebase/firestore';
+import {collection,doc,serverTimestamp} from 'firebase/firestore';
+import {measured} from './firestore-usage.js';
+const {getDocFromServer,runTransaction}=measured('device-upgrades');
 import {applyEconomyRequest,blankWallet,condition} from './economy.js';
 import {dataset} from './catalog.js';
 import {writeMatchProjection} from './device-settlement.js';

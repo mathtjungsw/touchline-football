@@ -1,21 +1,25 @@
-import {doc,getDocFromServer,runTransaction,updateDoc} from 'firebase/firestore';
+import {doc} from 'firebase/firestore';
+import {measured} from './firestore-usage.js';
+const {getDocFromServer,runTransaction,updateDoc}=measured('gift-packs');
 import {applyPack} from './game.js';
 import {packCredit} from './squad-rewards.js';
 
 import {writeMatchProjection} from './device-settlement.js';
 
-export async function openGiftPack(db,uid,job,index,isCurrent=()=>true,deviceGames=false,hint) {
+export async function openGiftPack(db,uid,job,index,isCurrent=()=>true,deviceGames=false,hint,count=1,remember=()=>{}) {
   const club=doc(db,'clubs',uid), gift=doc(club,'gifts',job);
   let sealed=doc(gift,'packs',String(index));
   const alreadyRedeemed=()=>{ throw new Error('이미 개봉한 선물 팩입니다.'); };
   if(!isCurrent())throw Error('구단이 변경되었습니다.');
   // The rules permit only pending to change. Echoing the observed counters makes
   // a stale reservation fail without first downloading the same gift again.
+  const batch=hint?.pending?hint.batch===5:count===5;
+  if(batch && (!hint || hint.stockVersion || hint.remaining<5 || hint.opened!==index || hint.id!==job))alreadyRedeemed();
   let direct=hint?.id===job && !hint.stockVersion && hint.opened===index && hint.remaining>0;
   if(direct && !hint.pending){
-    try{await updateDoc(gift,{pending:true,opened:index,remaining:hint.remaining});}
+    try{await updateDoc(gift,{pending:true,...(batch?{batch:5}:{}),opened:index,remaining:hint.remaining});}
     catch(error){
-      if(error.code!=='permission-denied')throw error;
+      if(batch || error.code!=='permission-denied')throw error;
       direct=false;
     }
   }
@@ -23,6 +27,7 @@ export async function openGiftPack(db,uid,job,index,isCurrent=()=>true,deviceGam
     const data=(await tx.get(gift)).data();
     if (!isCurrent()) throw new Error('구단이 변경되었습니다.');
     if (!data || data.opened!==index || data.remaining<1) alreadyRedeemed();
+    if(data.batch===5)throw Error('예약된 5개 팩을 이어서 열어 주세요.');
     if(!data.stockVersion){
       if(!data.pending)tx.update(gift,{pending:true});
       return true;
@@ -49,20 +54,25 @@ export async function openGiftPack(db,uid,job,index,isCurrent=()=>true,deviceGam
   if(!reserved)throw Error('선물 팩 재고를 준비하고 있습니다. 수량은 보관되며 다음 보충 후 열 수 있습니다.');
   try {
     return await runTransaction(db,async tx=>{
-      const [giftSnap,profileSnap,sealedSnap]=await Promise.all([direct?null:tx.get(gift),tx.get(club),tx.get(sealed)]);
+      const n=batch?5:1;
+      const [giftSnap,profileSnap,...sealedSnaps]=await Promise.all([direct?null:tx.get(gift),tx.get(club),
+        ...Array.from({length:n},(_,i)=>tx.get(i?doc(gift,'packs',String(index+i)):sealed))]);
       const data=direct?{...hint,pending:true}:giftSnap.data(), profile=profileSnap.data();
-      const deck=sealedSnap.data();
+      const deck=sealedSnaps.every(s=>s.exists())?{cards:sealedSnaps.flatMap(s=>s.data().cards)}:null;
       if (!deck) throw new Error('팩 내용을 불러오지 못했습니다. 개봉을 다시 눌러 주세요.');
       if (!isCurrent()) throw new Error('구단이 변경되었습니다.');
       if (data?.opened>index) return {cards:deck.cards,alreadyRedeemed:true};
       if (!data?.pending || data.opened!==index || data.remaining<1) alreadyRedeemed();
       const {owned,duplicates}=applyPack(profile.owned,deck.cards);
       if(deviceGames && owned.length!==profile.owned.length) writeMatchProjection(db,tx,uid,owned,(await tx.get(doc(db,'wallets',uid))).data());
-      const {fields,bonus}=packCredit(profile,deck.cards,duplicates);
+      const {fields,bonus}=packCredit(profile,deck.cards,duplicates,true,n);
       tx.update(club,{owned,...fields,lastGift:{job,index}});
       if(data.stockVersion)tx.update(doc(club,'giftStock',data.stockVersion),{pendingJob:''});
-      tx.update(gift,{pending:false,opened:index+1,remaining:data.remaining-1});
-      return {cards:deck.cards,duplicates,...(bonus?{bonus}:{})};
+      tx.update(gift,{pending:false,...(batch?{batch:1}:{}),opened:index+n,remaining:data.remaining-n});
+      const result={cards:deck.cards,duplicates,...(bonus?{bonus}:{})};
+      // A provisional local copy is only displayed after the club receipt matches.
+      if(batch)remember({job,index,...result});
+      return result;
     });
   } catch (error) {
     if (error.code==='permission-denied' && (await getDocFromServer(gift)).data()?.opened>index) alreadyRedeemed();

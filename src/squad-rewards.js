@@ -8,11 +8,11 @@ export function welcomeOptions(profile,firstIds) {
   const active=selecting && WELCOME.slice(0,4).every(id=>opened.includes(id));
   return {firstIds:profile.chooseFifth?firstIds.filter(id=>id!==WELCOME[4]):firstIds,selecting,active};
 }
-export function packCredit(profile,ids,duplicates,eligible=true){
+export function packCredit(profile,ids,duplicates,eligible=true,count=1){
   const progress=acquiredProgress(profile,ids);
   const opened=profile.openedStandard||0;
-  const bonus=eligible && opened%10===9 ? 1:0;
-  const fields={progress,tickets:profile.tickets+duplicates+bonus,...(eligible?{openedStandard:opened+1}:{})};
+  const bonus=eligible && opened%10+count>=10 ? 1:0;
+  const fields={progress,tickets:profile.tickets+duplicates+bonus,...(eligible?{openedStandard:opened+count}:{})};
   return {fields,bonus};
 }
 export function ticketInfo(profile,season){

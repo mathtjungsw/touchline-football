@@ -5,6 +5,16 @@ import {createStarter,defaultLineup} from '../src/game.js';
 import {dataset} from '../src/catalog.js';
 import {packCredit,ticketInfo,welcomeOptions,WELCOME} from '../src/squad-rewards.js';
 
+import {nextPause} from '../src/firestore-usage.js';
+test('한도 대기는 탭의 동시 실패로 늘지 않고 오래된 제한은 초기화한다',()=>{
+  const first=nextPause(null,0);
+  assert.equal(first.until,30000);
+  assert.equal(nextPause(first,1),first);
+  const second=nextPause(first,30000);
+  assert.equal(second.delay,120000);
+  assert.equal(nextPause(second,150000).delay,300000);
+  assert.equal(nextPause(second,800000).delay,30000);
+});
 test('이미 본 경기, 진행 중 경기와 미확정 결과는 브리핑에 넣지 않는다',()=>{
   const now=1_800_000_000_000;
   const fixtures=['late','seen','unsettled','live'].map((id,n)=>({id,home:'a',away:'b',kickoff:now-3600000*(4-n)}));

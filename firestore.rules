@@ -1047,7 +1047,7 @@ service cloud.firestore {
             next=='' && player.started==null && get(training(uid,id)).data.started is timestamp);
       }
       function valid(old,c) {
-        return c.keys().hasOnly(['coaches','slots']) && c.coaches is list && c.slots is list &&
+        return c.keys().hasOnly(['coaches','slots','changedAt']) && (!('changedAt' in c) || c.changedAt==request.time || (c.slots==old.slots && c.changedAt==old.get('changedAt',null))) && c.coaches is list && c.slots is list &&
           c.coaches.hasOnly(['head','GK','DF','MF','FW']) && c.coaches.size()==c.coaches.toSet().size() &&
           c.slots.size()==3 &&
           (c.slots==old.slots ? !config().get('trainingCoachesDisabled',false) &&
@@ -1272,17 +1272,29 @@ service cloud.firestore {
         allow get: if own(uid);
         allow create: if own(uid) && validRankedPack(request.resource.data);
       }
+      function fiveCards(uid,k) {
+        let i=k.index;
+        return get(giftPack(uid,k.job,string(i))).data.cards
+          .concat(get(giftPack(uid,k.job,string(i+1))).data.cards)
+          .concat(get(giftPack(uid,k.job,string(i+2))).data.cards)
+          .concat(get(giftPack(uid,k.job,string(i+3))).data.cards)
+          .concat(get(giftPack(uid,k.job,string(i+4))).data.cards);
+      }
       function redeemGift(old,c) {
         let key = c.lastGift;
         let prior = get(gift(uid,key.job)).data;
         let next = getAfter(gift(uid,key.job)).data;
-        let pack = prior.get('stockVersion','')!='' ? get(stockPack(uid,prior.stockVersion,string(prior.sequence))).data : get(giftPack(uid,key.job,string(key.index))).data;
-        let owned = old.owned.toSet().union(pack.cards.toSet());
+        let batch=prior.get('batch',1)==5;
+        let cards=batch ? fiveCards(uid,key) : (prior.get('stockVersion','')!='' ? get(stockPack(uid,prior.stockVersion,string(prior.sequence))).data.cards : get(giftPack(uid,key.job,string(key.index))).data.cards);
+        let owned=old.owned.toSet().union(cards.toSet());
+        let n=batch?5:1;
+        let before=old.get('openedStandard',0);
         return changes(['owned','tickets','lastGift','openedStandard','progress']) && key.keys().hasOnly(['job','index']) &&
           prior.pending==true && prior.remaining>0 && prior.opened==key.index &&
-          next.pending==false && next.opened==prior.opened+1 && next.remaining==prior.remaining-1 &&
+          next.pending==false && next.opened==prior.opened+n && next.remaining==prior.remaining-n &&
           c.owned.toSet()==owned && c.owned.size()==owned.size() &&
-          validCredits(old,c,owned,true);
+          (batch ? validCollection(c.progress) && c.openedStandard==before+5 &&
+            c.tickets==old.tickets+15-(owned.size()-old.owned.size())+(before%10>=5?1:0) : validCredits(old,c,owned,true));
       }
       function renew(old,c) {
         let log = getAfter(contractLog(c.lastRenewal)).data;
@@ -1460,14 +1472,17 @@ service cloud.firestore {
         }
         function finishOpen(old,c) {
           let proof = getAfter(club(uid)).data.lastGift;
-          return changes(['remaining','opened','pending']) && old.remaining>0 && old.pending==true &&
-            c.pending==false && c.remaining==old.remaining-1 && c.opened==old.opened+1 &&
+          let n=old.get('batch',1);
+          return changes(['remaining','opened','pending','batch']) && old.remaining>=n && old.pending==true &&
+            c.pending==false && c.get('batch',1)==1 && c.remaining==old.remaining-n && c.opened==old.opened+n &&
             proof.job==job && proof.index==old.opened;
         }
         allow read: if own(uid) || operator();
         allow create: if operator() && initial(request.resource.data);
         allow update: if operator() && prepare(resource.data,request.resource.data);
-        allow update: if own(uid) && resource.data.remaining>0 && (resource.data.get('stockVersion','')=='' ? changes(['pending']) :
+        allow update: if own(uid) && resource.data.remaining>0 && (resource.data.get('stockVersion','')=='' ?
+          (changes(['pending']) || (changes(['pending','batch']) && request.resource.data.batch==5 &&
+            resource.data.remaining>=5 && resource.data.prepared>=resource.data.opened+5)) :
           changes(['pending','sequence']) && getAfter(stock(uid,resource.data.stockVersion)).data.pendingJob==job &&
           getAfter(stock(uid,resource.data.stockVersion)).data.used==request.resource.data.sequence &&
           get(stock(uid,resource.data.stockVersion)).data.used+1==request.resource.data.sequence) && packsOpen() &&
@@ -1486,7 +1501,8 @@ service cloud.firestore {
           }
           function canReveal() {
             let g = get(gift(uid,job)).data;
-            return g.pending==true && g.remaining>0 && index==string(g.opened);
+            return g.pending==true && g.remaining>0 && (index==string(g.opened) || (g.get('batch',1)==5 &&
+              index in [string(g.opened+1),string(g.opened+2),string(g.opened+3),string(g.opened+4)]));
           }
           allow get: if operator() || (own(uid) && packsOpen() && canReveal());
           allow create: if operator() && seal(request.resource.data);

@@ -1,4 +1,6 @@
-import {collection,doc,documentId,Timestamp,limit,orderBy,getDocFromServer,getDocsFromServer,query,runTransaction,serverTimestamp,where} from 'firebase/firestore';
+import {collection,doc,documentId,Timestamp,limit,orderBy,query,serverTimestamp,where} from 'firebase/firestore';
+import {measured} from './firestore-usage.js';
+const {getDocFromServer,getDocsFromServer,runTransaction}=measured('workshop-store');
 import {addGrowthStamp,COACH_NAMES,discountFor,emptyWorkshop,growthAt,matchTrainingStatus,trainingEnds,trainingTarget} from './training.js';
 import {readLocal,writeLocal} from './match-sync.js';
 
@@ -24,7 +26,22 @@ export function onlineWorkshop(db,uid,clock,cards,owned,byGames=()=>false,bookSe
   const players=id=>collection(workspace(id),'players');
   const player=(id,card)=>doc(players(id),card);
   const setting=async ()=> (await getDocFromServer(workspace(uid()))).data()||emptyWorkshop();
-  const recent=async ()=>(await getDocsFromServer(players(uid()))).docs;
+  // A short-lived cache only for the owner's UI. Official matches always use
+  // authoritative, cutoff-filtered training history below.
+  const activeLoads=new Map();
+  async function profilesFor(owner,details,key){
+    const version=details.changedAt?.toMillis?.();
+    const identity=JSON.stringify([version,details.slots,owned().slice().sort()]);
+    const cached=key && readLocal(key);
+    if(version && cached?.identity===identity && Date.now()>=cached.at && Date.now()-cached.at<180000){
+      try{return JSON.parse(cached.json,(_,v)=>v && Number.isInteger(v.seconds) && Number.isInteger(v.nanoseconds)?
+        new Timestamp(v.seconds,v.nanoseconds):v);}catch{}
+    }
+    const records=(await getDocsFromServer(players(owner))).docs;
+    const profiles=Object.fromEntries(records.map(row=>[row.id,row.data()]));
+    if(version && key && uid()===owner)writeLocal(key,{at:Date.now(),identity,json:JSON.stringify(profiles)});
+    return profiles;
+  }
   async function progress(details) {
     const owner=uid();
     const games=await Promise.all(details.slots.filter(id=>details.players[id]?.matchTarget).map(async id=>[id,await gamesSince(owner,details.players[id])]));
@@ -33,9 +50,17 @@ export function onlineWorkshop(db,uid,clock,cards,owned,byGames=()=>false,bookSe
   return {
     progress,
     async loadWorkshop() {
-      const [details,records]=await Promise.all([setting(),recent()]);
-      const profiles=Object.fromEntries(records.map(row=>[row.id,row.data()]));
-      return progress({...details,players:profiles});
+      const owner=uid(),key=scope && scope()+'/training-profiles';
+      const token=key||owner;
+      if(activeLoads.has(token))return activeLoads.get(token);
+      const task=(async()=>{
+        const details=await setting();
+        const profiles=await profilesFor(owner,details,key);
+        if(uid()!==owner)throw Error('구단이 변경되었습니다.');
+        return progress({...details,players:profiles});
+      })();
+      activeLoads.set(token,task);
+      try{return await task;}finally{activeLoads.delete(token);}
     },
     async hireCoach(role) {
       if(coachesDisabled())throw Error('코치 영입이 종료되었습니다.');
@@ -64,7 +89,7 @@ export function onlineWorkshop(db,uid,clock,cards,owned,byGames=()=>false,bookSe
         if (count>=3 || card.attributes[skill]+count>=20) throw new Error('이 능력치는 성장 상한에 도달했습니다.');
         const slots=[...details.slots];
         slots[slot]=cardId;
-        tx.set(path,{...details,slots});
+        tx.set(path,{...details,slots,changedAt:serverTimestamp()});
         const discount=coachesDisabled()?0:discountFor(details.coaches,card.position);
         const awards=profile?.awardCounts ? {awardCounts:profile.awardCounts} : {};
         const matches=byGames() ? {matchTarget:trainingTarget(profile,skill,discount)} : {};
@@ -87,7 +112,7 @@ export function onlineWorkshop(db,uid,clock,cards,owned,byGames=()=>false,bookSe
         const {slot,skill}=profile;
         const slots=[...details.slots];
         slots[slot]='';
-        tx.set(path,{...details,slots});
+        tx.set(path,{...details,slots,changedAt:serverTimestamp()});
         tx.update(playerPath,{started:null,stamps:addGrowthStamp(profile,skill,serverTimestamp()),
           ...(profile.matchTarget ? {gameProof:status.first} : {})});
       }).catch(async error=>{
@@ -115,7 +140,7 @@ export function onlineWorkshop(db,uid,clock,cards,owned,byGames=()=>false,bookSe
         if (details?.slots[profile.slot]!==cardId) throw new Error('훈련 자리를 확인하지 못했습니다.');
         const slots=[...details.slots];
         slots[profile.slot]='';
-        tx.update(path,{slots});
+        tx.update(path,{slots,changedAt:serverTimestamp()});
         tx.update(playerPath,{started:null});
         return true;
       }).catch(async error=>{

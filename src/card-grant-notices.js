@@ -1,4 +1,6 @@
-import {Timestamp,where,collection,doc,documentId,getDocFromServer,getDocsFromServer,limit,orderBy,query,runTransaction,serverTimestamp,startAfter} from 'firebase/firestore';
+import {Timestamp,where,collection,doc,documentId,limit,orderBy,query,serverTimestamp,startAfter} from 'firebase/firestore';
+import {measured} from './firestore-usage.js';
+const {getDocFromServer,getDocsFromServer,runTransaction}=measured('card-grant-notices');
 
 export const GRANT_NOTICE_PAGE_SIZE=10;
 const noticeCollection='cardGrantNotices';
