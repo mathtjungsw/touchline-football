@@ -20,8 +20,9 @@
         <label>구단 검색 <input type="search" id="club-search" placeholder="구단명 또는 감독명"></label>
         <fieldset><legend>대상 구단</legend><div id="clubs"></div></fieldset>
         <label>구단당 카드팩 수량 <input type="number" id="quantity" min="1" step="1" value="1" inputmode="numeric" required></label>
-        <label>안내 문구 <input id="notice" required maxlength="180" aria-describedby="notice-help"></label>
-        <p id="notice-help">지급을 완료하면 지급받은 구단의 다음 접속에만 이 문구가 표시됩니다.</p>
+        <label>안내 제목 <input id="notice" required maxlength="180" aria-describedby="notice-help"></label>
+        <label>세부 내용 (선택) <textarea id="notice-details" maxlength="2000" rows="5" placeholder="제목을 누르면 펼쳐질 내용을 입력하세요."></textarea></label>
+        <p id="notice-help">지급받은 구단에만 제목이 표시됩니다. 세부 내용은 2,000자까지 입력할 수 있습니다.</p>
         <p id="selection" aria-live="polite"></p>
         <div class="actions">
           <button type="submit" id="review">선택 구단 지급</button>
@@ -44,6 +45,7 @@
         <ul id="confirm-clubs"></ul>
         <p><strong>지급 대상 구단 안내</strong></p>
         <p id="confirm-notice"></p>
+        <p id="confirm-details"></p>
         <p>받은 구단에서 미개봉 카드팩을 직접 열 수 있습니다. 팩당 선수 카드 3장이 들어 있습니다.</p>
         <button type="submit">돌아가기</button>
         <button type="button" id="send">지급</button>

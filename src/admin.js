@@ -51,6 +51,7 @@ function selection() {
   $('resume').disabled=paying;
   $('quantity').disabled=paying;
   $('notice').disabled=paying;
+  $('notice-details').disabled=paying;
 }
 function filterClubs() {
   const term=$('club-search').value.trim().toLowerCase();
@@ -111,7 +112,7 @@ $('grant-form').onsubmit=async event=>{
   event.preventDefault();
   const operator=auth.currentUser?.uid, reason=$('notice').value.trim(), all=event.submitter?.id==='all';
   if (paying || pending || !operator) return;
-  if (!reason) { setStatus('안내 문구를 입력하세요.'); $('notice').focus(); return; }
+  if (!reason) { setStatus('안내 제목을 입력하세요.'); $('notice').focus(); return; }
   const quantity=$('quantity').valueAsNumber;
   if (!Number.isSafeInteger(quantity) || quantity<1 || quantity>MAX_GIFT_PACKS) {
     setStatus('구단당 카드팩 수량을 1개부터 '+MAX_GIFT_PACKS+'개까지 입력하세요.');
@@ -134,9 +135,12 @@ $('grant-form').onsubmit=async event=>{
   }
   const targets=all?Object.keys(clubs):chosen.filter(id=>clubs[id]);
   if (!targets.length) { setStatus('지급 대상 구단을 선택하세요.'); return; }
-  request={id:doc(collection(db,'cardGrantJobs')).id,operator,targets,reason,quantity,announce:true};
+  const details=$('notice-details').value.trim();
+  request={id:doc(collection(db,'cardGrantJobs')).id,operator,targets,reason,quantity,announce:true,...(details?{details}:{})};
   $('confirmation').textContent=targets.length+'개 구단 · 구단당 '+quantity+'팩 · 총 '+(targets.length*quantity)+'팩';
   $('confirm-notice').textContent=reason;
+  $('confirm-details').hidden=!details;
+  $('confirm-details').textContent=details;
   $('confirm-clubs').replaceChildren(...targets.map(uid=>{
     const item=document.createElement('li');
     item.textContent=clubLabel(uid);
@@ -206,6 +210,7 @@ async function pay(job,resume=false) {
     setStatus(result+(saved.announce?' · 대상 구단 안내 등록 완료':''));
     clearPending(job.operator);
     if ($('notice').value.trim()===saved.reason) $('notice').value='';
+    if ($('notice-details').value.trim()===saved.details) $('notice-details').value='';
   } catch (error) {
     setStatus(error.code?errorText(error):error.message);
   } finally {

@@ -961,7 +961,8 @@ service cloud.firestore {
     match /cardGrantJobs/{id} {
       function valid(j) {
         let quantity = j.get('quantity',1);
-        return id.matches('[A-Za-z0-9]{20}') && j.keys().hasOnly(['targets','reason','operator','at','quantity','kind','announce','catalogRelease']) &&
+        return id.matches('[A-Za-z0-9]{20}') && j.keys().hasOnly(['targets','reason','details','operator','at','quantity','kind','announce','catalogRelease']) &&
+          j.get('details','') is string && j.get('details','').size()<=2000 &&
           j.get('catalogRelease','')==config().get('catalogRelease','') &&
           (!('announce' in j) || j.announce==true) &&
           j.kind=='pack' && j.quantity is int && quantity>=1 && quantity<=1960 &&
@@ -1002,7 +1003,8 @@ service cloud.firestore {
       function validNotice(n) {
         let job = get(grantJob(id)).data;
         let targets = job.targets;
-        return n.keys().hasOnly(['message','at','targets']) && n.targets==targets && n.at==request.time &&
+        return n.keys().hasOnly(['message','details','at','targets']) && n.targets==targets && n.at==request.time &&
+          n.get('details','')==job.get('details','') &&
           n.message is string && n.message.size()>=1 && n.message.size()<=180 &&
           job.kind=='pack' && job.operator==request.auth.uid && job.get('announce',false)==true && n.message==job.reason &&
           targets.size()>=1 && targets.size()<=10 && delivered(targets,0) && delivered(targets,1) &&

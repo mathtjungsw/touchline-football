@@ -36,7 +36,7 @@ import {QUIZ_TOPICS,quizDay,quizQuestion,quizRewardId} from './daily-quiz.js';
 import {TEMP_IDS} from './reserves.js';
 import {fixtureCards} from './game.js';
 import {condition,contractLineupFor} from './economy.js';
-import {secondaryRoles,positionsOf,positionText,matchesPosition,legacyPositionFit,detailPosition,positionFit,positionScore,positionSkills,roleSkill,POSITION_DETAIL} from './player-positions.js';
+import {secondaryRoles,positionsOf,positionText,matchesPosition,legacyPositionFit,detailPosition,positionFit,positionScore,lineupRating,positionSkills,roleSkill,POSITION_DETAIL} from './player-positions.js';
 import {createEconomyView} from './economy-view.js';
 import {GRANT_NOTICE_PAGE_SIZE} from './card-grant-notices.js';
 import {recentStyles,opponentAdvice,tacticalEdit,teamAnalysis,teamTacticalEffects} from './manager-advice.js';
@@ -326,7 +326,7 @@ function slotReport(card,slot,score) {
   const highlights=[strong && ['강점',...strong],weak && ['보완',...weak]].filter(Boolean);
   const extra=roleSkill(slot);
   return '<div class="tl-slot-report"><strong>'+detailPosition(slot)+' 자리 점수 '+(score?.toFixed(1)??'—')+'</strong>'+
-    '<small class="tl-quiet">종합능력치 '+(card.overall??'—')+' × 자리 적응도</small>'+
+    '<small class="tl-quiet">'+lineupRating(card,slot).text+'</small>'+
     (extra && Number.isFinite(card.attributes?.[extra])?'<p>'+escape(slot.role)+' · '+dataset.ratingLabelsKo[extra]+' '+card.attributes[extra]+'</p>':'')+
     highlights.map(([label,key,value])=>'<small class="tl-slot-note" data-note="'+label+'">'+label+' · '+dataset.ratingLabelsKo[key]+' '+value+'</small>').join('')+'</div>';
 }
@@ -375,9 +375,9 @@ function tokenDetails(name,position,meta=[]) {
     (meta.length?'<span class="tl-token-meta">'+meta.map(value=>'<span>'+escape(value)+'</span>').join('')+'</span>':'')+'</span>';
 }
 
-function ratingMarker(overall) {
+function ratingMarker({value:overall,reduced}) {
   const size=overall>=100 ? ' tl-marker-wide' : '';
-  return '<span class="tl-marker tl-mono'+size+'" aria-hidden="true">'+(overall??'—')+'</span>';
+  return '<span class="tl-marker tl-mono'+size+(reduced?' tl-reduced':'')+'" aria-hidden="true">'+(overall??'—')+'</span>';
 }
 
 function renderDestinations(formSlots) {
@@ -403,9 +403,10 @@ function renderDestinations(formSlots) {
   q('#tl-destinations').innerHTML=choices.map(slot=>{
     const position=detailPosition(slot);
     const fit=pick?positionFit(pick,slot).label:'선수 선택';
-    const moveLabel=cellCode(slot.cell)+' '+position+' '+POSITION_DETAIL[position]+' · '+fit+(gridRoles(slot.cell).includes(spot.role)?'':' · 역할을 기본으로 변경');
+    const preview=lineupRating(pick,slot);
+    const moveLabel=cellCode(slot.cell)+' '+position+' '+POSITION_DETAIL[position]+' · '+(pick?preview.text:fit)+(gridRoles(slot.cell).includes(spot.role)?'':' · 역할을 기본으로 변경');
     return '<button type="button" class="tl-destination" data-fit="'+fit+'" data-action="move-cell" data-id="'+slot.cell+'" style="'+spotStyle(slot,spots)+
-      '" aria-label="'+escape(moveLabel)+'" title="'+escape(moveLabel)+'"><b>'+position+'</b><small>'+({'주 포지션':'주','보조 포지션':'보조','낯선 자리':'낯섦','다른 계열':'타 계열','선수 선택':'빈칸'}[fit]||'—')+'</small></button>';
+      '" aria-label="'+escape(moveLabel)+'" title="'+escape(moveLabel)+'"><b>'+position+'</b><small>'+({'주 포지션':'주','보조 포지션':'보조','낯선 자리':'낯섦','다른 계열':'타 계열','선수 선택':'빈칸'}[fit]||'—')+(preview.value==null?'':' '+preview.value)+'</small></button>';
   }).join('');
   return spots;
 }
@@ -475,6 +476,7 @@ function renderLineup() {
   const spots=renderDestinations(formSlots);
   q('#tl-players').innerHTML=formSlots.map((slot,i)=>{
     const player=placedCard(draft.ids[i]);
+    const rating=lineupRating(player,slot);
     const playerName=player?short(player):'빈 자리';
     const role=detailPosition(slot);
     const mismatch=player && !positionFit(player,slot).suitable ? ' · 주 포지션 '+POSITION_NAMES[player.position] : '';
@@ -488,9 +490,9 @@ function renderLineup() {
     return '<button type="button" class="tl-token'+(mismatch?' tl-out-of-position':'')+'" data-tier="'+(player?.tier||'')+'" style="'+spotStyle(slot,spots)+'" data-action="pick" data-index="'+i+
       '"'+(state.editingPositions && i>0?' draggable="true"':'')+' aria-pressed="'+(i===state.selected)+'" aria-label="'+
       escape(role+' '+POSITION_DETAIL[role]+' 자리 · '+(player?.nameKo||playerName)+mismatch+
-        (player?' · 종합능력치 '+player.overall+' · '+player.tier+' 티어':'')+
+        (player?' · '+rating.text+' · '+player.tier+' 티어':'')+
         (level?' · '+level+'강':'')+(pinned?' · 고정됨':'')+warning)+'">'+
-      ratingMarker(player?.overall)+
+      ratingMarker(rating)+
       (badge?'<span aria-hidden="true" class="tl-contract-badge" data-final="'+(remaining<=1)+'" data-left="'+(slot.x>.8)+'">'+badge+'</span>':'')+
       tokenDetails(playerName,role,meta)+'</button>';
   }).join('');
@@ -506,7 +508,7 @@ function renderLineup() {
   const selectedScore=positionScore(selected,selectedSlot,fit);
   const pinned=selected && locked.has(selected.id);
   q('#tl-position-label').textContent=detailPosition(selectedSlot)+' · '+POSITION_DETAIL[detailPosition(selectedSlot)]+
-    (fit?' · '+fit.label+(fit.label==='미확인'?'':' '+Math.round(fit.factor*100)+'%'):'');
+    (fit?' · '+lineupRating(selected,selectedSlot,fit).text:'');
   q('#tl-lineup-player-name').innerHTML=selected ? '<div class="tl-phone-only tl-player-identity">'+portrait(selected)+
     '<div><b>'+escape(label(selected))+'</b>'+(selectedScore==null?'':'<small>자리 '+selectedScore.toFixed(1)+'</small>')+tierBadge(selected.tier)+' '+escape(seasonLabel(cardSeason(selected)))+'</div>'+
     '<strong class="tl-overall tl-mono" aria-label="종합 능력치 '+selected.overall+'">'+selected.overall+'</strong></div>' :
@@ -785,19 +787,20 @@ async function clubDetail(id,refresh=false,mode='recent') {
       '</span><strong>'+escape(lineup.formation)+'</strong></div><div class="tl-strength"><strong>팀 전력 '+strength.total+
       '</strong><span class="tl-quiet">선발 11명 평균</span></div><dl class="tl-strength-lines">'+Object.entries(strength.lines).map(([pos,value])=>
       '<div><dt>'+POSITION_NAMES[pos]+'</dt><dd>'+value+'</dd></div>').join('')+'</dl>'+
-      '<details><summary>선발 적합도 보기</summary>'+strength.players.map(({slot,card})=>'<p>'+detailPosition(slot)+' · '+escape(card?.nameKo||'확인 불가')+' · '+(card?(fitAt(card,slot).label==='미확인'?'기존 판정 '+Math.round(fitAt(card,slot).factor*100)+'%':fitAt(card,slot).label):'확인 불가')+'</p>').join('')+'</details>'+
+      '<details><summary>선발 적합도 보기</summary>'+strength.players.map(({slot,card})=>'<p>'+detailPosition(slot)+' · '+escape(card?.nameKo||'확인 불가')+' · '+(card?lineupRating(card,slot,fitAt(card,slot)).text:'확인 불가')+'</p>').join('')+'</details>'+
       '<div class="tl-pitch tl-formation tl-public-formation" style="--tl-formation-height:'+formationHeight(spots)+'" aria-label="공개 선발 라인업">'+
       '<div class="tl-fieldlines" aria-hidden="true"><div class="tl-midline"></div><div class="tl-circle"></div><div class="tl-box top"></div><div class="tl-box bottom"></div></div>'+
       strength.players.map(({slot,card})=>{
         const mismatch=card && !fitAt(card,slot).suitable;
+        const rating=lineupRating(card,slot,card && fitAt(card,slot));
         const position=detailPosition(slot);
         const level=card && (actual?recordedLevel(details.enhancements?.[card.id]):store.online?upgradeLevels?.[card.id]:id===store.uid?progress(card.id).level:0);
-        const title=(card?.nameKo||'빈 자리')+' · '+position+' '+POSITION_DETAIL[position]+(card?' · 종합능력치 '+card.overall+' · '+card.tier+' 티어':'')+
+        const title=(card?.nameKo||'빈 자리')+' · '+position+' '+POSITION_DETAIL[position]+(card?' · '+rating.text+' · '+card.tier+' 티어':'')+
           (level?' · '+level+'강':'')+
           (mismatch?' · 주 포지션 '+POSITION_NAMES[card.position]:'');
         const meta=card ? [(details.loans?.includes(card.id)?'임시':card.tier)+(mismatch?' *':''),...(level?[level+'강']:level==null?['강화 미확인']:[])] : [];
         return '<div class="tl-token'+(mismatch?' tl-out-of-position':'')+'" data-tier="'+(card?.tier||'')+'" style="'+spotStyle(slot,spots)+
-          '" role="img" aria-label="'+escape(title)+'">'+ratingMarker(card?.overall)+
+          '" role="img" aria-label="'+escape(title)+'">'+ratingMarker(rating)+
           tokenDetails(card?short(card):'빈 자리',position,meta)+'</div>';
       }).join('')+'</div><p class="tl-quiet">* 배치한 포지션에 익숙하지 않은 선수</p>';
   } catch {
@@ -1735,7 +1738,8 @@ function showGrantNotices() {
   const session=grantNoticeSession;
   if (!session?.notices?.length || session.uid!==store.uid || state.loading || document.hidden || !q('#tl-overlay').hidden) return;
   openDialog('카드팩 지급 안내','<div id="tl-grant-notices">'+session.notices.map(notice=>
-    '<p>'+escape(notice.message)+'</p>').join('')+'</div>'+
+    notice.details?'<details><summary>'+escape(notice.message)+'</summary><p>'+escape(notice.details)+'</p></details>':
+      '<p>'+escape(notice.message)+'</p>').join('')+'</div>'+
     '<div class="tl-release-actions"><button type="button" class="tl-btn tl-primary" data-action="close">확인</button></div>');
 }
 function syncGrantNotices() {

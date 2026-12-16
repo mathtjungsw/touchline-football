@@ -87,6 +87,15 @@ export function positionScore(card,slot,fit=card && positionFit(card,slot)) {
   return Number.isFinite(card?.overall) ? card.overall*fit.factor : null;
 }
 
+export function lineupRating(card,slot,fit=card && positionFit(card,slot)){
+  const score=positionScore(card,slot,fit);
+  if(score===null || !fit?.factor)return {value:null,reduced:false,text:fit?.factor===0?'배치 불가':'—'};
+  const value=Math.round(score),loss=card.overall-value;
+  const label=fit.label==='미확인'?'기존 판정':fit.label;
+  const change=loss>0?card.overall+' → '+value+' (−'+loss+')':String(value);
+  return {value,reduced:loss>0,text:label+' · '+change+' · 적응도 '+Math.round(fit.factor*100)+'%'};
+}
+
 export function positionSkills(slot) {
   const pos=detailPosition(slot);return POSITION_SKILLS[family[pos]||pos];
 }

@@ -17,10 +17,12 @@ export function saveGrantJob(db,job) {
       const saved=prior.data();
       if (saved.operator!==job.operator || saved.kind!=='pack') throw new Error('이 카드팩 지급 요청을 확인해 주세요.');
       return {id:job.id,operator:saved.operator,targets:saved.targets,reason:saved.reason,quantity:saved.quantity??1,
+        ...(saved.details?{details:saved.details}:{}),
         ...(saved.catalogRelease ? {catalogRelease:saved.catalogRelease} : {}),
         ...(saved.announce ? {announce:true} : {})};
     }
     tx.set(path,{operator:job.operator,targets:job.targets,reason:job.reason,quantity:job.quantity,kind:'pack',at:serverTimestamp(),
+      ...(job.details?{details:job.details}:{}),
       ...(job.catalogRelease ? {catalogRelease:job.catalogRelease} : {}),
       ...(job.announce ? {announce:true} : {})});
     return job;

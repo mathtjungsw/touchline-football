@@ -791,11 +791,16 @@ test('trainer, operator grant and disabled contract writes work through the Fire
     assert.deepEqual(await readGrantNotices(otherDevice,'coach'),[]);
     assert.equal((await readGrantNotices(rival,'rival')).length,1);
     const followup={...job,id:'ReleaseGrantJob00002',targets:['coach'],quantity:1,reason:'두 번째 안내',catalogRelease:'cards-2017-18'};
+    followup.details='줄바꿈\n세부 안내';
+    await assertFails(saveGrantJob(operator,{...followup,details:'가'.repeat(2001)}));
     await saveGrantJob(operator,followup);
+    assert.equal((await saveGrantJob(operator,{...followup,details:'변경'})).details,followup.details);
     await sendGiftPacks(operator,followup,'coach',newCards);
+    await assertFails(publishGrantNotice(operator,{...followup,details:'변경'}));
     await publishGrantNotice(operator,followup);
     const next=(await readGrantNotices(otherDevice,'coach'))[0];
     assert.equal(next.message,followup.reason);
+    assert.equal(next.details,followup.details);
     await acknowledgeGrantNotices(otherDevice,'coach',next);
     await assertFails(setDoc(doc(user,'cardGrantNoticeReads','coach'),{at:news[0].at,notice:job.id}));
     assert.deepEqual(await readGrantNotices(viewer,'nonrecipient'),[]);

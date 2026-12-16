@@ -103,7 +103,22 @@ test('같은 전술은 수동·코치 적용이 같고 세부 위치 한 칸은 
   assert.notEqual(match(l).moves,match(l,rival,[Object.fromEntries(l.ids.map(k=>[k,{acceleration:3,speed:3}])),{}]).moves);
 });
 
-import {positionsOf,matchesPosition,positionFit,legacyPositionFit,POSITION_DETAIL} from '../src/player-positions.js';
+import {positionsOf,matchesPosition,positionFit,legacyPositionFit,POSITION_DETAIL,lineupRating} from '../src/player-positions.js';
+
+test('라인업 원은 배치한 자리만 반영하고 이동과 복귀 시 원래 수치를 유지한다',()=>{
+  const player={overall:90,position:'MF',positions:'CM,CDM|LM|V0'};
+  const slot=detail=>({detail,pos:'MF'});
+  const at=detail=>lineupRating(player,slot(detail));
+  assert.deepEqual(['CM','CDM','LM','RM','ST','CM'].map(r=>at(r).value),[90,90,86,81,75,90]);
+  assert.equal(at('RM').text,'낯선 자리 · 90 → 81 (−9) · 적응도 90%');
+  assert.equal(at('CM').reduced,false);
+  assert.equal(at('LM').reduced,true);
+  assert.equal(lineupRating({...player,overall:85},slot('RM')).value,77);
+  assert.equal(lineupRating(player,{pos:'GK',detail:'GK'}).value,null);
+  assert.equal(lineupRating(null,slot('CM')).value,null);
+  assert.equal(lineupRating(player,slot('CM'),{factor:.83,label:'기존 판정'}).value,75);
+  assert.equal(player.overall,90);
+});
 test('시즌 카드 전부와 임시 선수의 허용 칸 판정 및 필터',()=>{
   const cards=new MatchCards(dataset.cards.map(c=>[c.id,c]));
   const all=[...cards.values(),...TEMP_IDS.map(k=>cards.get(k))];

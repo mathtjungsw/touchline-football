@@ -213,6 +213,10 @@
   #touchline .tl-season-opening p{margin:10px 0 0;padding:0;font-weight:500;font-size:15px;line-height:1.6}
   #touchline .tl-release-actions{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:7px}
   #touchline #tl-grant-notices{display:grid;gap:8px;max-height:60dvh;overflow:auto}
+  #touchline #tl-grant-notices details{min-width:0}
+  #touchline #tl-grant-notices summary{cursor:pointer;display:list-item;padding:12px;border:1px solid #658458;border-radius:9px;color:#d3ffa5;background:#193222;font-weight:750;overflow-wrap:anywhere;line-height:1.55}
+  #touchline #tl-grant-notices details[open] summary{margin-bottom:6px}
+  #touchline #tl-grant-notices summary:focus-visible{outline:2px solid #c4f891;outline-offset:-3px}
   #touchline #tl-grant-notices p{margin:0;padding:10px 12px;border:1px solid var(--line);border-radius:7px;background:var(--surface-hi);white-space:pre-wrap;overflow-wrap:anywhere}
   #touchline .tl-shop-options{min-width:0;display:grid;gap:7px;margin:0;padding:0;border:0}
   #touchline .tl-shop-options legend{margin-bottom:6px;padding:0;color:var(--muted);font-size:12px;font-weight:700}
@@ -409,6 +413,8 @@
 #touchline .tl-player-card:hover{border-color:var(--tier);background:var(--surface-hi)}
 #touchline .tl-token[data-tier] .tl-marker{border-color:var(--tier,#d2efc6a6)}
 #touchline .tl-token[aria-pressed="true"][data-tier] .tl-marker{background:var(--tier,#d9ffa9)}
+#touchline .tl-formation .tl-token[data-tier] .tl-marker.tl-reduced{color:#ffb465;background:#271b12}
+#touchline .tl-formation .tl-token[aria-pressed=true] .tl-marker.tl-reduced{outline:2px solid #e1ffb5;outline-offset:1px}
 #touchline .tl-player-tools{margin-top:.8rem}
 #touchline .tl-card-art{aspect-ratio:1.35;min-height:0}
 #touchline .tl-portrait-placeholder{position:absolute;inset:12% 23%;background:currentColor;opacity:.32;clip-path:polygon(33% 6%,67% 6%,94% 23%,100% 47%,79% 55%,73% 44%,73% 95%,27% 95%,27% 44%,21% 55%,0 47%,6% 23%)}
@@ -650,6 +656,7 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 #touchline[data-phone] #tl-formation .tl-token-position{font-size:10px}
 #touchline[data-phone] #tl-formation .tl-marker{background:#15241bf5;box-shadow:0 2px 5px #08140db0}
 #touchline[data-phone] #tl-formation [aria-pressed=true] .tl-marker{color:#fff;border-color:var(--tier);outline-color:var(--tier)}
+#touchline[data-phone] #tl-formation .tl-token .tl-marker.tl-reduced{color:#ffb465;background:#271b12}
 #touchline[data-phone] [data-page=lineup] .tl-pagehead{order:2;flex:none;margin:0;padding:5px 9px;background:var(--surface)}
 #touchline[data-phone] [data-page=lineup] .tl-head-actions{width:100%;display:grid;grid-template-columns:1fr 1fr;gap:8px}
 #touchline[data-phone] [data-page=lineup] .tl-head-actions button{min-height:40px}
@@ -673,6 +680,7 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 #touchline .tl-slot-report{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;padding:8px 0;margin-bottom:7px;border-bottom:1px solid var(--line)}
 #touchline .tl-slot-report p{flex-basis:100%}
 #touchline .tl-slot-report strong,#touchline .tl-slot-note[data-note="강점"]{color:var(--accent)}
+#touchline #tl-position-label{white-space:normal;overflow-wrap:anywhere;min-width:0;max-width:100%;line-height:1.55}
 #touchline .tl-slot-note[data-note="보완"]{color:var(--gold)}
 #touchline .tl-tactic-effect h4,#touchline .tl-advice-section h3{margin:0 0 8px}
 #touchline .tl-tactic-effect,#touchline .tl-advice-section,#touchline #tl-season-awards{display:grid;gap:7px}

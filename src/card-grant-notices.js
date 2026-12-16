@@ -11,7 +11,7 @@ export function publishGrantNotice(db,job) {
     const posted=await tx.get(path);
     if (posted.exists()) return;
     if (job.targets?.length>8) tx.set(doc(db,'cardGrantChecks',job.id),{at:serverTimestamp()});
-    tx.set(path,{message:job.reason,targets:job.targets,at:serverTimestamp()});
+    tx.set(path,{message:job.reason,...(job.details?{details:job.details}:{}),targets:job.targets,at:serverTimestamp()});
   });
 }
 
@@ -35,7 +35,8 @@ export async function readGrantNotices(db,uid) {
   }
   const page=await getDocsFromServer(query(collection(db,noticeCollection),where('targets','array-contains',uid),orderBy('at'),orderBy(documentId()),
     ...(cursor ? [startAfter(cursor.at,cursor.notice)] : []),limit(GRANT_NOTICE_PAGE_SIZE)));
-  return page.docs.map(record=>({id:record.id,message:record.get('message'),at:record.get('at')}));
+  return page.docs.map(record=>({id:record.id,message:record.get('message'),at:record.get('at'),
+    ...(record.get('details')?{details:record.get('details')}:{})}));
 }
 
 export function acknowledgeGrantNotices(db,uid,notice) {
