@@ -974,6 +974,8 @@ service cloud.firestore {
         allow create,update: if own(uid) && request.resource.data.at==request.time && stadiumPayment(uid).sid==sid &&
           request.resource.data.sum==get(seasonDoc(sid)).data.income[uid];
       }
+      allow create: if own(uid) && 'paidGameSeq' in request.resource.data && deviceReward(uid,emptyWallet(),request.resource.data);
+      allow update: if own(uid) && changes(['gameSeq','paidGameSeq','players','ledger','balance']) && request.resource.data.get('paidGameSeq',0)>resource.data.get('paidGameSeq',0) && deviceReward(uid,resource.data,request.resource.data);
       allow update: if own(uid) && changes(['balance','players','ledger']) && request.resource.data.ledger[0].kind=='expiry' &&
         expiredWallet(uid,resource.data,request.resource.data,expiryProof(uid));
       allow create: if own(uid) && request.resource.data.keys().hasAny(['gameSeq','contractWork']) && squadWearOnly(uid,emptyWallet(),request.resource.data);
@@ -982,8 +984,6 @@ service cloud.firestore {
       allow update: if own(uid) && changes(['balance','ledger']) && request.resource.data.ledger[0].kind=='season' && validSeasonBonus(uid,resource.data,request.resource.data);
       allow create: if own(uid) && 'gameSeq' in request.resource.data && wearOnly(uid,emptyWallet(),request.resource.data);
       allow update: if own(uid) && changes(['gameSeq','players']) && wearOnly(uid,resource.data,request.resource.data);
-      allow create: if own(uid) && 'paidGameSeq' in request.resource.data && deviceReward(uid,emptyWallet(),request.resource.data);
-      allow update: if own(uid) && changes(['gameSeq','paidGameSeq','players','ledger','balance']) && request.resource.data.get('paidGameSeq',0)>resource.data.get('paidGameSeq',0) && deviceReward(uid,resource.data,request.resource.data);
       allow update: if request.resource.data.get('ledger',[])==resource.data.get('ledger',[]) && (
         (own(uid) && changes(['bids']) && bidWallet(uid,resource.data,request.resource.data)) ||
         (own(uid) && changes(['balance','bids']) && request.resource.data.bids=={} &&
@@ -2212,7 +2212,8 @@ service cloud.firestore {
             c.engine=='5' && c.generation==l.generation && l.uid==request.auth.uid && c.tab==l.tab && l.get('mid',mid)==mid &&
             l.until>=at && c.settledAt==request.time &&
             c.keys().hasOnly(['home','away','kickoff','homeLineup','awayLineup','engine','homeGoals','awayGoals','shots','homePossession',
-              'events','moves','settledAt','tab','kicks','lineupPolicy','growth','enhancements','versions','device','generation','loans','sequence','broadcastAt','stats','movementVersion','stoppage','tacticalVersion','ratings','kits','ratingPolicy','balanceVersion','positionVersion','gateFee']) &&
+              'events','moves','settledAt','tab','kicks','lineupPolicy','growth','enhancements','versions','device','generation','loans','sequence','broadcastAt','stats','movementVersion','stoppage','tacticalVersion','ratings','kits','ratingPolicy','balanceVersion','positionVersion','gateFee','formVersion']) &&
+            c.get('formVersion',0)==(f.get('playoff',0)==0 && get(seasonDoc(sid)).data.number>=cfg.get('formFrom',999999)?1:0) &&
             c.get('positionVersion',1)==(kickoff>=cfg.get('positionsAt',9007199254740991)?2:1) &&
             c.get('balanceVersion',1)==(kickoff>=cfg.get('balanceAt',9007199254740991)?2:1) &&
             (kickoff<cfg.get('koreaRatingsAt',9007199254740991) || c.get('ratingPolicy',1)==2) &&

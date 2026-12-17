@@ -424,7 +424,10 @@ export function simulateMatch(season,fixture,homeLineup,awayLineup,cards,growth,
     const positions=lineups.map(lineup=>expandedEngine(engine) ? lineupSlots(lineup) : slots(lineup.formation));
     const timing=engine===ENGINE_VERSION && timedKickoff(season.matchTimingAt,fixture.kickoff) ? randomFrom(seed.join('|')+'|stoppage') : null;
     const stoppage=timing?[1+Math.floor(timing()*3),2+Math.floor(timing()*4)]:undefined;
-    const match=simulateTactical(fixture,lineups,positions,cards,rand,engine,growth,enhancements,season.movementVersion,stoppage,season.tacticalVersion,season.balanceVersion,season.positionVersion);
+    const mode=season.formMode&&!fixture.playoff&&!fixture.cup&&engine==='5'?season.formMode:0;
+    const form=mode?{mode,overalls:season.formOveralls,key:['form1',season.id,fixture.id,fixture.kickoff].join('|'),roll:key=>randomFrom(key)()}:null;
+    const match=simulateTactical(fixture,lineups,positions,cards,rand,engine,growth,enhancements,season.movementVersion,stoppage,season.tacticalVersion,season.balanceVersion,season.positionVersion,form);
+    if(form)match.formVersion=1;
     if(match.tacticalVersion===2)match.ratings=ratingSummary(match);
     return match;
   }

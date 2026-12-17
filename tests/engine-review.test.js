@@ -132,3 +132,27 @@ test('패스와 가로채기의 소유권, 슈팅 직전 수비 지원은 표시
   assert.equal(narrowDefence(undefined,attack,0),null);
   assert.equal(narrowDefence(source,{...attack,actor:18},0),null);
 });
+import {factorFor,multiplier,playerRoll,teamRoll} from '../src/form.js';
+test('league form uses independent rolls, bounded totals and a continuous gap factor',()=>{
+  assert.equal(factorFor(0),1);assert.equal(factorFor(5),1);
+  assert.equal(multiplier(7,8),1.1);assert.equal(multiplier(-7,-8),.9);
+  assert.equal(multiplier(-3,4),1.01);
+  for(const [fn,expected] of [[teamRoll,[10,20,40,20,10]],[playerRoll,[5,20,50,20,5]]]){
+    const a=Array.from({length:100},(_,i)=>fn(i/100));
+    assert.deepEqual([...new Set(a)].map(x=>a.filter(v=>v===x).length),expected);
+    assert.equal(a.reduce((x,y)=>x+y),0);
+  }
+});
+test('regular games repeat and knockout simulations bypass league form',()=>{
+  const v={...season,balanceVersion:2,positionVersion:2},next={...v,formMode:3};
+  const input={home:{lineup:team,loans:[]},away:{lineup:team,loans:[]}};
+  const play=(s,f)=>runPreparedMatch(s,f,input,cards);
+  const old=play(v,game),m=play(next,game);
+  assert.equal(m.formVersion,1);assert.equal(old.formVersion,undefined);
+  assert.ok(Array.from({length:10},(_,i)=>({...game,id:'r'+i+'m1'})).some(f=>play(v,f).moves!==play(next,f).moves));
+  assert.deepEqual(play(next,game),m);
+  for(const f of [{...game,id:'p2m1',playoff:2},{...game,id:'c4m1',cup:true,playoff:4},{...game,cup:true}]){
+    assert.deepEqual(play(next,f),play(v,f));
+  }
+  assert.deepEqual(sceneAt(buildScene(m,cards),50),sceneAt(buildScene(play(next,game),cards),50));
+});

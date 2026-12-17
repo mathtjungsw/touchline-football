@@ -1,3 +1,5 @@
+import {dataset} from './catalog.js';
+import {improveCard} from './training.js';
 import {TEMP_IDS} from './reserves.js';
 import {collection,doc,limit,orderBy,query,serverTimestamp,Timestamp,where} from 'firebase/firestore';
 import {measured} from './firestore-usage.js';
@@ -25,6 +27,12 @@ export function writeMatchProjection(db,tx,uid,owned,wallet,renewalId) {
 async function calculate(active,fixture,input,cards) {
   const season={id:active.id,seed:active.seed,engine:active.engine,movementVersion:active.movementVersion,cardChangeAt:active.cardChangeAt,
     positionVersion:active.positionVersion,balanceVersion:active.balanceVersion,matchTimingAt:active.matchTimingAt,tacticalVersion:active.tacticalVersion};
+  if(active.number>=active.formFrom && !fixture.cup && !fixture.playoff){
+    season.formMode=3;
+    const pool=fixtureCards(cards,fixture.kickoff);
+    season.formOveralls=[input.home,input.away].map(side=>side.lineup.ids.map(id=>
+      improveCard(pool.get(id),side.abilities?.[id],dataset.overallWeights,dataset.overallProfileWeights,side.boosts?.[id])?.overall));
+  }
   const keys=[...new Set([...input.home.lineup.ids,...input.away.lineup.ids])];
   if(typeof Worker==='undefined') return runPreparedMatch(season,fixture,input,cards);
   const worker=new Worker(new URL('device-worker.js',document.baseURI),{type:'module'});

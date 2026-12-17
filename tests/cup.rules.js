@@ -23,7 +23,7 @@ test('cup round, settlement, income and stand',async()=>{
      b.set(doc(admin,'matchBooks',uid,'versions','initial'),{at:Timestamp.fromMillis(start-1000),owned:starters,players:{},seq:0});
    }
    b.set(doc(admin,'wallets/a'),{...blankWallet(),balance:100});
-   b.set(doc(admin,'system','league'),{deviceGames:true,seasonId:'s2',starterIds:starters});
+   b.set(doc(admin,'system','league'),{deviceGames:true,formFrom:2,seasonId:'s2',starterIds:starters});
    b.set(doc(admin,'seasons','s2'),active);await b.commit();
  });
  const change=planRegularRound(active,{});
@@ -36,10 +36,12 @@ test('cup round, settlement, income and stand',async()=>{
  console.log('collect');await Promise.all([receiveIncome(db,'a',s,Date.now),receiveIncome(db,'a',s,Date.now)]);
  assert.equal((await getDoc(doc(db,'wallets/a'))).data().balance,60+s.income.a);
  const f={home:'a',away:'b',id:'r2m1',round:2,kickoff:start+3600000,required:true};
- const next={...s,pending:1,published:2,fixtures:[...s.fixtures,f],byMatch:{...s.byMatch,r2m1:f}};
+ const next={...s,formFrom:2,pending:1,published:2,fixtures:[...s.fixtures,f],byMatch:{...s.byMatch,r2m1:f}};
  await env.withSecurityRulesDisabled(async ctx=>setDoc(doc(ctx.firestore(),'seasons/s2'),next));
  assert.ok(await settleDeviceGame({active:next,now:Date.now,cards,starters,loadDetails:async()=>{},growth:async()=>({}),findLineup:async()=>lineup,observed:Date.now(),db,uid:'a',tab:'one',fixture:f}));
  await collectGameCredits(db,'a',Date.now,1,cards);
+ assert.equal((await getDoc(doc(db,'seasons/s2/results/c2m1'))).data().formVersion,undefined);
+ assert.equal((await getDoc(doc(db,'seasons/s2/results/r2m1'))).data().formVersion,1);
  const game=(await getDoc(doc(db,'seasons/s2'))).data().gates.r2m1;
  assert.equal((await getDoc(doc(db,'wallets/a'))).data().balance,60+s.income.a+1+(!game.w?11:game.w==='a'?14:10));
  }finally{await env.cleanup();}

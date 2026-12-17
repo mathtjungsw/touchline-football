@@ -1425,7 +1425,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
           onProgress(done,total,'device');
           const key=scope()+'/'+active.id+'/'+f.id;
           if(!gamesRunning.has(key)){
-            const work=settleDeviceGame({db,teamStyles,active:{...active,positionVersion:f.kickoff>=config.positionsAt?2:1,balanceVersion:f.kickoff>=config.balanceAt?2:1,matchTimingAt:config.matchTimingAt,squadContractsAt:config.squadContractsAt},fixture:f,
+            const work=settleDeviceGame({db,teamStyles,active:{...active,formFrom:config.formFrom,positionVersion:f.kickoff>=config.positionsAt?2:1,balanceVersion:f.kickoff>=config.balanceAt?2:1,matchTimingAt:config.matchTimingAt,squadContractsAt:config.squadContractsAt},fixture:f,
               uid:activeUid(),tab,now,cards,starters:config.starterIds,randomUpgradeAt:config.randomUpgradeAt,
               cache:{scope:scope(),inputs},owns,
               observed:noticed.get(active.id+'/'+f.id),loadDetails,onHeld:until=>{heldUntil=until+Math.floor(Math.random()*325);},
