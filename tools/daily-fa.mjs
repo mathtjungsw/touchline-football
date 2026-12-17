@@ -1,7 +1,7 @@
 import {randomInt} from 'node:crypto';
 import {FieldValue} from 'firebase-admin/firestore';
 import {availableCards} from '../src/catalog.js';
-import {calendar,faDay,faOpen} from '../src/fa.js';
+import {calendar,faDay,faOpen,faClose} from '../src/fa.js';
 import {versionFor} from './device-games.mjs';
 
 export async function launchFA(db,now=Date.now()){
@@ -9,7 +9,7 @@ export async function launchFA(db,now=Date.now()){
   const settings=(await config.get()).data();
   if(settings.dailyFA)return settings.dailyFA;
   if(!settings.deviceGames || settings.catalogRelease!=='cards-2017-18')throw Error('리그 설정 확인 필요');
-  if(now<faOpen(first)||now>=faOpen(first)+14*3600000)throw Error('경매 개장 시간 확인 필요');
+  if(now<faOpen(first)||now>=faClose(first))throw Error('경매 개장 시간 확인 필요');
   const draw=calendar(availableCards(settings),first,365,()=>randomInt(4294967296)/4294967296);
   const dailyFA={first,last:first+draw.length-1};
   await db.runTransaction(async tx=>{
@@ -36,7 +36,7 @@ export async function launchFA(db,now=Date.now()){
 // Backstop for winners who are offline at closing. The browser and scheduled
 // runner compete for the same immutable high bid and close receipt.
 export async function finalizeDailyFA(db,config,now){
-  const today=faDay(now),day=now>=faOpen(today)+14*3600000?today:today-1;
+  const today=faDay(now),day=now>=faClose(today)?today:today-1;
   if(day<config.dailyFA.first)return;
   const ref=db.doc('faDays/'+day);
   await db.runTransaction(async tx=>{

@@ -1,7 +1,18 @@
+import {calendar,faDay,auctionHours,bidCheck} from '../src/fa.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cupSlots,caps,draw,gateChange,ticket,attendance,prizes,starList,costs} from '../src/circuit.js';
 import {newOnlineSeason,planRegularRound,previewRegularSchedule} from '../src/league.js';
+test('FA closes at 15:00 KST from 2026-12-18 without changing the previous day',()=>{
+  const pool=Array.from({length:20},(_,i)=>({tier:'S',id:String(i),overall:87,nameKo:'선수'+i}));
+  const [today,next]=calendar(pool,faDay(Date.UTC(2026,11,17)),2,()=>0);
+  assert.equal(auctionHours(today),'08:00~22:00');
+  assert.equal(auctionHours(next),'08:00~15:00');
+  assert.equal(next.show,today.opens);
+  assert.equal(next.closes,Date.parse('2026-12-18T15:00:00+09:00'));
+  for(const time of [next.opens,next.closes-1])bidCheck(next,time,next.min,500,false,0);
+  for(const time of [next.opens-1,next.closes])assert.throws(()=>bidCheck(next,time,next.min,500,false,0),/15:00/);
+});
 test('stadium capacity, price and star overlap',()=>{
   assert.equal(costs.reduce((a,b)=>a+b),1200);
   caps.forEach((p,i)=>assert.equal(ticket(i*5000),p));

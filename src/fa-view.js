@@ -1,6 +1,6 @@
 import {POSITION_DETAIL,positionsOf,positionText,lineupRating} from './player-positions.js';
 import {spendable,condition,FAILURE_LIMIT} from './economy.js';
-import {bidCheck,dailyHold,left} from './fa.js';
+import {auctionHours,bidCheck,dailyHold,left} from './fa.js';
 import {cardSeason} from './catalog.js';
 import {growthAt,cardEnhancement,improveCard} from './training.js';
 export function listingCard(base,s,dataset){
@@ -39,7 +39,7 @@ export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadC
  function renderRound(r,preview){
    if(!r)return '';
    const hold=dailyHold(money()),mine=hold?.day===r.day&&hold.token===r.token,closed=now()>=r.closes,early=now()<r.opens;
-   return '<article class="fa-lot '+(preview?'fa-next':'')+'"><div class="tl-split"><strong>'+(preview?'내일의 경매':early?'오늘 08시 개장':closed?'경매 종료':'오늘의 경매')+'</strong><small>'+(early?'':closed?'22시 마감':'마감까지 '+duration(r.closes))+'</small></div>'+inspect('day-'+r.day,r.card,r.rating)+
+   return '<article class="fa-lot '+(preview?'fa-next':'')+'"><div class="tl-split"><strong>'+(preview?'내일의 경매':early?'오늘 08시 개장':closed?'경매 종료':'오늘의 경매')+'</strong><small>'+(early?auctionHours(r):closed?auctionHours(r).slice(-5)+' 마감':'마감까지 '+duration(r.closes))+'</small></div>'+inspect('day-'+r.day,r.card,r.rating)+
      '<div class="fa-quote" aria-live="polite">'+quote(r)+'</div>'+
      (early||preview||closed?'':btn('bid',own(r.card)?'보유 중':mine?'증액하기':'입찰하기','',true,own(r.card)))+'</article>';
  }
@@ -92,7 +92,7 @@ export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadC
      [['today','오늘의 경매'],['sales','이적시장'],['mine','내 거래']].map(([k,n])=>btn(k,n,'',tab===k)).join('')+'</div>'+
      (alert||f.error?'<p class="tl-status" role="status">'+e(alert||f.error)+'</p>':'')+
      (tab==='today'?(renderRound(f.today,false)||'<p>경매 일정을 준비하고 있습니다.</p>')+renderRound(f.tomorrow,true)+
-       '<p class="tl-quiet">매일 08~22시 · 공개 최고가 · 입찰 후 감액 및 취소 불가</p>':
+       '<p class="tl-quiet">'+(f.today?'오늘 '+auctionHours(f.today)+' · ':'')+'한국 시간 · 공개 최고가 · 입찰 후 감액 및 취소 불가</p>':
       tab==='sales'?btn('list','내 선수 판매 등록','',true)+'<div class="fa-filters"><input placeholder="선수명" aria-label="선수명" id="fa-search" value="'+e(filter)+'"><input type="number" min="1" placeholder="최대 가격 (P)" aria-label="최대 가격" id="fa-limit" value="'+e(ceiling)+'"><select aria-label="포지션" id="fa-role">'+options(['전체 포지션','GK','DF','MF','FW','CB','LB','RB','CM','DM','AM','LW','RW','ST'],role)+'</select><select aria-label="등급" id="fa-tier">'+options(['전체 등급','S','A','B','C'],tier)+'</select><select aria-label="정렬" id="fa-sort">'+options(['최신순','낮은 가격','높은 가격','종합순'],sort)+'</select></div><div id="fa-stock"></div>':
        last+(dailyHold(money())?'<p>경매 보류 '+price(dailyHold(money()).amount)+'</p>':'')+'<h3>판매 중</h3>'+(current||'<p>등록된 선수가 없습니다.</p>')+
        '<h3>최근 거래와 경매</h3>'+(history||[]).map(s=>'<p>'+e(cardName(s.card))+' · '+e(s.day?(s.result||(s.high?'낙찰 확인 중':'유찰')):s.status==='sold'?(s.buyer===store.uid?'영입':'판매'):'등록 종료')+' · '+price(s.amount||s.high)+'<br><small>'+dateTime(s.closes||s.ended.toMillis())+'</small></p>').join('')+btn('legacy','이전 시장 기록'));
