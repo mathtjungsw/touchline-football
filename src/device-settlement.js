@@ -76,6 +76,7 @@ export async function settleDeviceGame({db,active,fixture,uid,tab,now,cards,star
   }
 }
 
+import {gateChange} from './circuit.js';
 async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLineup,loadDetails,growth,observed,root,ref,lock,lease,extend,cache,owns,teamStyles}){
   const teams=[fixture.home,fixture.away];
   const prepared=await Promise.all(teams.map(async id=>{
@@ -132,18 +133,20 @@ async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLi
       generation:lease.generation,versions:prepared.map(p=>p.version),loans:{home:input.home.loans,away:input.away.loans},
       sequence:prepared.map(p=>p.seq+1)};
     const stats=contributions(match);
-    tx.set(ref,{...match,stats});
+    const seats=s.circuit?(await tx.get(doc(db,'grounds',fixture.home))).data():null;
+    const update=gateChange(s,fixture,match,cards,seats);
+    tx.set(ref,{...match,stats,...(s.circuit?{gateFee:update.gates[fixture.id].fee}:{})});
     const {homeGoals,awayGoals,kicks}=match;
     tx.set(doc(root,'scores',fixture.id),{home:fixture.home,away:fixture.away,kickoff:fixture.kickoff,
       broadcastAt,homeGoals,awayGoals,...(kicks?{kicks}:{}),stats,
       ...(match.ratings?{tacticalVersion:2,ratings:match.ratings}:{}),settledAt:serverTimestamp()});
-    teams.forEach((id,i)=>{
+    if(!fixture.cup)teams.forEach((id,i)=>{
       const row=matchReceipt(match,id,prepared[i].seq+1,active.id,fixture.id,prepared[i].contractIds);
       tx.set(book(db,id),{seq:row.seq,sid:active.id,mid:fixture.id});
       tx.set(ledger(db,id,row.seq),row);
     });
     tabs.forEach((t,i)=>tx.set(t,{p:(table[i].data()?.p||0)+1,lastMatch:fixture.id}));
-    tx.update(root,{...regularResultUpdate(s,fixture),pending:s.pending-1,lastSavedMatch:fixture.id,scoreIds:[...(s.scoreIds||[]),fixture.id]});
+    tx.update(root,{...update,...regularResultUpdate(s,fixture),pending:s.pending-1,lastSavedMatch:fixture.id,scoreIds:[...(s.scoreIds||[]),fixture.id]});
     return true;
   });
 }
@@ -205,7 +208,8 @@ export async function collectGameCredits(db,uid,now,knownHead,cards) {
       }
       const match=(await tx.get(doc(db,'seasons',row.sid,'results',row.mid))).data();
       const id=row.sid+'-'+row.mid;
-      const entry=walletEntry(w,id,Math.floor(now()),'match','경기 보상',matchPoints(match,uid));
+      const base=matchPoints(match,uid);
+      const entry=walletEntry(w,id,Math.floor(now()),'match','경기 보상',base+(match.gateFee===undefined?0:(base===12?2:0)+(match.home===uid?match.gateFee:0)));
       w.paidGameSeq=next;w.ledger=w.ledger.slice(0,20);
       tx.set(account,w);tx.set(doc(account,'ledger',id),entry);
       return next>=head;

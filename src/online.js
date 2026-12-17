@@ -1,3 +1,4 @@
+import {groundInfo,expand,receiveIncome} from './ground.js';
 import {tracking} from './attendance.js';
 import {faClient,transactFA} from './fa-store.js';
 import {visibleSquad} from './fa.js';
@@ -248,7 +249,12 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
   let seasonConfirmed=false,resultsReady=false,syncGeneration=0,syncTimer,syncFailures=0;
   const noticed=new Map();
   let group,heldUntil=0;
+  let incomeBusy=false,incomeRetry=0;
   function credits(force=false) {
+    if(season?.circuit && profile && activeUid() && !incomeBusy && performance.now()>incomeRetry){
+      incomeBusy=true;incomeRetry=performance.now()+4000;
+      void receiveIncome(db,activeUid(),season,now).catch(e=>{incomeRetry=performance.now()+30000;failed(e);}).finally(()=>{incomeBusy=false;});
+    }
     const uid=activeUid();
     if(!uid || !profile || !config?.deviceGames)return;
     if(creditWork)return creditWork;
@@ -576,6 +582,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     if(canRoll())return true;
     if (season.closedAt) return false;
     if (now()>=decemberPreparationAt && needsDecemberUpgrade(season)) return true;
+    if(season.circuit && season.pending)return false;
     if (season.format>=2) return (season.phase==='regular' && !season.regularEnd && roundDrawTime(season,regularSlot(season,members))<=now()) ||
       (phaseDue(season,now()) && season.fixtures.every(game=>game.cancelled || matchState(game,resultMap[game.id],now())==='past'));
     return season.rolling && season.published<season.rounds && season.nextAt<=now();
@@ -918,7 +925,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
         return {season:initial,registered,changed:true};
       }
       if (currentSeason.format>=2) {
-        if (currentSeason.closedAt) return null;
+        if (currentSeason.closedAt || (currentSeason.circuit&&currentSeason.pending)) return null;
         const time = now();
         let change;
         if(time>=decemberPreparationAt && needsDecemberUpgrade(currentSeason)){
@@ -929,7 +936,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
           change=advancePlayoff(currentSeason,currentTeams(currentSeason,registered),resultMap,time);
         }
         if (!change) return null;
-        for (const game of change.roundFixtures || []) tx.set(ref(id,'fixtures',game.id),game);
+        for (const game of change.roundFixtures || []) if(!game.cup)tx.set(ref(id,'fixtures',game.id),game);
         tx.update(path,change);
         return {season:{...currentSeason,...change},registered,changed:true};
       }
@@ -1237,7 +1244,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
         return quote;
       }));
     },
-    online:true,refreshGameCredits:()=>credits(),get uid() { return activeUid(); },now,clock:now,scheduleDue,
+    online:true,ground:()=>groundInfo(db,activeUid()),expand:level=>expand(db,activeUid(),level,now),refreshGameCredits:()=>credits(),get uid() { return activeUid(); },now,clock:now,scheduleDue,
     async login() {
       await setPersistence(auth,browserLocalPersistence);
       if (emulator) await signInAnonymously(auth);
@@ -1387,7 +1394,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
         const current=season,final=resultMap.p2m1,teams=currentTeams(current,members),entryAt=nextSeasonOpening(current,final);
         const prizes=config.seasonPrizesFrom && current.number>=config.seasonPrizesFrom &&
           current.fixtures.every(f=>f.cancelled || resultMap[f.id]) ? seasonPrizes(current,resultMap,now(),config.rankedPacksFrom) : undefined;
-        await rollDeviceSeason({db,season:current,final,teams,now,prizes,tableFormat:config.nextTableFormat,movementVersion:config.nextMovementVersion,tacticalVersion:config.nextTacticalVersion,carry:async()=>{
+        await rollDeviceSeason({db,season:current,results:resultMap,final,teams,now,prizes,tableFormat:config.nextTableFormat,movementVersion:config.nextMovementVersion,tacticalVersion:config.nextTacticalVersion,carry:async()=>{
           const carried=await Promise.all(teamsFor(members,Infinity).map(async team=>{
             const chosen=await lineupEntryAt(current,team,entryAt);
             return chosen.source==='default' ? null : [team.id,{at:chosen.at,lineup:chosen.lineup}];

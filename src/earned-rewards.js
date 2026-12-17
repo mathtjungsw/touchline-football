@@ -1,6 +1,6 @@
 import {LIVE_MS,matchState} from './game.js';
 
-export const isMatchReward=id=>/^m-s\d+-[rp]\d+m\d+$/.test(id);
+export const isMatchReward=id=>/^m-s\d+-[rpc]\d+m\d+$/.test(id);
 export const isQuizReward=id=>/^q-\d+-[0-4]$/.test(id);
 export const isSupportReward=id=>/^b-s\d+-[12]$/.test(id);
 export const isEarnedReward=id=>isMatchReward(id) || isQuizReward(id) || isSupportReward(id);

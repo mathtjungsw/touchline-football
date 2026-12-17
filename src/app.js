@@ -13,6 +13,8 @@ import {MENTALITIES,PASS_STYLES,TEAM_INSTRUCTIONS,teamInstructions} from './coac
 import {resetShape} from './game.js';
 import {shapeName,shapeInfo,adjacentCell,gridSlot,gridRoles,cellCode,upgradeGrid,PRESETS} from './grid.js';
 import {cellName,cellSlot,FORMATIONS,legalCells,LEGACY_FORMATIONS,lineupSlots,moveLineupSlot,rolesAt} from './formation.js';
+import {stage} from './circuit.js';
+import {cupView,gateText,groundView} from './circuit-view.js';
 import {bracketRounds,HOME_AWAY_LIMIT,nextSeasonOpening,playoffName,seasonTitleWinners} from './league.js';
 import {createLocalStore, packOptions} from './local.js';
 import {createOnlineStore, onlineEnabled} from './online.js';
@@ -76,7 +78,7 @@ const ownFixtures = (season=state.season) => season?.fixtures.filter(f=>f.home==
 const nextOwn = () => ownFixtures().find(f=>!f.cancelled && f.kickoff>store.clock());
 const ownRest = season => (season?.byeSlots || []).filter(rest=>rest.id===store.uid);
 const gameWord = {scheduled:'예정',pending:'처리 대기',live:'경기 중',past:'종료',cancelled:'취소'};
-const roundName = fixture=>fixture.playoff ? '플레이오프 '+playoffName[fixture.playoff] : fixture.round+'라운드';
+const roundName = fixture=>fixture.cup?"컵 "+stage(fixture.playoff):fixture.playoff ? '플레이오프 '+playoffName[fixture.playoff] : fixture.round+'라운드';
 const same = (a,b) => JSON.stringify(a)===JSON.stringify(b);
 const refreshRouteKey=()=> 'touchline:refresh:'+location.pathname+':'+store.uid;
 function pageAfterRefresh() {
@@ -87,7 +89,7 @@ function pageAfterRefresh() {
     if(saved.page==='more' ? !matchMedia('(max-width:720px), (max-height:540px) and (pointer:coarse)').matches :
       q('.tl-nav [data-view="'+saved.page+'"]')?.hidden!==false)return 'lineup';
     if(['quests','inventory'].includes(saved.packTab))state.packTab=saved.packTab;
-    if(['regular','playoffs','leaders'].includes(saved.leagueTab))state.leagueTab=saved.leagueTab;
+    if(['regular','playoffs','leaders','cup'].includes(saved.leagueTab))state.leagueTab=saved.leagueTab;
     return saved.page;
   } catch {return 'lineup';}
 }
@@ -302,7 +304,7 @@ function renderFixture(panel=q('#tl-next-fixture')) {
   entry.dataset.target=active?'watch':'manager-report';entry.dataset.id=f.id;entry.dataset.phase=phase;
   const note=phase==='live'?'실시간 경기 보기 ›':phase==='pending'?'정산 상태 보기 ›':'상대 분석 ›';
   const info=phase==='live'?entryScore(f,now):phase==='pending'?(q('#tl-system-message').textContent||'경기 결과 저장 대기'):dateTime(f.kickoff);
-  entry.innerHTML='<span class="tl-entry-info">'+(phase==='live'?'● 생중계':phase==='pending'?'경기 정산':'다음 경기')+' · '+(home?'홈':'원정')+'</span><strong>'+escape(phase==='live'?teamName(state.season,f.home)+' 대 '+teamName(state.season,f.away):opponent)+' <span>'+escape(info)+'</span></strong><b>'+note+'</b>';
+  entry.innerHTML='<span class="tl-entry-info">'+(phase==='live'?'● 생중계':phase==='pending'?'경기 정산':f.cup?roundName(f):'다음 경기')+' · '+(home?'홈':'원정')+'</span><strong>'+escape(phase==='live'?teamName(state.season,f.home)+' 대 '+teamName(state.season,f.away):opponent)+' <span>'+escape(info)+'</span></strong><b>'+note+'</b>';
   const h2h=headToHead(state.season,state.results,store.uid,opponentId,now);
   const meeting=h2h.latest?'이번 시즌 정규 맞대결 '+h2h.w+'승 '+h2h.d+'무 '+h2h.l+'패':'이번 시즌 정규 맞대결 기록 없음';
   const latest=h2h.latest?'<button type="button" class="tl-btn tl-score-link" data-action="watch" data-id="'+escape(h2h.latest.id)+
@@ -371,6 +373,28 @@ function upgradeTotals(card){
   return raised.length?'<span class="tl-upgrade-totals"><strong>누적 강화</strong><span>'+
     raised.map(([key,gain])=>'<span>'+escape(dataset.ratingLabelsKo[key])+' +'+gain+'</span>').join('')+'</span></span>':'';
 }
+function fitLineup(){
+  const pitch=q('#tl-formation');
+  if(!root.hasAttribute('data-phone')||pitch.classList.contains('tl-grid-edit')||!pitch.clientHeight)return;
+  const used=[];
+  for(const node of pitch.querySelectorAll('.tl-token')){
+    node.style.translate='';
+    const w=node.offsetWidth,h=node.offsetHeight;
+    const x=node.offsetLeft-w/2,y=node.offsetTop-h/2;
+    let best=null;
+    for(const dy of [0,-1,1,-2,2])for(const dx of [0,-1,1,-2,2]){
+      const l=Math.max(1,Math.min(pitch.clientWidth-w-1,x+dx*w/2));
+      const t=Math.max(1,Math.min(pitch.clientHeight-h-1,y+dy*h/2));
+      const overlap=used.reduce((v,r)=>v+Math.max(0,Math.min(l+w,r.l+r.w)-Math.max(l,r.l))*Math.max(0,Math.min(t+h,r.t+r.h)-Math.max(t,r.t)),0);
+      const score=overlap*50+Math.hypot(l-x,t-y);
+      if(!best||score<best.score)best={l,t,w,h,score};
+    }
+    used.push(best);node.style.translate=(best.l-x)+'px '+(best.t-y)+'px';
+  }
+}
+const pitchObserver=new ResizeObserver(()=>requestAnimationFrame(fitLineup));
+pitchObserver.observe(q('#tl-formation'));
+
 function formationHeight(spots,withBadges=false) {
   const rows=[...new Set(spots.map(slot=>slot.y))].sort((a,b)=>a-b);
   const gap=Math.min(1,...rows.slice(1).map((y,i)=>y-rows[i]));
@@ -515,6 +539,7 @@ function renderLineup() {
       (badge?'<span aria-hidden="true" class="tl-contract-badge" data-final="'+(remaining<=1)+'" data-left="'+(slot.x>.8)+'">'+badge+'</span>':'')+
       tokenDetails(playerName,role,meta)+'</button>';
   }).join('');
+  fitLineup();
   const channel=q('#tl-formation').dataset.channel;
   qa('#tl-players .tl-token').forEach((token,i)=>{
     const x=formSlots[i].x;
@@ -1551,6 +1576,11 @@ function renderLeague() {
   q('#tl-round-resume').hidden=!resumeAt;
   if(resumeAt)q('#tl-round-resume').textContent='경기 일시 중단 · 다음 라운드 '+dateTime(resumeAt)+' 재개';
   const hasPlayoffs = season?.format>=2;
+  const showCup=!!season?.circuit&&state.leagueTab==='cup';
+  q('[data-action=cup]').hidden=!season?.circuit;
+  q('[data-action=cup]').setAttribute('aria-pressed',String(showCup));
+  q('#tl-cup').hidden=!showCup;
+  if(showCup)q('#tl-cup').innerHTML=cupView(season,store.uid,results,now,id=>escape(teamName(season,id)),dateTime);
   const showPlayoffs = hasPlayoffs && state.leagueTab==='playoffs';
   const showLeaders = !!season && state.leagueTab==='leaders';
   const opensAt=archived ? null : nextSeasonOpening(season,results.p2m1);
@@ -1568,13 +1598,13 @@ function renderLeague() {
     format.textContent='개막 참가 구단은 상대마다 홈 '+perVenue+'경기·원정 '+perVenue+'경기를 치릅니다.';
   }
   q('#tl-league-tabs').hidden=!season;
-  q('#tl-regular').hidden=showPlayoffs || showLeaders;
+  q('#tl-regular').hidden=showCup || showPlayoffs || showLeaders;
   const preview=q('#tl-phone-league-fixture');
-  preview.hidden=archived || showPlayoffs || showLeaders;
+  preview.hidden=showCup || archived || showPlayoffs || showLeaders;
   if (root.hasAttribute('data-phone') && !preview.hidden) renderFixture(preview);
   q('#tl-playoffs').hidden=!showPlayoffs;
   q('#tl-player-leaders').hidden=!showLeaders;
-  q('[data-action=regular]').setAttribute('aria-pressed',String(!showPlayoffs && !showLeaders));
+  q('[data-action=regular]').setAttribute('aria-pressed',String(!showCup && !showPlayoffs && !showLeaders));
   q('[data-action=playoffs]').hidden=!hasPlayoffs;
   q('[data-action=playoffs]').setAttribute('aria-pressed',String(!!showPlayoffs));
   q('[data-action=leaders]').setAttribute('aria-pressed',String(showLeaders));
@@ -1609,12 +1639,12 @@ function renderLeague() {
     const reward=prize?'<small class="tl-rank-pack">'+
       (rank?.shared?'보상 시드 '+prize.rank+' · ':'')+rankedRewardText(prize)+'</small>':'';
     return '<tr'+(row.id===store.uid?' class="tl-own"':'')+'><td>'+row.rank+'</td><td>'+(archived?escape(row.name):clubButton(row.id,row.name))+
-      titleBadge(row.id,currentWinners)+badge+reward+'</td><td>'+row.p+'</td><td>'+row.w+'</td><td>'+row.d+'</td><td>'+row.l+'</td><td>'+row.pts+'</td></tr>';
+      titleBadge(row.id,currentWinners)+(season.circuit?.titles[row.id]?' 🏆'+season.circuit.titles[row.id]:'')+badge+reward+'</td><td>'+row.p+'</td><td>'+row.w+'</td><td>'+row.d+'</td><td>'+row.l+'</td><td>'+row.pts+'</td></tr>';
   }).join('');
   const schedulePreview=season.schedulePreview;
   const confirmed=entry=>!schedulePreview || entry.round<=season.published;
   const asPreview=entry=>({...entry,projected:true});
-  const fixtures=season.fixtures.filter(f=>!f.playoff && confirmed(f)).concat(schedulePreview?.fixtures.map(asPreview) || []);
+  const fixtures=season.fixtures.filter(f=>f.cup?season.byMatch[f.id]:!f.playoff && confirmed(f)).concat(schedulePreview?.fixtures.map(asPreview) || []);
   const rests=(season.byeSlots || []).filter(confirmed).concat(schedulePreview?.byeSlots.map(asPreview) || []);
   const isOwn=entry=>store.uid===entry.home || store.uid===entry.away;
   const own=fixtures.filter(isOwn);
@@ -1656,7 +1686,7 @@ function renderLeague() {
         '<button type="button" class="tl-btn" data-action="watch" data-id="'+f.id+'">'+(gameStatus==='live'?'관전':'상태 보기')+'</button>' :
         '<span class="tl-pill tl-neutral">'+(f.projected?'예정 대진':gameWord[gameStatus])+'</span>';
     return '<div class="tl-fixture-line">'+date+'<span>'+
-      escape(opponent)+(venue?' <small class="tl-quiet tl-fixture-venue">'+venue+'</small>':'')+'</span>'+action+'</div>';
+      (f.cup?'<small>컵 '+stage(f.playoff)+'</small><br>':'')+escape(opponent)+(venue?' <small class="tl-quiet tl-fixture-venue">'+venue+'</small>':'')+'</span>'+action+'</div>';
   }).join('');
   if(focused)q('#'+focused)?.focus({preventScroll:true});
   clubView.refresh();
@@ -1671,6 +1701,7 @@ function updateMatchPanel() {
     fixtures.findLast(f=>matchState(f,results[f.id],now)==='past') || fixtures.find(f=>!f.cancelled && f.kickoff>now);
   const fixture=season?.fixtures.find(f=>f.id===state.match?.id) || byTime(ownFixtures(season)) || byTime(season?.fixtures || []);
   let result=results[fixture?.id];
+  q('#tl-gate').textContent=gateText(season,fixture,store.uid,now);
   const replayKey=store.uid+'/'+season?.id+'/'+fixture?.id;
   if(result && !result.homeLineup && loadedReplay?.key===replayKey)result=loadedReplay.data;
   const phase=fixture && matchState(fixture,result,now);
@@ -1733,6 +1764,12 @@ function draw() {
   faView.render();
   refreshManagerReport();
   if(state.club&&state.page!=='league')clubView.refresh();
+}
+async function showGround(){
+  const s=state.season;
+  if(!s?.circuit||!store.ground)return openDialog('경기장 관리','<p>다음 온라인 시즌부터 5,000석 구장에서 시작합니다. 홈 관중 수익과 대회 상금도 함께 열립니다.</p>');
+  const g=await store.ground();
+  openDialog('경기장 관리',groundView(s,store.uid,g.level,state.economy?.wallet,store.clock(),id=>escape(teamName(s,id)),dateTime));
 }
 function openDialog(title,html) {
   if (q('#tl-overlay').hidden) {
@@ -2377,7 +2414,15 @@ root.addEventListener('click',event=>{
       break;
     case 'moment':viewer.moment(Number(button.dataset.at),Number(button.dataset.start));break;
     case 'watch': openFixture(id,state.page==='league' && !!state.archive); break;
-    case 'regular': case 'playoffs': case 'leaders':
+    case 'ground':void perform(showGround);break;
+    case 'expand-ground':{
+      const level=Number(id);
+      if(confirm((level+1)+'단계로 증축할까요? 저장 후 첫 홈경기부터 적용됩니다.'))void perform(async()=>{
+        await store.expand(level);await showGround();
+      });
+      break;
+    }
+    case 'cup': case 'regular': case 'playoffs': case 'leaders':
       if (state.leagueTab===action) break;
       phone.beforeTab();
       state.leagueTab=action;

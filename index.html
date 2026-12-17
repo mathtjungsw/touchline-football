@@ -55,9 +55,10 @@
         </div>
       </section>
       <section data-page="lineup" hidden>
-        <aside id="tl-brief" hidden></aside>
+        <details class="tl-fold"><summary>최근 경기 · 상대 전적 · 경매</summary><aside id="tl-brief" hidden></aside>
         <button id="tl-fa-preview" class="tl-btn" type="button" data-action="fa" data-fa="enter" hidden></button>
-        <button class="tl-phone-only tl-next-strip" type="button" data-action="day-entry" id="tl-phone-fixture"></button><div id="tl-phone-meeting" class="tl-phone-only"></div>
+        <div id="tl-phone-meeting" class="tl-phone-only"></div></details>
+        <button class="tl-phone-only tl-next-strip" type="button" data-action="day-entry" id="tl-phone-fixture"></button>
         <div class="tl-pagehead">
           <div><p class="tl-context" id="tl-lineup-context"></p><h1>경기 준비</h1></div>
           <div class="tl-head-actions"><button class="tl-btn" type="button" data-action="auto-lineup">자동 라인업</button><button class="tl-btn tl-primary" type="button" data-action="submit">라인업 제출</button></div>
@@ -201,6 +202,7 @@
       </section>
       <section data-page="economy" hidden>
         <div class="tl-pagehead"><div><h1>지갑·FA 시장</h1><p class="tl-quiet">구단 포인트와 선수 영입 내역을 확인하세요.</p></div></div>
+        <button class="tl-btn" data-action="ground">경기장 관리</button>
         <section class="tl-panel tl-money-panel" id="tl-money"></section>
       </section>
       <section data-page="training" hidden>
@@ -269,6 +271,7 @@
         </section>
         <div class="tl-chips tl-league-tabs" id="tl-league-tabs" aria-label="시즌 구분" hidden>
           <button type="button" class="tl-btn" data-action="regular" aria-pressed="true">정규 시즌</button>
+          <button type="button" class="tl-btn" data-action="cup" aria-pressed="false" hidden>컵대회</button>
           <button type="button" class="tl-btn" data-action="playoffs" aria-pressed="false">플레이오프 대진표</button>
           <button type="button" class="tl-btn" data-action="leaders" aria-pressed="false">개인 순위</button>
         </div>
@@ -283,6 +286,7 @@
             <div id="tl-schedule"></div>
           </section>
         </div>
+        <section class="tl-panel" id="tl-cup" hidden></section>
         <section class="tl-panel" id="tl-playoffs" aria-label="플레이오프 대진표" hidden></section>
         <div id="tl-season-prize-banner" class="tl-panel" hidden></div>
         <section id="tl-player-leaders" aria-label="시즌 개인 순위" hidden>
@@ -315,7 +319,7 @@
       </section>
       <section data-page="match" hidden>
         <div class="tl-pagehead">
-          <div><p class="tl-context" id="tl-match-context"></p><h1>경기실</h1></div>
+          <div><p class="tl-context" id="tl-match-context"></p><h1>경기실</h1><small id="tl-gate"></small></div>
           <button class="tl-btn" type="button" data-view="league">경기 일정</button>
         </div>
         <div id="tl-match-empty" class="tl-panel tl-empty" hidden></div>
@@ -369,6 +373,7 @@
       <section data-page="more" hidden><div class="tl-pagehead"><h1>더보기</h1></div>
         <p id="tl-attendance" role="status" class="tl-quiet" hidden></p>
         <div class="tl-more-menu">
+          <button class="tl-btn" data-action="ground">경기장 관리</button>
           <button class="tl-btn" type="button" id="tl-install">터치라인 설치</button>
           <p class="tl-quiet" id="tl-install-help" role="status" hidden></p>
           <button class="tl-btn" type="button" data-phone-page="economy">지갑·포인트 내역</button>

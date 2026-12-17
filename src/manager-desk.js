@@ -102,7 +102,8 @@ export function managerDesk({root,store,state,cards,ownCard,openDialog,closeDial
     for(const row of rows){
       const match=results[row.id];total[row.outcome]++;
       if(rights.has('m-'+season.id+'-'+row.id))packs++;
-      const value=matchPoints(match,uid);points+=value;
+      const gate=season.gates?.[row.id];
+      const value=matchPoints(match,uid)+(gate?((row.home?gate.fee:0)+(gate.w===uid?2:0)):0);points+=value;
       if(!store.online||wallet?.ledger?.some(r=>r.id===season.id+'-'+row.id&&r.kind==='match'))credited+=value;
       for(const c of contributions(match)){
         if(c.side!==(row.home?0:1)||!['goals','assists'].includes(c.stat))continue;

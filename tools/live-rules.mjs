@@ -20,4 +20,11 @@ cut('      allow create: if member() && validFirst','      match /fixtures/{mid}
 cut('      match /leases/{mid}', '      match /deviceControl/lease', '      match /leases/{mid} { allow get: if member(); }\n');
 cut('        function validReplay(c)', '      match /table/{uid}', '        allow read: if member();\n      }\n');
 cut('    function lease(sid,mid)', '\n');
+cut('      match /economyQueue/{mid}', '      match /deviceControl/lease');
+// Archived tables and old schedules are read-only. The live league uses format 3.
+cut('      function completeCount(', '      function openingTeams');
+cut("          (sid!='s1' || old.firstKickoff", "          changes(['published'", "          old.format==3 && (old.published==0 ? at>=old.nextAt : at==old.nextAt) &&\n");
+cut('          (old.format==3 ? opponentAccounting', '          c.counts.diff', '          opponentAccounting(c,old,at) &&\n');
+cut('        function increment(mid)', '\n      }', '        allow get: if member();');
+cut("            (f.get('playoff',0)>0 || season.get('tableFormat'", '\n        }', "            season.get('tableFormat',1)==2;");
 fs.writeFileSync('firestore.live.rules',rules);

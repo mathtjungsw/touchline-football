@@ -71,6 +71,7 @@ export function playerLeaders(season,results,now,limit=5) {
     players.get(key)[stat]++;
   }
   for (const fixture of season?.fixtures || []) {
+    if(fixture.cup)continue;
     const result=results[fixture.id];
     if (matchState(fixture,result,now)!=='past') continue;
     for (const {side,playerId,stat} of contributions(result)) {

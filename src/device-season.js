@@ -1,3 +1,5 @@
+import {circuit} from './circuit.js';
+import {receiveIncome} from './ground.js';
 import {nextMembers,retainedLineups,tracking} from './attendance.js';
 import {collection,doc,serverTimestamp} from 'firebase/firestore';
 import {measured} from './firestore-usage.js';
@@ -8,7 +10,7 @@ import {blankWallet,condition,seasonPoints,walletEntry} from './economy.js';
 import {rankedPackIds,seasonPrizes,supportPackIds} from './season-prizes.js';
 import {addGrowthStamp} from './training.js';
 
-export async function rollDeviceSeason({db,season,final,teams,carry,now,prizes,tableFormat=2,movementVersion=2,tacticalVersion}) {
+export async function rollDeviceSeason({db,season,results={},final,teams,carry,now,prizes,tableFormat=2,movementVersion=2,tacticalVersion}) {
   const opens=nextSeasonOpening(season,final),end=seasonCompletedAt(season,final);
   if(opens===null || end>now()) return false;
   const roster=teams.map(({id,name,owner,joinedAt,lineup})=>({id,name,owner,joinedAt,lineup}));
@@ -24,6 +26,7 @@ export async function rollDeviceSeason({db,season,final,teams,carry,now,prizes,t
       const [registered,visited]=await Promise.all([tx.get(roster),tx.get(doc(db,'seasonVisits',season.id))]);
       const before=registered.data().members;
       const kept=nextMembers(before,visited.data()||{},end);
+      if(next.number>=config.data().cupFrom)next.circuit=circuit(current.data(),Object.keys(kept),visited.data()||{},results);
       next.carriedLineups=retainedLineups(next.carriedLineups,kept);
       if(Object.keys(kept).length!==Object.keys(before).length)tx.set(roster,{members:kept});
     }
@@ -78,7 +81,8 @@ export async function archivedClub(db,uid,sid,now,prizesFrom=0,report=()=>{},ran
   const ranked=rankedPackIds(s,uid,rankedPacksFrom,now());
   if(!s.fixtures.some(f=>!f.cancelled && (f.home===uid || f.away===uid)))return ranked;
   const ids=s.fixtures.filter(f=>!f.cancelled && (f.home===uid || f.away===uid)).map(f=>'m-'+sid+'-'+f.id);
-  await runTransaction(db,async tx=>{
+  if(s.circuit)await receiveIncome(db,uid,s,now);
+  else await runTransaction(db,async tx=>{
     const receipt=doc(account,'ledger',sid);
     if((await tx.get(receipt)).exists())return;
     const [wallet,final]=await Promise.all([tx.get(account),tx.get(doc(root,'results','p2m1'))]);

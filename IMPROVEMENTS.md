@@ -12,6 +12,8 @@
 
 ## 반영 이력
 
+- 2026-12-17 · [일괄판매 정렬·시즌 선택 삭제, 모바일 선발 11명, 컵대회, 대회 상금·홈 수익·경기장 운영](DEVELOPMENT_PLAN.md#cup-ground-sale) · 화면 즉시, 대회와 재정 시즌 6부터
+
 - 2026-12-17 · [시즌 미접속 구단 참가 제외와 모바일 FA 시장 바로가기](DEVELOPMENT_PLAN.md#attendance-fa-nav) 적용
 
 - 2026-12-17 · [FA 경매·이적시장 선수 상세와 실시간 최고 입찰 구단 공개](DEVELOPMENT_PLAN.md#fa-card-leader) 적용

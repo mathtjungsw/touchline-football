@@ -8,6 +8,13 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
   const q=selector=>root.querySelector(selector);
   const money=()=>state.economy;
   const wallet=()=>money()?.wallet;
+  function payout(row){
+    if(row.kind==='stadium'&&Array.isArray(row.breakdown))return '<details><summary>지급 내역 보기</summary>'+row.breakdown.map((n,i)=>n?['정규 상금','컵 상금','플레이오프 상금','컵 경기 수익'][i]+' '+Number(n)+'P':'').filter(Boolean).join(' · ')+'</details>';
+    const s=state.season,id=row.id?.split('-')[1],g=s?.gates?.[id],f=s?.byMatch?.[id];
+    if(row.kind!=='match'||!g||!row.id.startsWith(s.id+'-'))return '';
+    const fee=f.home===store.uid?g.fee:0,bonus=g.w===store.uid?2:0;
+    return '<details><summary>경기 수익 보기</summary>기본 '+(row.delta-fee-bonus)+'P · 승리 '+bonus+'P · 입장 '+fee+'P</details>';
+  }
   const points=value=>value.toLocaleString('ko-KR')+'P';
   const selected=new Set(), receipts=new Map(), histories=new Map();
   let past,pastKey,pendingAccount,proposal,marketPending,visibleScope,selectionSource,lastTrade,toastTimer;
@@ -156,7 +163,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
             (bid?button('cancel-bid','입찰 취소',item.id,false,inactive):'')+'</div></article>';
         }).join('')+'</div>':'<p class="tl-quiet">첫 영입 회차를 준비 중입니다.</p>'))+
       '<h2>포인트 내역</h2>'+(ledger.length?'<div class="tl-money-ledger">'+ledger.slice(0,historyLimit).map(row=>
-        '<div class="tl-split"><span>'+escape(rowTitle(row))+'<small class="tl-quiet">'+dateTime(row.at)+' · 거래 후 '+points(row.available)+'</small>'+
+        '<div class="tl-split"><span>'+escape(rowTitle(row))+payout(row)+'<small class="tl-quiet">'+dateTime(row.at)+' · 거래 후 '+points(row.available)+'</small>'+
         (row.kind==='upgrade'?button('upgrade-detail','강화 결과',row.id):'')+
         (row.hasSale || row.sold?button('sale-detail','판매 카드 보기',row.id):'')+'</span><strong>'+
         (row.delta>0?'+':'')+points(row.delta)+'</strong></div>').join('')+
@@ -172,7 +179,9 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     clearTimeout(toastTimer);
     if(q('#tl-trade-note'))q('#tl-trade-note').hidden=true;
   }
-  function showSale(keys=[],visible,notice=''){
+  let saleBack;
+  const saleFields=['search','position','tier','sort','direction'];
+  function showSale(keys=[],visible,notice='',restore=false){
     if(!money())return;
     if(money().request?.status==='pending')return;
     const allowed=allowedSales();
@@ -182,15 +191,22 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     const saleFilter=(key,label)=>'<label class="tl-select">'+label+' <select id="tl-sale-'+key+'">'+q('#tl-roster-'+key).innerHTML+
       (key==='tier'?'<option value="BC">B·C 함께</option>':'')+'</select></label>';
     openDialog('선수 카드 일괄 판매',notice+'<input id="tl-sale-search" type="search" aria-label="선수 검색" placeholder="이름으로 찾기">'+
-      '<div class="tl-sell-filters">'+saleFilter('position','포지션')+saleFilter('season','시즌')+saleFilter('tier','등급')+'</div>'+
+      '<div class="tl-sell-filters">'+saleFilter('position','포지션')+saleFilter('tier','등급')+
+      '<label class="tl-select">정렬 <select id="tl-sale-sort">'+['종합','잔여 계약','판매가','강화 단계','티어','이름','포지션','시즌'].map((v,i)=>'<option value="'+i+'">'+v+'</option>').join('')+'</select></label>'+
+      '<label class="tl-select">방향 <select id="tl-sale-direction" aria-label="정렬 방향"><option value="1">오름차순</option><option value="-1">내림차순</option></select></label></div>'+
       '<div class="tl-sell-controls" role="group" aria-label="등급별 빠른 선택">'+
       button('sale-grade','C만','C')+button('sale-grade','B만','B')+button('sale-grade','B·C 함께','BC')+'</div>'+
       '<div class="tl-sell-controls">'+button('select-sale','결과 전체 선택')+button('clear-sale','선택 해제')+'</div>'+
       '<p class="tl-quiet">선발·훈련·즐겨찾기는 보호됩니다. S등급과 강화 선수는 직접 선택해 주세요.</p>'+
-      (visibleScope&&visibleScope.size<state.club.owned.length?button('show-all','선수단 필터 해제 후 전체 보기'):'')+
+      (visibleScope&&visibleScope.size<state.club.owned.length?button('show-all','선수단 검색 결과 안에서 판매 · 전체 보기'):'')+
       '<div id="tl-sale-list"></div><div class="tl-sale-foot"><p id="tl-sale-total" class="tl-status" role="status"></p>'+
       button('visible-only','보이는 선수만 남기기')+button('review-sale','선택한 카드 판매','',true)+'</div>');
+    if(restore&&saleBack)for(const k of saleFields)q('#tl-sale-'+k).value=saleBack[k];
     drawSale();
+    if(restore&&saleBack){
+      q('#tl-sale-list').scrollTop=saleBack.list;
+      q('#tl-sale-list').closest('#tl-dialog').scrollTop=saleBack.top;
+    }
   }
   async function reviewRemaining() {
     const user=owner(),trade=money().request;
@@ -209,10 +225,16 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
   function saleSearch(){
     const term=q('#tl-sale-search').value.trim().normalize('NFC');
     const tier=q('#tl-sale-tier').value;
-    const season=q('#tl-sale-season').value,position=q('#tl-sale-position').value;
+    const key=Number(q('#tl-sale-sort').value),dir=Number(q('#tl-sale-direction').value);
+    const position=q('#tl-sale-position').value;
     return state.club.owned.filter(id=>!visibleScope||visibleScope.has(id)).map(id=>cards.get(id)).filter(card=>
-      card&&card.nameKo.normalize('NFC').includes(term)&&matchesSaleGrade(card.tier,tier)&&(!season||cardSeason(card)===season)&&
-      matchesPosition(card,position));
+      card&&card.nameKo.normalize('NFC').includes(term)&&matchesSaleGrade(card.tier,tier)&&
+      matchesPosition(card,position)).map(c=>{
+        const p=condition(wallet(),c.id),rating=ownCard(c.id)?.overall,pos=positionText(c);
+        return {c,rating,value:[rating,p.remaining,SALE_PRICE[c.tier],p.level,'CBAS'.indexOf(c.tier),c.nameKo,
+          ['GK','DF','MF','FW'].indexOf(c.position)+pos,cardSeason(c)][key]};
+      }).sort((a,b)=>Number(a.value==null)-Number(b.value==null)||dir*String(a.value).localeCompare(String(b.value),'ko',{numeric:true})||
+        a.rating-b.rating||a.c.nameKo.localeCompare(b.c.nameKo,'ko')||cardSeason(a.c).localeCompare(cardSeason(b.c))||a.c.id.localeCompare(b.c.id)).map(x=>x.c);
   }
   function drawSale(){
     const locks=protections();
@@ -222,7 +244,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
       selectionSource.add(id);
       return '<label class="tl-sale-item"><input type="checkbox" data-sale-card="'+escape(id)+'"'+
         (selected.has(id)?' checked':'')+(locks.has(id)?' disabled':'')+'><span>'+escape(card.nameKo)+
-        (lv?' · '+lv+'강':'')+'<small>'+escape(cardSeason(card))+' · '+card.tier+'등급'+
+        (lv?' · '+lv+'강':'')+'<small>종합 '+ownCard(id).overall+' · '+condition(wallet(),id).remaining+'경기 · '+escape(positionText(card))+' · '+escape(cardSeason(card))+' · '+card.tier+'등급'+
         (locks.has(id)?' · '+escape(locks.get(id)):state.draft?.ids.includes(id)?' · 편집 중 선발':'')+
         '</small></span><strong>'+points(SALE_PRICE[card.tier])+'</strong></label>';
     }).join('')||'<p class="tl-quiet">해당 선수가 없습니다.</p>';
@@ -237,6 +259,8 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     q('[data-action=money-review-sale]').disabled=!selected.size;
   }
   function reviewSale(){
+    saleBack=Object.fromEntries(saleFields.map(k=>[k,q('#tl-sale-'+k).value]));
+    saleBack.list=q('#tl-sale-list').scrollTop;saleBack.top=q('#tl-sale-list').closest('#tl-dialog').scrollTop;
     const allowed=allowedSales(),removed=[];
     for(const id of selected)if(!allowed.has(id)){selected.delete(id);removed.push(id);}
     if(!selected.size){showSale();system('선택한 카드가 판매 불가 상태로 변경됐습니다.',undefined,undefined,false);return;}
@@ -475,7 +499,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
         for(const card of saleSearch())if(bulkEligible(card,wallet(),locked,group)&&selected.size<SALE_LIMIT)selected.add(card.id);
         drawSale();break;
       }
-      case 'sale-back':showSale([...selected],visibleScope);break;
+      case 'sale-back':showSale([...selected],visibleScope,'',true);break;
       case 'show-all':visibleScope=null;q('[data-action=money-show-all]').hidden=true;drawSale();break;
       case 'visible-only':for(const key of selected)if(!selectionSource.has(key))selected.delete(key);drawSale();break;
       case 'clear-sale':selected.clear();drawSale();break;
@@ -545,7 +569,8 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
       updateRenewals();
     }
     if (target.id==='tl-bid-amount') bidQuote();
-    if (['tl-sale-search','tl-sale-tier','tl-sale-season','tl-sale-position'].includes(target.id)) drawSale();
+    if(target.id==='tl-sale-sort')q('#tl-sale-direction').value=target.value==='7'?'-1':'1';
+    if(saleFields.some(k=>target.id==='tl-sale-'+k))drawSale();
     if (target.dataset.saleCard) {
       if (!target.checked) selected.delete(target.dataset.saleCard);
       else if (selected.size<SALE_LIMIT) selected.add(target.dataset.saleCard);

@@ -562,7 +562,7 @@ service cloud.firestore {
       let m=get(result(row.sid,row.mid)).data;
       let winner=m.homeGoals==m.awayGoals ? ('kicks' in m ? (m.kicks[0]>m.kicks[1] ? m.home : m.away) : '') :
         (m.homeGoals>m.awayGoals ? m.home : m.away);
-      let amount=winner=='' ? 11 : winner==uid ? 12 : 10;
+      let amount=('gateFee' in m ? (winner==uid?2:0)+(m.home==uid?m.gateFee:0) : 0)+(winner=='' ? 11 : winner==uid ? 12 : 10);
       let id=row.sid+'-'+row.mid;
       let entry=getAfter(saleReceipt(uid,id)).data;
       let prior=old.ledger.size()>19 ? old.ledger[0:19] : old.ledger;
@@ -709,7 +709,7 @@ service cloud.firestore {
         c.fixtures==[] && c.byMatch=={} && c.byeSlots==[] && c.founders==[] && c.roundFixtures==[] && c.activeIds==[] && c.seeds==[] &&
         c.carriedLineups is map && c.carriedLineups.size()<=10 && c.keys().hasOnly(['id','number','format','engine','seed','rolling',
           'openedAt','firstKickoff','nextAt','phase','published','founders','counts','fixtures','byMatch','byeSlots','regularEnd','pending',
-          'lastSavedMatch','roundFixtures','activeIds','seeds','playoff','champion','pairCounts','requiredPlayed','gamesPerVenue','lineupEffectiveAt','carriedLineups','previousId','movementVersion','tableFormat','regularGames','tacticalVersion']) &&
+          'lastSavedMatch','roundFixtures','activeIds','seeds','playoff','champion','pairCounts','requiredPlayed','gamesPerVenue','lineupEffectiveAt','carriedLineups','previousId','movementVersion','tableFormat','regularGames','tacticalVersion','circuit']) && ('circuit' in c)==(c.number>=config().get('cupFrom',999999)) &&
           c.get('tacticalVersion',1)==config().get('nextTacticalVersion',1) && c.get('movementVersion',1) in [1,2] && (c.get('tableFormat',1) in [1,2]) && c.get('regularGames',{})=={} && (c.get('tableFormat',1)!=2 || c.regularGames=={}) &&
         getAfter(/databases/$(db)/documents/system/league).data.seasonId==sid;
     }
@@ -750,7 +750,7 @@ service cloud.firestore {
       let s=get(seasonDoc(entry.id)).data;
       let m=get(result(entry.id,'p2m1')).data;
       let prior=old.ledger.size()>19 ? old.ledger[0:19] : old.ledger;
-      return deviceOn() && s.number>=config().deviceFirstSeason && s.get('closedAt',0)>0 && (uid in s.counts || uid in s.seeds) && s.champion==deviceFinal(m) &&
+      return deviceOn() && !('circuit' in s) && s.number>=config().deviceFirstSeason && s.get('closedAt',0)>0 && (uid in s.counts || uid in s.seeds) && s.champion==deviceFinal(m) &&
         c.diff(old).affectedKeys().hasOnly(['balance','ledger']) && entry.kind=='season' && entry.delta==bonusValue(s,m,uid) &&
         c.balance==old.balance+entry.delta && c.ledger==[entry].concat(prior) &&
         !exists(saleReceipt(uid,entry.id)) && getAfter(saleReceipt(uid,entry.id)).data==entry;
@@ -938,11 +938,46 @@ service cloud.firestore {
       allow get: if member();
       allow list: if member() && request.query.limit>0 && request.query.limit<=10;
     }
+    function ground(uid){return /databases/$(db)/documents/grounds/$(uid);}
+    function incomeRef(uid,sid){return /databases/$(db)/documents/wallets/$(uid)/stadium/$(sid);}
+    function stadiumCost(uid,e){
+      let g=getAfter(ground(uid)).data;
+      return g.at==request.time && e.delta==[-40,-60,-80,-100,-120,-150,-180,-220,-250][g.level-2];
+    }
+    function stadiumIncome(uid,e){
+      let ref=incomeRef(uid,e.sid);
+      let s=get(seasonDoc(e.sid)).data;
+      let r=getAfter(ref).data;
+      return 'circuit' in s && r.at==request.time && r.sum==s.income[uid] && r.sum<=1500 &&
+        e.delta>0 && e.delta==r.sum-(exists(ref)?get(ref).data.sum:0);
+    }
+    function stadiumWallet(uid,w,old){
+      let e=w.ledger[0];
+      return e.kind in ['stand','stadium'] && w.diff(old).affectedKeys().hasOnly(['balance','ledger']) &&
+        w.balance==old.balance+e.delta && e.delta is int &&
+        (e.kind=='stand'? w.balance>=old.bids.get('1',{}).get('amount',0)+old.bids.get('2',{}).get('amount',0) && stadiumCost(uid,e) : stadiumIncome(uid,e));
+    }
+    function stadiumPayment(uid){
+      return getAfter(/databases/$(db)/documents/wallets/$(uid)).data.ledger[0];
+    }
+    match /grounds/{uid}{
+      allow get: if member();
+      allow create,update: if own(uid) && request.resource.data.at==request.time &&
+        request.resource.data.level<=10 && stadiumPayment(uid).kind=='stand' &&
+        getAfter(/databases/$(db)/documents/wallets/$(uid)).data.balance<get(/databases/$(db)/documents/wallets/$(uid)).data.balance &&
+        (resource==null ? request.resource.data.level==2 && request.resource.data.times==[] :
+          request.resource.data.level==resource.data.level+1 && request.resource.data.times==resource.data.times.concat([resource.data.at]));
+    }
     match /wallets/{uid} {
+      match /stadium/{sid}{
+        allow get: if own(uid);
+        allow create,update: if own(uid) && request.resource.data.at==request.time && stadiumPayment(uid).sid==sid &&
+          request.resource.data.sum==get(seasonDoc(sid)).data.income[uid];
+      }
       allow update: if own(uid) && changes(['balance','players','ledger']) && request.resource.data.ledger[0].kind=='expiry' &&
         expiredWallet(uid,resource.data,request.resource.data,expiryProof(uid));
       allow create: if own(uid) && request.resource.data.keys().hasAny(['gameSeq','contractWork']) && squadWearOnly(uid,emptyWallet(),request.resource.data);
-      allow update: if own(uid) && changes(['players','gameSeq','contractWork']) && squadWearOnly(uid,resource.data,request.resource.data);
+      allow update: if own(uid) && changes(['players','gameSeq','contractWork']) && (request.resource.data.get('contractWork',null)!=resource.data.get('contractWork',null) || request.resource.data.get('gameSeq',0)>resource.data.get('gameSeq',0)) && squadWearOnly(uid,resource.data,request.resource.data);
       allow create: if own(uid) && request.resource.data.ledger.size()>0 && request.resource.data.ledger[0].kind=='season' && validSeasonBonus(uid,emptyWallet(),request.resource.data);
       allow update: if own(uid) && changes(['balance','ledger']) && request.resource.data.ledger[0].kind=='season' && validSeasonBonus(uid,resource.data,request.resource.data);
       allow create: if own(uid) && 'gameSeq' in request.resource.data && wearOnly(uid,emptyWallet(),request.resource.data);
@@ -967,6 +1002,7 @@ service cloud.firestore {
         validSaleWallet(uid,emptyWallet(),request.resource.data,saleProof(uid));
       allow update: if own(uid) && request.resource.data.ledger[0].kind=='sell' && changes(['balance','players','ledger']) &&
         validSaleWallet(uid,resource.data,request.resource.data,saleProof(uid));
+      allow create,update: if request.resource.data.ledger.size()>0 && request.resource.data.ledger[0].kind in ['stand','stadium'] && own(uid) && stadiumWallet(uid,request.resource.data,resource==null?emptyWallet():resource.data);
       match /ledger/{id} {
         allow create: if own(uid) && request.resource.data.kind=='expiry' && validExpiryEntry(uid,id,request.resource.data);
         allow create: if own(uid) && request.resource.data.kind=='season' && id.matches('s[0-9]{1,7}') && request.resource.data.id==id &&
@@ -1583,7 +1619,7 @@ service cloud.firestore {
         return rewardsEnabled() && old.pendingPack=='' && old.get('pendingReward','')=='' &&
           changes(['pendingPack','pendingReward']) && claim is string && !(claim in old.receiptIds) &&
           c.pendingPack=='earned-'+string(next) && pack.kind=='earned' && pack.sequence==next &&
-          ((claim.matches('m-s[0-9]{1,6}-[rp][0-9]{1,4}m[0-9]{1,2}') && eligibleMatchReward(claim,config().rewardsFrom)) ||
+          ((claim.matches('m-s[0-9]{1,6}-[rpc][0-9]{1,4}m[0-9]{1,2}') && eligibleMatchReward(claim,config().rewardsFrom)) ||
             (claim.matches('q-[0-9]{1,9}-[0-4]') && claim in old.get('quizEarned',[])) ||
             (claim.matches('b-s[0-9]{1,6}-[12]') && eligibleSupport(claim)));
       }
@@ -1896,6 +1932,7 @@ service cloud.firestore {
         let members = get(roster()).data.members;
         let cutoff = regularCutoff(old,at);
         return old.phase=='regular' && old.regularEnd==0 && cutoff<=clockMs() &&
+          (!('circuit' in old) || (old.pending==0 && !cupTurn(old))) &&
           (sid!='s1' || old.firstKickoff!=1796943600000 || at!=1796979600000 || old.engine!='5' ||
             (old.get('tableFormat',1)==2 && old.get('movementVersion',1)==2)) &&
           (old.published==0 ? at>=scheduledRegularAt(old) : at==scheduledRegularAt(old)) &&
@@ -1963,7 +2000,7 @@ service cloud.firestore {
           count>=2 && count<=10 && c.seeds.toSet().size()==count &&
           (old.phase=='regular' ? correctTeams(get(roster()).data.members,old.regularEnd+1,c.seeds) : c.seeds==old.seeds) &&
           at>clockMs() && prior<=clockMs() &&
-          changes(['published','nextAt','fixtures','roundFixtures','byMatch','pending','phase','seeds','playoff','activeIds']) &&
+          changes(['published','nextAt','fixtures','roundFixtures','byMatch','pending','phase','seeds','playoff','activeIds','income']) && ('circuit' in old || !('income' in c)) &&
           scheduleShape(c,old,at) && keys==bracketKeys(level,count).toSet();
       }
       function validRegularRow(c,old,team,mid){
@@ -1982,7 +2019,9 @@ service cloud.firestore {
         let mid = c.lastSavedMatch;
         let saved = getAfter(result(sid,mid)).data;
         let prior = old.get('scoreIds',[]);
-        return changes(['pending','lastSavedMatch','scoreIds','regularGames']) && regularDelta(c,old,mid) && old.pending>0 && c.pending==old.pending-1 &&
+        return changes(['pending','lastSavedMatch','scoreIds','regularGames','gates','income']) &&
+          (!('circuit' in old) ? !('income' in c) && !('gateFee' in saved) : saved.gateFee==c.gates[mid].fee && c.gates.diff(old.get('gates',{})).affectedKeys()==[mid].toSet() &&
+            c.gates[mid].end==saved.broadcastAt+120000 && saved.gateFee is int && saved.gateFee>=0 && saved.gateFee<=30 && (mid=='p2m1' || old.byMatch[mid].get('cup',false) || c.get('income',{})==old.get('income',{}))) && regularDelta(c,old,mid) && old.pending>0 && c.pending==old.pending-1 &&
           ((saved.get('device',0)!=1 && c.get('scoreIds',[])==prior) || (c.scoreIds==prior.concat([mid]) &&
             getAfter(/databases/$(db)/documents/seasons/$(sid)/scores/$(mid)).data.settledAt==request.time)) &&
           mid in old.byMatch && !exists(result(sid,mid)) && saved.settledAt==request.time &&
@@ -1992,10 +2031,27 @@ service cloud.firestore {
         return old.phase=='playoff' && old.playoff==2 && old.pending==0 && old.nextAt+120000<=clockMs() &&
           changes(['phase','champion']) && c.phase=='finished' && c.champion==winnerOf(get(result(sid,'p2m1')).data);
       }
+      function cupTurn(s){
+        let n=s.circuit.order.size()>=2?s.circuit.order.size():s.founders.size();
+        let i=s.get('cupStep',0);
+        let slots=n<2?[]:n==2?[1]:n<=4?[2,4]:n<=6?[2,5,7]:n<=8?[3,7,10]:[3,7,11,15];
+        return i<slots.size() && slots[i]==s.published;
+      }
+      function appendCup(c,old) {
+        let n=c.roundFixtures.size();
+        let keys=c.byMatch.diff(old.byMatch);
+        return 'circuit' in old && cupTurn(old) && old.phase=='regular' && old.pending==0 && old.nextAt<=clockMs() &&
+          changes(['fixtures','roundFixtures','activeIds','byMatch','pending','cupStep','nextAt']) &&
+          c.cupStep==old.get('cupStep',0)+1 && c.cupStep<=4 && n>0 && n<=4 && c.pending==n &&
+          c.nextAt==old.nextAt+onlineGap(old.nextAt) && c.fixtures==old.fixtures.concat(c.roundFixtures) &&
+          keys.addedKeys().size()==n && keys.affectedKeys()==keys.addedKeys() &&
+          c.activeIds==scheduleTeams(c.roundFixtures) && c.activeIds.toSet().size()==n*2 &&
+          c.roundFixtures[0].cup && c.roundFixtures[0].kickoff==old.nextAt;
+      }
       function onlineSeasonUpdate(c,old) {
         return old.get('closedAt',0)==0 && old.get('closingAt',0)==0 &&
           (c.get('tableFormat',1)!=old.get('tableFormat',1) ? validDecemberUpgrade(c,old) : c.published==old.published ?
-            (c.phase=='finished' ? endPlayoff(c,old) : trackResult(c,old)) :
+            (c.get('cupStep',0)!=old.get('cupStep',0) ? appendCup(c,old) : c.phase=='finished' ? endPlayoff(c,old) : trackResult(c,old)) :
             (c.playoff==0 ? appendRegular(c,old) : appendPlayoff(c,old)));
       }
       allow get: if member();
@@ -2156,7 +2212,7 @@ service cloud.firestore {
             c.engine=='5' && c.generation==l.generation && l.uid==request.auth.uid && c.tab==l.tab && l.get('mid',mid)==mid &&
             l.until>=at && c.settledAt==request.time &&
             c.keys().hasOnly(['home','away','kickoff','homeLineup','awayLineup','engine','homeGoals','awayGoals','shots','homePossession',
-              'events','moves','settledAt','tab','kicks','lineupPolicy','growth','enhancements','versions','device','generation','loans','sequence','broadcastAt','stats','movementVersion','stoppage','tacticalVersion','ratings','kits','ratingPolicy','balanceVersion','positionVersion']) &&
+              'events','moves','settledAt','tab','kicks','lineupPolicy','growth','enhancements','versions','device','generation','loans','sequence','broadcastAt','stats','movementVersion','stoppage','tacticalVersion','ratings','kits','ratingPolicy','balanceVersion','positionVersion','gateFee']) &&
             c.get('positionVersion',1)==(kickoff>=cfg.get('positionsAt',9007199254740991)?2:1) &&
             c.get('balanceVersion',1)==(kickoff>=cfg.get('balanceAt',9007199254740991)?2:1) &&
             (kickoff<cfg.get('koreaRatingsAt',9007199254740991) || c.get('ratingPolicy',1)==2) &&
@@ -2167,7 +2223,7 @@ service cloud.firestore {
             c.homePossession is int && c.homePossession>=0 && c.homePossession<=100 && c.shots is list && c.shots.size()==2 &&
             c.versions is list && c.versions.size()==2 && c.sequence is list && c.sequence.size()==2 &&
             c.loans.home is list && c.loans.away is list &&
-            validShootout(c,f) && counted(c,f) && directSide(c,c.home,0) && directSide(c,c.away,1);
+            validShootout(c,f) && counted(c,f) && (f.get('cup',false) || (directSide(c,c.home,0) && directSide(c,c.away,1)));
         }
         allow create: if request.resource.data.get('device',0)==1 && validDevice(request.resource.data,matchFixture(sid,mid));
         function validShootout(c,f) {

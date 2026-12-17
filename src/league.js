@@ -1,3 +1,4 @@
+import {cupDue,rounds,incomeMap} from './circuit.js';
 import {broadcastStart,FORMATION_ENGINE_VERSION,LIVE_MS,makeSeason,randomFrom,seasonFinished,standings} from './game.js';
 
 export function regularResultUpdate(season,fixture){
@@ -210,6 +211,11 @@ export function previewRegularSchedule(season,members) {
   // Reuse the round planner without advancing the stored season or starting any matches.
   let projected={...season,...next};
   while (!projected.regularEnd) {
+    if(cupDue(projected)){
+      const cup=planRegularRound(projected,members);
+      projected=cup?{...projected,...cup}:{...projected,cupStep:(projected.cupStep||0)+1,nextAt:nextOnlineSlot(projected.nextAt)};
+      continue;
+    }
     const round=planRegularRound(projected,members);
     if (!round) break;
     projected={...projected,...round};
@@ -222,6 +228,12 @@ export function previewRegularSchedule(season,members) {
 }
 
 function planOpponentRound(season,members) {
+  if(cupDue(season)){
+    const step=season.cupStep||0,{games,level}=rounds(season)[step],kickoff=season.nextAt;
+    const fixtures=games.filter(g=>!g.bye).map(({id,home,away})=>({id,home,away,round:season.published,kickoff,playoff:level,cup:true}));
+    if(fixtures.some(f=>!f.home||!f.away))return null;
+    return {...scheduleChange(season,fixtures,nextOnlineSlot(kickoff)),published:season.published,cupStep:step+1};
+  }
   if (season.regularEnd) return null;
   const kickoff = regularSlot(season,members);
   if (!Number.isFinite(kickoff)) return null;
@@ -360,6 +372,6 @@ export function advancePlayoff(season,teams,results,now) {
   }));
   if (!fixtures.length) return null;
   return {
-    ...scheduleChange(season,fixtures,kickoff),phase:'playoff',seeds,playoff:next.level,
+    ...scheduleChange(season,fixtures,kickoff),phase:'playoff',seeds,playoff:next.level,...(season.circuit?{income:incomeMap({...season,seeds})}:{}),
   };
 }
