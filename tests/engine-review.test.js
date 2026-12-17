@@ -156,3 +156,24 @@ test('regular games repeat and knockout simulations bypass league form',()=>{
   }
   assert.deepEqual(sceneAt(buildScene(m,cards),50),sceneAt(buildScene(play(next,game),cards),50));
 });
+import {applyForm,preference} from '../src/form.js';
+test('second revision preserves the higher side and interpolates both distributions',()=>{
+  assert.deepEqual([0,5,7,10,15,30].map(preference),[0,0,.2,.5,1,1]);
+  for(const [roll,counts] of [[teamRoll,[15,30,40,10,5]],[playerRoll,[7,23,50,17,3]]]){
+    const values=Array.from({length:100},(_,i)=>roll((i+.5)/100,1));
+    assert.deepEqual([...new Set(values)].map(v=>values.filter(x=>x===v).length),counts);
+  }
+  function run(a,b,mode){
+    const players=[a,b].map((overall,i)=>({overall,index:i*11,id:String(i),fit:1}));
+    applyForm({players,teams:players.map(p=>[p])},game,{mode,key:'test',roll:key=>key.endsWith('team')?.35:.27});
+    return players.map(p=>p.form);
+  }
+  assert.deepEqual(run(70,85,4),[1.06,1]);
+  assert.deepEqual(run(85,70,4),[1,1.06]);
+  assert.deepEqual(run(75,80,4),run(75,80,3));
+  const v={...season,balanceVersion:2,positionVersion:2};
+  const play=(mode,f)=>simulateMatch({...v,formMode:mode},f,team,team,cards);
+  for(const f of [{...game,cup:true,playoff:4},{...game,playoff:2}])assert.deepEqual(play(4,f),play(0,f));
+  assert.equal(play(4,game).formVersion,2);
+  assert.deepEqual(play(4,game),play(4,game));
+});

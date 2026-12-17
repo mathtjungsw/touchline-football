@@ -2213,7 +2213,7 @@ service cloud.firestore {
             l.until>=at && c.settledAt==request.time &&
             c.keys().hasOnly(['home','away','kickoff','homeLineup','awayLineup','engine','homeGoals','awayGoals','shots','homePossession',
               'events','moves','settledAt','tab','kicks','lineupPolicy','growth','enhancements','versions','device','generation','loans','sequence','broadcastAt','stats','movementVersion','stoppage','tacticalVersion','ratings','kits','ratingPolicy','balanceVersion','positionVersion','gateFee','formVersion']) &&
-            c.get('formVersion',0)==(f.get('playoff',0)==0 && get(seasonDoc(sid)).data.number>=cfg.get('formFrom',999999)?1:0) &&
+            c.get('formVersion',0)==(f.get('playoff',0)==0 && get(seasonDoc(sid)).data.number>=cfg.get('formFrom',999999)?cfg.get('formRevision',1):0) &&
             c.get('positionVersion',1)==(kickoff>=cfg.get('positionsAt',9007199254740991)?2:1) &&
             c.get('balanceVersion',1)==(kickoff>=cfg.get('balanceAt',9007199254740991)?2:1) &&
             (kickoff<cfg.get('koreaRatingsAt',9007199254740991) || c.get('ratingPolicy',1)==2) &&
