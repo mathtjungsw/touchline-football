@@ -1,3 +1,5 @@
+import {faClient,transactFA} from './fa-store.js';
+import {visibleSquad} from './fa.js';
 import {mergeProgress,acquiredProgress} from './club-collection.js';
 import {cardEnhancement} from './training.js';
 import {packCredit,CHOICES} from './squad-rewards.js';
@@ -76,7 +78,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
   let gifts=[],view='start',marketStop,giftStop;
   function watchDetails(){
     const uid=activeUid();
-    const market=uid && profile && config?.economySeason && (view==='economy' || Object.keys(economyWallet?.bids||{}).length || economyRequest?.kind==='bid' && economyRequest.status==='pending');
+    const market=uid && profile && !config?.dailyFA && config?.economySeason && (view==='economy' || Object.keys(economyWallet?.bids||{}).length || economyRequest?.kind==='bid' && economyRequest.status==='pending');
     const inventory=uid && profile && view==='packs';
     if(!market){marketStop?.();marketStop=undefined;}
     else if(!marketStop)marketStop=onSnapshot(doc(db,'system','faMarket'),snap=>{
@@ -446,6 +448,9 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
   const now = () => baseTime + performance.now() - baseTick;
   const entries = (seasonId,uid) => collection(db,'seasons',seasonId,'lineups',uid,'entries');
   const activeUid = () => auth.currentUser?.uid;
+  const fa=faClient(db,activeUid,now,publish,()=>{});
+  const syncFA=()=>void fa.refresh(config,profile,economyWallet,view,bookSeq);
+  setInterval(()=>{if(!document.hidden && config?.dailyFA && profile)syncFA();},3000);
   const workshop=onlineWorkshop(db,activeUid,now,cards,()=>profile?.owned||[],()=>config?.matchTraining===true,
     ()=>bookReady?bookSeq:undefined,()=>scope()+'/roster/'+(profile?.squadResetId||''),()=>config?.trainingCoachesDisabled===true);
   let saleRetry,saleStatus='';
@@ -595,6 +600,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     });
   }
   function publish() {
+    if(config?.dailyFA)queueMicrotask(syncFA);
     const entry=members[activeUid()];
     if(profile && config?.deviceGames && entry?.effectiveSeason && season?.number>=entry.effectiveSeason && nameSeason!==season.number){
       nameSeason=season.number;void applyName(activeUid()).catch(e=>{nameSeason=0;failed(e);});
@@ -609,7 +615,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     const renewal=profile && config?.browserRenewals ? readLocal(renewalKey()) : null;
     const visibleWallet=previewRenewal(economyWallet,renewal,profile?.owned);
     listener?.({
-      teamStyles, cachedProfile, dataScope:scope(), club:profile && {...profile,...(entry?.effectiveSeason && entry.effectiveSeason<=season?.number?namesFor(entry):{}),pastPacks},season:display,results:resultMap,gifts,submitted:selected?.lineup,submittedAt:selected?.at,
+      teamStyles, cachedProfile, dataScope:scope(), fa:config?.dailyFA ? {...fa.view}:null,club:profile && {...visibleSquad(profile),...(entry?.effectiveSeason && entry.effectiveSeason<=season?.number?namesFor(entry):{}),pastPacks},season:display,results:resultMap,gifts,submitted:selected?.lineup,submittedAt:selected?.at,
       inherited:!!inherited && !visibleSubmission,loading,error,schedulePending:!!scheduleDue(),
       trainingEnabled:!!config?.trainingEffectiveAt,matchTraining:config?.matchTraining===true,trainingGameSeq:bookSeq,
       trainingCoachesDisabled:config?.trainingCoachesDisabled===true,
@@ -760,6 +766,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     return clockWork;
   }
   function bindUser(user) {
+    void fa.refresh(null);
     teamStyles={};seasonCache.clear();cachedProfile=false;
     marketStop?.();giftStop?.();marketStop=giftStop=undefined;
     subscriptions.forEach(stop=>stop());
@@ -1031,7 +1038,19 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     });
   }
   return {
-    setView(page){view=page;watchDetails();},
+    faReload(){fa.reload();syncFA();},
+    faListings:fa.listings,faHistory:fa.history,
+    async faAction(action){
+      const u=activeUid();
+      if(!u||!config?.dailyFA)throw Error('FA 시장 준비 중입니다.');
+      if(!clockReady||performance.now()-syncAt>TIME_VALID_MS)await syncClock();
+      if(['list','buy'].includes(action.op))await credits(true);
+      if(activeUid()!==u)throw Error('구단이 변경되었습니다.');
+      const result=await transactFA(db,u,action,now);
+      syncFA();
+      return result;
+    },
+    setView(page){view=page;watchDetails();if(config?.dailyFA)syncFA();},
     async saveFavorites(ids){
       if(!Array.isArray(ids)||ids.length>300||ids.some(id=>!profile?.owned.includes(id)))throw Error('보유 선수만 300명까지 보호할 수 있습니다.');
       await timeout(updateDoc(clubRef(),{favorites:[...new Set(ids)]}));

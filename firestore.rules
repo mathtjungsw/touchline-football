@@ -214,7 +214,7 @@ service cloud.firestore {
       return cfg.get('browserUpgrades',false) && cfg.get('deviceGames',false) && s.engine=='5' &&
         s.get('closedAt',0)==0 && saleLineupReady(uid,cfg.seasonId,s) &&
         (!exists(book(uid)) || get(book(uid)).data.seq<=old.get('gameSeq',0)) &&
-        r.kind=='upgrade' && r.committed==request.time && c.balance==old.balance+r.delta &&
+        !(r.card in faLocks(get(club(uid)).data)) && r.kind=='upgrade' && r.committed==request.time && c.balance==old.balance+r.delta &&
         c.balance-held==r.available && r.available>=0 &&
         c.ledger==[upgradeSummary(r)].concat(recent) && upgradeCardState(old,c,r) &&
         (!exists(economyRequest(uid)) || get(economyRequest(uid)).data.status!='pending') &&
@@ -240,7 +240,7 @@ service cloud.firestore {
       let newer=c.players[r.card];
       let recent=old.ledger.size()>19 ? old.ledger[0:19] : old.ledger;
       let held=old.bids.get('1',{}).get('amount',0)+old.bids.get('2',{}).get('amount',0);
-      return cfg.get('browserRenewals',false) && cfg.get('deviceGames',false) && s.engine=='5' &&
+      return !(r.card in faLocks(get(club(uid)).data)) && cfg.get('browserRenewals',false) && cfg.get('deviceGames',false) && s.engine=='5' &&
         s.get('closedAt',0)==0 && saleLineupReady(uid,cfg.seasonId,s) &&
         (!exists(book(uid)) || get(book(uid)).data.seq<=old.get('gameSeq',0)) &&
         (!exists(economyRequest(uid)) || get(economyRequest(uid)).data.status!='pending') &&
@@ -292,7 +292,7 @@ service cloud.firestore {
       let locked = old.get('lineupHead',{}).get('ids',carried);
       return r.committed==request.time && s.engine=='5' && s.get('closedAt',0)==0 && saleLineupReady(uid,sid,s) &&
         changes(['owned','lastCardSale']) && c.lastCardSale==r.id && r.keys.toSet().hasOnly(old.owned) &&
-        !r.keys.hasAny(locked) && !r.keys.hasAny(staff) && !r.keys.hasAny(old.get('favorites',[])) && c.owned is list &&
+        !r.keys.hasAny(faLocks(old).keys()) && !r.keys.hasAny(locked) && !r.keys.hasAny(staff) && !r.keys.hasAny(old.get('favorites',[])) && c.owned is list &&
         c.owned.size()==old.owned.size()-r.keys.size() &&
         c.owned.toSet()==old.owned.toSet().difference(r.keys.toSet());
     }
@@ -735,6 +735,179 @@ service cloud.firestore {
         c.balance==old.balance+entry.delta && c.ledger==[entry].concat(prior) &&
         !exists(saleReceipt(uid,entry.id)) && getAfter(saleReceipt(uid,entry.id)).data==entry;
     }
+    // Daily FA. Only the highest price and an opaque nonce are public.
+    function dayRef(id){ return /databases/$(db)/documents/faDays/$(id); }
+    function leaderRef(id){ return /databases/$(db)/documents/faLeaders/$(id); }
+    function listing(id){ return /databases/$(db)/documents/faSales/$(id); }
+    function faSource(u){return /databases/$(db)/documents/matchBooks/$(u)/source/current;}
+    function faSeq(u){return exists(book(u))?get(book(u)).data.seq:0;}
+    function faLocks(c){return c.get('faListings',{});}
+    function faNow(u){return getAfter(club(u)).data.faEvent;}
+    function faProof(u,op,id){
+      return faNow(u)=={'op':op,'id':id,'at':request.time};
+    }
+    function faReady(u){
+      let sid=config().seasonId;
+      let s=get(seasonDoc(sid)).data;
+      return saleLineupReady(u,sid,s);
+    }
+    function bidWallet(u,old,c){
+      let b=c.bids['1'];
+      let id=string(b.day);
+      let r=getAfter(dayRef(id)).data;
+      return changes(['bids']) && c.bids.keys().hasOnly(['1']) && old.bids.keys().hasOnly(['1']) &&
+        old.bids.get('1',{}).get('day',b.day)==b.day && old.bids.get('1',{}).get('amount',0)<b.amount &&
+        b=={'day':r.day,'amount':r.high,'token':r.token,'card':r.card} && b.amount<=old.balance &&
+        get(dayRef(id)).data.high<r.high && getAfter(leaderRef(id)).data.uid==u && !(r.card in get(club(u)).data.owned);
+    }
+    function newBid(id,old,c){
+      let lead=getAfter(leaderRef(id)).data;
+      let bidder=request.auth.uid;
+      return clockMs()>=old.opens && clockMs()<old.closes && changes(['high','token']) &&
+        c.high is int && c.high>=old.min && c.high>old.high && c.high<=9007199254740991 &&
+        c.token is string && c.token.size()==36 && c.token!=old.token &&
+        lead=={'day':c.day,'uid':bidder,'name':get(club(bidder)).data.name,'token':c.token} &&
+        getAfter(wallet(bidder)).data.bids['1']=={'day':c.day,'amount':c.high,'token':c.token,'card':c.card};
+    }
+    function faRelease(u,id,old,c){
+      let r=get(dayRef(id)).data;
+      let w=get(wallet(u)).data;
+      let b=w.bids['1'];
+      let first=r.token==b.token;
+      let win=first && !(r.card in old.owned);
+      let after=getAfter(wallet(u)).data;
+      return id==string(b.day) && (!first || clockMs()>=r.closes && getAfter(dayRef(id)).data.closed==request.time) &&
+        after.bids=={} && after.balance==w.balance-(win?b.amount:0) &&
+        c.owned==(win?old.owned.concat([r.card]):old.owned) && publishedChange(u,old,c);
+    }
+    match /faDays/{id}{
+      allow get: if member() && clockMs()>=resource.data.show;
+      allow list: if member() && request.query.limit<=10 && resource.data.show<=clockMs();
+      allow update: if signed() && (newBid(id,resource.data,request.resource.data) ||
+        (clockMs()>=resource.data.closes && !('closed' in resource.data) && changes(['result','closed']) &&
+        get(wallet(request.auth.uid)).data.bids['1'].token==resource.data.token &&
+        faProof(request.auth.uid,'release',id) && request.resource.data.closed==request.time &&
+        request.resource.data.result==(resource.data.card in get(club(request.auth.uid)).data.owned?'유찰':get(club(request.auth.uid)).data.name)));
+    }
+    match /faLeaders/{id}{
+      allow create,update: if signed() && getAfter(dayRef(id)).data.high>get(dayRef(id)).data.high;
+    }
+    function validListing(id,s){
+      let u=request.auth.uid;
+      let c=get(club(u)).data;
+      let w=get(wallet(u)).data;
+      let k=s.card;
+      let t=get(training(u,k));
+      let season=get(seasonDoc(config().seasonId)).data;
+      let ids=c.get('lineupHead',{}).get('ids',season.get('carriedLineups',{}).get(u,{}).get('lineup',{}).get('ids',[]));
+      return s.keys().hasOnly(['name','seller','card','amount','seq','training','player','at','until','status']) &&
+        s.seller==u && s.name==c.name && s.status=='open' && s.at==request.time &&
+        s.amount is int && s.amount>=1 && s.amount<=9007199254740991 && s.until is int &&
+        s.until>=clockMs()+86340000 && s.until<=clockMs()+86405000 && k in c.owned &&
+        !(k in ids) && !(k in c.get('favorites',[])) && !(k in faLocks(c)) &&
+        s.training==(t==null?null:t.data) && (s.training==null || s.training.get('started',null)==null) &&
+        s.seq==w.get('gameSeq',0) && s.seq==faSeq(u) && !('contractWork' in w) &&
+        s.player==w.players.get(k,{'remaining':30,'level':0,'failures':0}) && s.player.remaining>0 &&
+        faProof(u,'list',id) && saleLineupReady(u,season.id,season);
+    }
+    function saleEnd(id,s,c){
+      let u=request.auth.uid;
+      let v=s.seller;
+      let k=s.card;
+      let seq=faSeq(v);
+      return changes(['buyer','status','ended','remaining']) && s.until>clockMs() && u!=v && c.buyer==u &&
+        c.status=='sold' && c.remaining==s.player.remaining-(seq-s.seq) && c.remaining>0 &&
+        faProof(u,'buy',id) && faProof(v,'sold',id) &&
+        (s.training==null || (!existsAfter(training(v,k)) && getAfter(training(u,k)).data==s.training)) &&
+        faReady(v) && faReady(u);
+    }
+    match /faSales/{id}{
+      allow get: if member();
+      allow list: if member() && request.query.limit<=30;
+      allow create: if signed() && validListing(id,request.resource.data);
+      allow update: if signed() && resource.data.status=='open' && request.resource.data.ended==request.time &&
+        (own(resource.data.seller) && changes(['status','ended']) && request.resource.data.status=='cancelled' &&
+        faProof(resource.data.seller,'cancel',id) || saleEnd(id,resource.data,request.resource.data));
+    }
+    function lockChange(u,old,c,e){
+      let s=getAfter(listing(e.id)).data;
+      let locks=faLocks(old);
+      let next=faLocks(c);
+      return changes(['faEvent','faListings','faNote']) && s.seller==u && next is map &&
+        next.diff(locks).affectedKeys().hasOnly([s.card]) &&
+        (e.op=='list'?s.at==request.time && next[s.card]==e.id && next.size()<=3 :
+        e.op=='cancel' && s.ended==request.time && s.status=='cancelled' && locks[s.card]==e.id && !(s.card in next));
+    }
+    function saleClub(u,old,c,e){
+      let s=getAfter(listing(e.id)).data;
+      let k=s.card;
+      let before=get(wallet(u)).data;
+      let after=getAfter(wallet(u)).data;
+      let buy=e.op=='buy';
+      return s.status=='sold' && s.ended==request.time && s.buyer==request.auth.uid &&
+        after.balance==before.balance+(buy?0-s.amount:s.amount) &&
+        getAfter(faSource(u)).data.at==request.time &&
+        (buy?u==s.buyer && changes(['faEvent','faNote','owned']) && !(k in old.owned) && c.owned==old.owned.concat([k]):
+          e.op=='sold' && s.seller==u && changes(['faEvent','faNote','owned','faListings']) &&
+          k in old.owned && c.owned==old.owned.removeAll([k]) && faLocks(old)[k]==e.id &&
+          !(k in faLocks(c)) && faLocks(c).diff(faLocks(old)).affectedKeys().hasOnly([k]));
+    }
+    function faClub(u,old,c){
+      let e=c.faEvent;
+      return e.at==request.time && e.id is string && e.keys().hasOnly(['op','id','at']) &&
+        (e.op=='release'?own(u) && changes(['owned','faEvent','faNote']) && faRelease(u,e.id,old,c):
+        (e.op in ['list','cancel'] ? own(u) && lockChange(u,old,c,e):saleClub(u,old,c,e)));
+    }
+    function saleWallet(u,old,c,e){
+      let s=getAfter(listing(e.id)).data;
+      let k=s.card;
+      let buy=u==s.buyer;
+      return s.status=='sold' && s.ended==request.time && s.buyer==request.auth.uid &&
+        changes(['players','balance']) && old.players.diff(c.players).affectedKeys().hasOnly([k]) &&
+        c.balance==old.balance+(buy?0-s.amount:s.amount) && c.balance<=9007199254740991 &&
+        (buy?e.op=='buy' && !('contractWork' in old) && old.get('gameSeq',0)==faSeq(u) &&
+          old.bids.get('1',{}).get('card','')!=k &&
+          c.balance>=old.bids.get('1',{}).get('amount',0)+old.bids.get('2',{}).get('amount',0) &&
+          c.players[k].diff(s.player).affectedKeys().hasOnly(['remaining']) && c.players[k].remaining==s.remaining:
+          u==s.seller && e.op=='sold' && !('contractWork' in old) && !(k in c.players));
+    }
+    function faSaleProof(u){
+      let e=faNow(u);
+      let s=getAfter(listing(e.id)).data;
+      return e.at==request.time && e.op=='sold' && s.status=='sold' && s.ended==request.time &&
+        s.buyer==request.auth.uid && s.seller==u;
+    }
+    function faPrior(u){
+      let v=get(faSource(u)).data.version;
+      return get(/databases/$(db)/documents/matchBooks/$(u)/versions/$(v)).data;
+    }
+    function faVersion(u,c,id){
+      let prev=faPrior(u);
+      let k=getAfter(listing(faNow(u).id)).data.card;
+      return faSaleProof(u) && getAfter(faSource(u)).data.version==id &&
+        c=={'owned':prev.owned.removeAll([k]),'seq':prev.seq,'players':c.players,'at':request.time} &&
+        c.players.diff(prev.players).affectedKeys().hasOnly([k]) && !(k in c.players);
+    }
+    match /clubs/{u}{
+      allow update: if signed() && request.resource.data.get('faEvent',{}).get('at',null)==request.time && faClub(u,resource.data,request.resource.data);
+    }
+    match /matchBooks/{u}/source/current {
+      allow update: if signed() && !own(u) && faSaleProof(u) && request.resource.data.at==request.time &&
+        request.resource.data.keys().hasOnly(['at','version']) &&
+        getAfter(/databases/$(db)/documents/matchBooks/$(u)/versions/$(request.resource.data.version)).data.at==request.time;
+    }
+    match /matchBooks/{u}/versions/{id} {
+      allow create: if signed() && !own(u) && faVersion(u,request.resource.data,id);
+    }
+    match /workshops/{u}/players/{k}{
+      allow create,update: if own(u) && faNow(u).op=='buy' && faNow(u).at==request.time &&
+        getAfter(listing(faNow(u).id)).data.card==k && getAfter(listing(faNow(u).id)).data.training==request.resource.data;
+      allow delete: if signed() && !own(u) && faSaleProof(u) && getAfter(listing(faNow(u).id)).data.card==k;
+    }
+    match /matchBooks/{u}/departures/{id}{
+      allow create: if signed() && !own(u) && faSaleProof(u) && id==faNow(u).id &&
+        request.resource.data=={'at':request.time,'card':getAfter(listing(id)).data.card,'stamps':getAfter(listing(id)).data.training.stamps};
+    }
     match /system/league {
       allow update: if member() && deviceOn() && advanceDevicePointer(resource.data,request.resource.data);
       allow get: if signed();
@@ -755,6 +928,13 @@ service cloud.firestore {
       allow update: if own(uid) && changes(['gameSeq','players']) && wearOnly(uid,resource.data,request.resource.data);
       allow create: if own(uid) && 'paidGameSeq' in request.resource.data && deviceReward(uid,emptyWallet(),request.resource.data);
       allow update: if own(uid) && changes(['gameSeq','paidGameSeq','players','ledger','balance']) && request.resource.data.get('paidGameSeq',0)>resource.data.get('paidGameSeq',0) && deviceReward(uid,resource.data,request.resource.data);
+      allow update: if request.resource.data.get('ledger',[])==resource.data.get('ledger',[]) && (
+        (own(uid) && changes(['bids']) && bidWallet(uid,resource.data,request.resource.data)) ||
+        (own(uid) && changes(['balance','bids']) && request.resource.data.bids=={} &&
+        resource.data.bids.get('1',{}).get('day',0)>0 && faProof(uid,'release',string(resource.data.bids['1'].day))) ||
+        (signed() && changes(['balance','players']) && request.resource.data.balance!=resource.data.balance &&
+        faNow(uid).at==request.time && saleWallet(uid,resource.data,request.resource.data,faNow(uid)))
+      );
       allow get: if own(uid) && member();
       allow update: if own(uid) && request.resource.data.ledger[0].kind=='pack' && changes(['balance','ledger']) &&
         pointWallet(uid,resource.data,request.resource.data);
@@ -876,6 +1056,7 @@ service cloud.firestore {
           requestFields(c) &&
           c.id is string && c.id.matches('[a-f0-9-]{36}') &&
           c.kind in ['renew','upgrade','sell','pack','bid','cancelBid'] &&
+          (!(c.kind in ['bid','cancelBid']) || !('dailyFA' in config())) &&
           (c.kind!='upgrade' || !config().get('browserUpgrades',false)) &&
           (c.kind!='pack' || packsOpen()) &&
           c.key is string && c.key.size()<=60 && c.keys is list && c.keys.size()<=6000 &&
@@ -1109,7 +1290,7 @@ service cloud.firestore {
           let p = cardValidation(id);
           let after = getAfter(workshop(uid)).data;
           let times = c.stamps.get(c.skill,{});
-          return old.started==null && c.started==request.time && c.stamps==old.stamps &&
+          return !(id in faLocks(get(club(uid)).data)) && old.started==null && c.started==request.time && c.stamps==old.stamps &&
             c.keys().hasOnly(['started','skill','slot','discount','stamps','matchTarget','awardCounts']) &&
             c.get('awardCounts',{})==old.get('awardCounts',{}) && validTrainingMode(old,c) &&
             c.slot is int && c.slot>=0 && c.slot<=2 && after.slots[c.slot]==id &&
@@ -1311,7 +1492,7 @@ service cloud.firestore {
       function lineupHead(c) {
         let newHead = c.lineupHead;
         let submitted = getAfter(lineupEntry(newHead.season,uid,newHead.entry)).data;
-        return changes(['lineupHead']) && current(newHead.season) && newHead.keys().hasOnly(['season','entry','ids']) &&
+        return !newHead.ids.hasAny(faLocks(c).keys()) && changes(['lineupHead']) && current(newHead.season) && newHead.keys().hasOnly(['season','entry','ids']) &&
           newHead.ids==submitted.lineup.ids && submitted.at==request.time;
       }
       function initial(c) {

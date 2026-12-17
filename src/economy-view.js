@@ -135,6 +135,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
       [['사용 가능',spendable(account)],['보류',heldPoints(account)],['총 보유',account.balance]].map(([name,amount])=>
         '<div><span class="tl-quiet">'+name+'</span><strong class="tl-mono">'+points(amount)+'</strong></div>').join('')+'</div>'+
       budgetBlock()+(stateLabel?'<p class="tl-status" role="status">'+escape(stateLabel)+'</p>':'')+
+      (state.fa?'<div id="tl-daily-fa"></div>':
       '<div class="tl-split"><h2>FA 시장</h2>'+button('past','지난 시장')+'</div>'+
       '<label class="tl-select">영입 포지션 <select id="tl-fa-position">'+q('#tl-roster-position').innerHTML+'</select></label>'+
       (shown?.length===0?'<p>일치하는 선수가 없습니다.</p>':'')+
@@ -153,7 +154,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
             '</div>'+marketInfo(card)+'<p>최저 입찰 '+points(item.min)+(bid?' · 내 입찰 '+points(bid.amount):'')+'</p>'+
             '<div class="tl-chips">'+button('bid',owned?'이미 보유':bid?'입찰 수정':'비공개 입찰',item.id,true,inactive||owned)+
             (bid?button('cancel-bid','입찰 취소',item.id,false,inactive):'')+'</div></article>';
-        }).join('')+'</div>':'<p class="tl-quiet">첫 영입 회차를 준비 중입니다.</p>')+
+        }).join('')+'</div>':'<p class="tl-quiet">첫 영입 회차를 준비 중입니다.</p>'))+
       '<h2>포인트 내역</h2>'+(ledger.length?'<div class="tl-money-ledger">'+ledger.slice(0,historyLimit).map(row=>
         '<div class="tl-split"><span>'+escape(rowTitle(row))+'<small class="tl-quiet">'+dateTime(row.at)+' · 거래 후 '+points(row.available)+'</small>'+
         (row.kind==='upgrade'?button('upgrade-detail','강화 결과',row.id):'')+
@@ -161,7 +162,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
         (row.delta>0?'+':'')+points(row.delta)+'</strong></div>').join('')+
         '</div>':'<p class="tl-quiet">아직 포인트 내역이 없습니다.</p>')+
       (ledger.length>historyLimit || (store.olderWallet && ledger.length>=20 && !fullyLoaded)?button('more','더 보기'):'');
-    q('#tl-fa-position').value=marketRole;
+    if(!state.fa)q('#tl-fa-position').value=marketRole;
     watchPortraits(q('#tl-money'));
   }
   function reset() {

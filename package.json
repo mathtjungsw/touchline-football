@@ -7,7 +7,7 @@
     "dev": "vite --host 127.0.0.1 --port 4201",
     "build": "node tools/build.mjs",
     "test": "node --test tests/game.test.js tests/matchday.test.js tests/club.test.js tests/engine-review.test.js tests/squad.test.js tests/manager.test.js",
-    "test:rules": "node --test --test-concurrency=1 tests/firestore.test.js tests/device.test.js tests/matchday-rules.test.js tests/club-rules.test.js tests/renewal-rules.test.js tests/usage-rules.test.js",
+    "test:rules": "node --test --test-concurrency=1 tests/firestore.test.js tests/device.test.js tests/matchday-rules.test.js tests/club-rules.test.js tests/renewal-rules.test.js tests/usage-rules.test.js tests/fa.test.js",
     "league": "node tools/league.mjs"
   },
   "dependencies": {

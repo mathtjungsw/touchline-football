@@ -132,6 +132,10 @@ const viewer = createViewer(root,cards,store.clock,teamName,()=>{
 },()=>store.uid,s=>s?.id===state.season?.id?state.results:{});
 const matchFullscreen=createMatchFullscreen(root);
 const feedback = store.online ? createFeedbackBoard(root,store,{openDialog,closeDialog,escape}) : null;
+import {marketView} from './fa-view.js';
+const faView=marketView({q,state,store,cards,loadCardSummaries,loadCardDetails,ownCard,escape,show,openDialog,closeDialog,portrait,seasonLabel,dateTime,watchPortraits,locks:()=>locked,draw,system,dataset});
+root.addEventListener('input',event=>faView.input(event.target));
+root.addEventListener('change',event=>faView.input(event.target));
 const economyView=createEconomyView({root,store,state,cards,ownCard,loadDetails:loadCardDetails,loadSummaries:loadCardSummaries,openDialog,closeDialog,perform,system,
   escape,dateTime,seasonLabel,cardSeason,tierBadge,clubs,positionNames:POSITION_NAMES,protectedIds:contractProtection,
   lineup:rosterLineup,
@@ -1080,7 +1084,7 @@ async function renderRosterPlayer(id) {
     '<button type="button" class="tl-btn" data-action="roster-favorite" data-id="'+escape(id)+'">'+
     (state.club.favorites?.includes(id)?'★ 즐겨찾기 해제':'☆ 즐겨찾기')+'</button>'+
     '<button type="button" class="tl-btn" data-club-panel="career" data-card="'+escape(id)+'">구단 경력</button></div>'+
-    playerInfo(ownCard(id))+(state.economy?
+    playerInfo(ownCard(id))+(state.fa?'<button type="button" class="tl-btn" data-action="fa" data-fa="list" data-id="'+escape(id)+'">FA 판매 등록</button>':'')+(state.economy?
     '<button type="button" class="tl-btn tl-primary" data-action="money-card" data-id="'+escape(id)+'">계약·강화 관리</button>':'');
 }
 function contractDialog() {
@@ -1716,6 +1720,7 @@ function draw() {
   else if (state.page==='economy') economyView.draw();
   else if (state.page==='league') renderLeague();
   else if (state.page==='match') updateMatchPanel();
+  faView.render();
   refreshManagerReport();
   if(state.club&&state.page!=='league')clubView.refresh();
 }
@@ -2011,6 +2016,12 @@ root.addEventListener('click',event=>{
     return;
   }
   const action=button.dataset.action;
+  if(action==='fa'){
+    if(state.busy)return;
+    state.busy=true;
+    void faView.click(button).catch(err=>openDialog('FA 시장',escape(err.code==='permission-denied'?'거래 조건이 바뀌었거나 정산 중입니다. 최신 상태에서 다시 확인하세요.':err.message))).finally(()=>{state.busy=false;});
+    return;
+  }
   if(action==='refresh'){
     if(state.club)try{sessionStorage.setItem(refreshRouteKey(),JSON.stringify({page:state.page,packTab:state.packTab,leagueTab:state.leagueTab}));}catch{}
     window.location.reload();return;
@@ -2550,6 +2561,7 @@ setInterval(()=>{
     else if (state.page==='packs') renderPacks();
     refreshManagerReport();
   }
+  if(state.fa && state.page==='economy' && q('#tl-overlay').hidden && !q('#tl-money')?.contains(document.activeElement) && Math.floor(now/1000)%30===0)faView.render();
   if (performance.now()-lastSettleAttempt>3500) void settle();
 },900);
 document.addEventListener('visibilitychange',()=>{

@@ -797,3 +797,19 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 #touchline #tl-formation.tl-grid-edit [data-fit="다른 계열"]{background:#552c19;color:#ffe5c3;border-color:#ffaf70}
 #touchline .tl-sub em{font-size:10px;white-space:normal;overflow-wrap:anywhere}
 #touchline :is(#tl-fa-position,#tl-bench-position){max-width:min(55vw,230px)}
+#touchline #tl-fa-preview:not([hidden]){display:block;width:100%;min-height:32px;color:#f8da85;background:linear-gradient(100deg,#223327,#12261f);font-size:13px;padding:5px 10px;border:0;flex:none}
+#touchline #tl-daily-fa{margin:16px 0;display:grid;gap:12px;min-width:0}
+#touchline .fa-tabs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+#touchline .fa-tabs button{font-size:14px;padding:8px 0}
+#touchline .fa-lot{border:1px solid #62806c;border-radius:14px;padding:15px;background:linear-gradient(130deg,#213e32,#122922 70%);display:grid;gap:12px;margin-bottom:6px}
+#touchline .fa-lot.fa-next{background:linear-gradient(125deg,#343425,#1d241d);border-color:#756a40;color:#ffe595}
+#touchline .fa-player{display:flex;align-items:center;gap:14px;line-height:1.45}
+#touchline .fa-player h3{font-size:19px;margin:3px 0;overflow-wrap:anywhere}
+#touchline .fa-player .tl-card-art{flex:0 0 78px;width:78px;height:88px;overflow:hidden;border:1px solid #789285;border-radius:9px;position:relative;display:block;background:#132419}
+#touchline .fa-player img{width:100%;height:100%;object-fit:cover;position:relative}
+#touchline .fa-player[data-tier=S] .tl-card-art{border:2px solid #ebc673}
+#touchline .fa-player[data-tier=S] b,#touchline .fa-price{color:#ffd878}
+#touchline .fa-price{font-size:23px}
+#touchline .fa-filters{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#touchline .fa-filters :is(select,input),#touchline :is(#fa-pick,#fa-amount){min-width:0;width:100%;font-size:16px;max-width:100%;padding:10px;background:#1c3028;color:#fff;border:1px solid #52715f;border-radius:7px}
+#touchline #tl-dialog:has([data-action=fa]) .tl-btn{margin:8px 5px 0 0}

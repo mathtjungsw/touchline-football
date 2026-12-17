@@ -1,4 +1,5 @@
 import {MatchCards,TEMP_IDS} from '../src/reserves.js';
+import {finalizeDailyFA} from './daily-fa.mjs';
 import {versionFor,catchUpWallet} from './device-games.mjs';
 import {randomBytes} from 'node:crypto';
 import {FieldValue,Timestamp} from 'firebase-admin/firestore';
@@ -247,6 +248,7 @@ async function marketTick(db,config,active,now) {
   await db.runTransaction(async tx=>{
     const snap=await tx.get(marketRef);
     const market=snap.data();
+    if((await tx.get(db.doc('system/league'))).get('dailyFA'))return;
     if (!market) {
       const opensAt=seasonStart+48*60*60*1000;
       if (now<opensAt) return;
@@ -360,7 +362,8 @@ export async function tickEconomy(db,config,now=Date.now()) {
   const season=(await seasonRef.get()).data();
   if (season?.engine!==POSITION_ENGINE_VERSION || season.closedAt) return;
   let marketDue=true;
-  if(config.deviceGames){
+  if(config.dailyFA){marketDue=false;await finalizeDailyFA(db,config,now);}
+  else if(config.deviceGames){
     const market=(await db.doc('system/faMarket').get()).data();
     marketDue=market ? market.closesAt<=now : now>=(config.economyOpenedAt||season.firstKickoff)+48*3600000;
     if(market?.closesAt<=now){
@@ -385,6 +388,6 @@ export async function tickEconomy(db,config,now=Date.now()) {
     if(config.deviceGames)await catchUpWallet(db,job.id,now);
     for (let batch=0;batch<8;batch++) if (!await playerRequest(db,job,seasonRef,config,now)) break;
   }
-  if(marketDue)await marketTick(db,config,season,now);
+  if(marketDue && !config.dailyFA)await marketTick(db,config,season,now);
   return retryAt;
 }

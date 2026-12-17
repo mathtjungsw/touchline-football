@@ -49,6 +49,7 @@ export function packOptions(club, season, played, expansionPack='',rewardsFrom=0
   return options;
 }
 
+import {faDay,faOpen,calendar,bidCheck,visibleSquad,dailyHold,DAY} from './fa.js';
 export function createLocalStore(dataset, starters, {clock=Date.now,storage=globalThis.localStorage,loadDetails=async()=>{},earnedRewards=false,economy=false} = {}) {
   const cards = new MatchCards(dataset.map(p => [p.id,p]));
 
@@ -97,6 +98,14 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
     const browserLocks = globalThis.window?.navigator?.locks;
     return browserLocks ? browserLocks.request(KEY,task) : Promise.resolve().then(task);
   }
+  const localDays=new Map();
+  function localDay(day){
+    if(!localDays.has(day)){
+      const first=Math.floor(day/365)*365;
+      for(const d of calendar(dataset,first,365,randomFrom('fa'+first)))localDays.set(d.day,d);
+    }
+    return {...localDays.get(day)};
+  }
   function publish() {
     const state = read();
     const season = active(state);
@@ -104,7 +113,7 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
     const inherited=carriedLineup(season,'local');
     const submission=latest || inherited;
     listener({
-      club:state?.club,season,results:resultList(state,season),teamStyles:{local:state?.style},dataScope:'local',
+      club:visibleSquad(state?.club),fa:state?.daily?{today:state.daily,tomorrow:nowFor(state)>=state.daily.opens?localDay(state.daily.day+1):null,own:state.listings||[]}:null,season,results:resultList(state,season),teamStyles:{local:state?.style},dataScope:'local',
       titleCounts:(state?.seasons || []).slice(0,-1).reduce((counts,old)=>
         addSeasonTitles(counts,seasonTitleWinners(old,resultList(state,old),nowFor(state))),{}),
       archives:(state?.seasons || []).slice(0,-1).map(s => ({id:s.id,number:s.number})).reverse(),
@@ -125,22 +134,20 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
       saved.pointCredits=pending.filter(credit=>!eligibleForPoints(credit.fixture,now));
       changed=true;
     }
-    if (!saved.market || saved.market.closesAt<=now) {
-      if (saved.market) {
-        const bidders=[{uid:'local',club:saved.club,wallet:saved.wallet}];
-        const opponentRandom=randomFrom(saved.market.id);
-        for (const name of LEAGUE.slice(0,3)) {
-          const other=blankWallet();
-          other.balance=100;
-          for (const item of saved.market.items) other.bids[item.id]={market:saved.market.id,amount:item.min+Math.floor(opponentRandom()*32)};
-          bidders.push({uid:name,club:{name,owned:[]},wallet:other});
-        }
-        const items=settleMarket(saved.market,bidders,cards,opponentRandom,now);
-        saved.club.progress=acquiredProgress(saved.club);
-        saved.marketHistory=[{...saved.market,items,status:'closed'},...(saved.marketHistory||[])].slice(0,6);
-      }
-      saved.market=madeMarket(dataset,now,randomFrom('practice-market-'+now),(saved.market?.number||0)+1,true);
-      changed=true;
+    if(saved.market){
+      saved.market=null;saved.wallet.bids={};changed=true;
+    }
+    const day=faDay(now);
+    if(saved.daily && saved.daily.closes<=now && !saved.daily.result){
+      const k=saved.daily.card,b=dailyHold(saved.wallet);
+      const won=b && !saved.club.owned.includes(k);
+      if(won){saved.club.owned.push(k);saved.wallet.balance-=b.amount;}
+      saved.wallet.bids={};saved.daily.result=won?saved.club.name:'유찰';changed=true;
+      saved.closedFA=[saved.daily,...(saved.closedFA||[])].slice(0,10);
+    }
+    if(saved.daily?.day!==day){saved.daily=localDay(day);changed=true;}
+    for(const s of saved.listings||[])if(s.until<=now){
+      delete saved.club.faListings[s.card];saved.listings=saved.listings.filter(x=>x.id!==s.id);changed=true;
     }
     return changed;
   }
@@ -165,8 +172,29 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
     online:false,uid:'local',now:() => nowFor(read()),clock:() => nowFor(cache),quizClock:clock,
     scheduleDue:()=>{
       const now=nowFor(cache);
-      return !!(economy && cache?.club && (!cache.market || cache.market.closesAt<=now ||
+      return !!(economy && cache?.club && (cache.daily?.day!==faDay(now) || (!cache.daily?.result && cache.daily?.closes<=now) || cache.listings?.some(s=>s.until<=now) ||
         cache.pointCredits?.some(({fixture})=>eligibleForPoints(fixture,now))));
+    },
+    faHistory:async()=>read()?.closedFA||[],
+    faListings:async()=>read()?.listings||[],
+    async faAction(a){
+      await edit(s=>{
+        const now=nowFor(s);updateEconomy(s,now);
+        if(a.op==='bid'){
+          bidCheck(s.daily,now,a.amount,s.wallet.balance,s.club.owned.includes(s.daily.card),a.high);
+          s.daily.token=crypto.randomUUID();s.daily.high=a.amount;
+          s.wallet.bids={'1':{token:s.daily.token,amount:a.amount,card:s.daily.card,day:s.daily.day}};
+        }else if(a.op==='list'){
+          s.listings||=[];s.club.faListings||={};
+          if(s.listings.length>=3||s.club.faListings[a.card]||!s.club.owned.includes(a.card))throw Error('판매 등록을 확인하세요.');
+          const id=crypto.randomUUID(),player=condition(s.wallet,a.card);
+          s.club.faListings[a.card]=id;
+          s.listings.push({id,status:'open',seller:'local',name:s.club.name,card:a.card,player,remaining:player.remaining,amount:a.amount,until:now+DAY,seq:0});
+        }else if(a.op==='cancel'){
+          const s0=s.listings.find(x=>x.id===a.id);delete s.club.faListings[s0.card];s.listings=s.listings.filter(x=>x.id!==a.id);
+        }
+        return [s];
+      });publish();return '연습 시장에 반영했습니다.';
     },
     pastMarkets:async()=>read()?.marketHistory||[],
     async saveFavorites(ids){
