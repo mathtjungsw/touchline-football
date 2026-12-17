@@ -5,3 +5,4 @@ firestore-debug.log
 .env.local
 invite-codes.local.txt
 __pycache__/
+firestore.live.rules

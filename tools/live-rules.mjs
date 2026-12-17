@@ -1,0 +1,19 @@
+// Production is already on the second standings format. Keep historic
+// creation/migration tests in the emulator without shipping retired writes.
+import fs from 'node:fs';
+let rules=fs.readFileSync('firestore.rules','utf8').replaceAll('\r\n','\n');
+function cut(a,b,repl=''){
+  const i=rules.indexOf(a),j=rules.indexOf(b,i+1);
+  if(i<0||j<=i)throw Error(a);
+  rules=rules.slice(0,i)+repl+rules.slice(j);
+}
+cut('      function slot(at)','      function sides(');
+cut('      function uniqueTeams','      function included(');
+cut('      function roundTeams','      function onlineSlot(');
+cut('      function decemberRow','      function openingTeams');
+cut("c.get('tableFormat',1)!=old.get('tableFormat',1) ? validDecemberUpgrade", "c.published==old.published", "c.get('tableFormat',1)==old.get('tableFormat',1) && (");
+cut(' : appendPlayoff(c,old)));','\n',' : appendPlayoff(c,old))));');
+cut('      allow create: if member() && validFirst','      match /fixtures/{mid}',`      allow update: if member() && current(sid) && resource.data.get('format',1) in [2,3] &&
+        onlineSeasonUpdate(request.resource.data,resource.data);
+`);
+fs.writeFileSync('firestore.live.rules',rules);
