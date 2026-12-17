@@ -27,7 +27,7 @@ export async function transactFA(db,u,a,now=Date.now){
         check(!Object.keys(w.bids).length||hold?.day===day,'이전 입찰 결과를 확인해 주세요.');
         bidCheck(r,now(),a.amount,spendable(w)+(hold?.amount||0),c.owned.includes(r.card),a.high);
         const bid={day,amount:a.amount,token,card:r.card};
-        tx.update(ref,{high:a.amount,token});
+        tx.update(ref,{high:a.amount,token,leaderName:c.name});
         tx.set(doc(db,'faLeaders',String(day)),{day,token,uid:u,name:c.name});
         tx.update(account,{bids:{'1':bid}});
         return '최고가 '+a.amount+'P로 입찰했습니다.';
@@ -141,7 +141,12 @@ export function faClient(db,uid,clock,notify,ready){
       }
     }catch{until=now+30000;seen='';}finally{busy=false;}
   }
-  return {refresh,reload(){key='';},get view(){return view;},async listings(){
+  return {refresh,reload(){key='';},get view(){return view;},async offer(id){
+    const sale=await fetch(transfer(db,id));
+    if(!sale||sale.status!=='open'||sale.until<=clock())return null;
+    const remaining=left(sale,(await fetch(head(db,sale.seller)))?.seq||0);
+    return remaining>0?{...sale,id,remaining}:null;
+  },async listings(){
     const rows=[],seqs=new Map();let cursor;
     for(let i=0;i<6;i++){
       const page=await getDocsFromServer(query(collection(db,'faSales'),where('status','==','open'),...(cursor?[startAfter(cursor)]:[]),limit(10)));

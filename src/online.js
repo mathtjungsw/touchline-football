@@ -1039,7 +1039,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
   }
   return {
     faReload(){fa.reload();syncFA();},
-    faListings:fa.listings,faHistory:fa.history,
+    faOffer:fa.offer,faListings:fa.listings,faHistory:fa.history,
     async faAction(action){
       const u=activeUid();
       if(!u||!config?.dailyFA)throw Error('FA 시장 준비 중입니다.');

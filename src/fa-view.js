@@ -1,8 +1,14 @@
-import {spendable,condition} from './economy.js';
+import {POSITION_DETAIL,positionsOf,positionText,lineupRating} from './player-positions.js';
+import {spendable,condition,FAILURE_LIMIT} from './economy.js';
 import {bidCheck,dailyHold,left} from './fa.js';
 import {cardSeason} from './catalog.js';
 import {growthAt,cardEnhancement,improveCard} from './training.js';
-export function marketView({q,state,store,cards,loadCardSummaries,loadCardDetails,ownCard,escape:e,show,openDialog,closeDialog,portrait,seasonLabel,dateTime,watchPortraits,locks,draw,system,dataset}){
+export function listingCard(base,s,dataset){
+  if(!base?.attributes)return base;
+  const gains=growthAt(Object.fromEntries(Object.entries(s.training?.stamps||{}).map(([k,v])=>[k,Object.values(v)])));
+  return improveCard(base,gains,dataset.overallWeights,dataset.overallProfileWeights,cardEnhancement(s.player));
+}
+export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadCardDetails,ownCard,escape:e,show,openDialog,closeDialog,portrait,seasonLabel,dateTime,watchPortraits,locks,draw,system,dataset}){
  let tab='today',scope,offers,history,loading=false,pending=false,alert='',filter='',role='',tier='',sort='new',ceiling='',page=0,confirm,selected,seenNote;
  const btn=(action,label,id='',primary=false,disabled=false)=>'<button type="button" data-action="fa" data-fa="'+action+'" data-id="'+e(id)+'" class="tl-btn'+(primary?' tl-primary':'')+'" '+(disabled?'disabled':'')+'>'+e(label)+'</button>';
  const money=()=>state.economy.wallet;
@@ -16,19 +22,28 @@ export function marketView({q,state,store,cards,loadCardSummaries,loadCardDetail
  const isBlocked=id=>state.draft?.ids.includes(id)||state.submitted?.ids.includes(id)||state.club.favorites?.includes(id)||locks().has(id)||!condition(money(),id).remaining;
  const header=(id,score,level=0)=>{
    const c=cards.get(id);
-   return !c?.nameKo?'선수 자료 확인 중…':'<div class="fa-player" data-tier="'+c.tier+'">'+portrait(c)+'<div><small>'+e(seasonLabel(cardSeason(c)))+' · '+e(Array.isArray(c.positions?.primary)?c.positions.primary[0]:c.positions?.primary||c.position)+'</small><h3>'+e(c.nameKo)+(level?' · '+level+'강':'')+'</h3><b>'+c.tier+' 티어 · 종합 '+(score||c.overall)+'</b></div></div>';
+   return !c?.nameKo?'선수 자료 확인 중…':'<div class="fa-player" data-tier="'+c.tier+'">'+portrait(c)+'<div><small>'+e(seasonLabel(cardSeason(c)))+' · '+e(positionText(c,true))+'</small><h3>'+e(c.nameKo)+(level?' · '+level+'강':'')+'</h3><b>'+c.tier+' 티어 · 종합 '+(score||c.overall)+'</b></div></div>';
  };
+ function inspect(key,card,rating,level){
+   return '<button type="button" class="fa-inspect" data-action="fa" data-fa="inspect" data-id="'+e(key)+'">'+header(card,rating,level)+'<span>선수 상세 ›</span></button>';
+ }
+ function quote(r){
+   const hold=dailyHold(money()),mine=hold?.day===r.day&&hold.token===r.token;
+   if(now()>=r.closes)return !r.result?'마감 · 결과 확인 중':r.result==='유찰'?'유찰':e(r.result)+' 낙찰 · '+price(r.high);
+   if(now()<r.opens)return dateTime(r.opens)+' 개장 · 시작가 '+price(r.min);
+   return (r.high?'<b>최고 입찰 구단 · '+e(r.leaderName||'구단 확인 중')+(mine?' (내 구단)':'')+'</b>':'아직 입찰 없음')+
+    '<div class="tl-split"><span>'+(r.high?'현재 최고가':'시작가')+'</span><strong class="fa-price">'+price(r.high||r.min)+'</strong></div>'+
+    (mine?'보류 '+price(hold.amount)+' · ':'')+'최소 입찰가 '+price(Math.max(r.min,r.high+1))+
+    (navigator.onLine===false||state.fa.error?' · 연결 대기 중 (마지막 확인값)':'');
+ }
  function renderRound(r,preview){
    if(!r)return '';
-   const hold=dailyHold(money()),mine=hold?.token===r.token,closed=now()>=r.closes,early=now()<r.opens;
-   const min=Math.max(r.high+1,r.min);
-   return '<article class="fa-lot '+(preview?'fa-next':'')+'"><div class="tl-split"><strong>'+(preview?'내일의 경매':early?'오늘 08시 개장':closed?'경매 종료':'오늘의 경매')+'</strong><small>'+(preview||early?dateTime(r.opens)+' 시작':closed?'22시 마감':'마감까지 '+duration(r.closes))+'</small></div>'+header(r.card,r.rating)+
-     (closed?'<b>'+e(r.result||(r.high?'낙찰 확인 중':'유찰'))+(r.high?' · '+price(r.high):'')+'</b>':
-      '<div class="tl-split"><span>'+(r.high?'현재 최고가':'시작가')+'</span><strong class="fa-price">'+price(r.high||r.min)+'</strong></div>'+
-      (early||preview?'':(mine?'<p>내가 최고가 · '+price(hold.amount)+' 보류 중</p>':'')+
-      btn('bid',own(r.card)?'보유 중':(mine?'증액하기':'입찰하기')+' · '+price(min)+'부터','',true,own(r.card))))+'</article>';
+   const hold=dailyHold(money()),mine=hold?.day===r.day&&hold.token===r.token,closed=now()>=r.closes,early=now()<r.opens;
+   return '<article class="fa-lot '+(preview?'fa-next':'')+'"><div class="tl-split"><strong>'+(preview?'내일의 경매':early?'오늘 08시 개장':closed?'경매 종료':'오늘의 경매')+'</strong><small>'+(early?'':closed?'22시 마감':'마감까지 '+duration(r.closes))+'</small></div>'+inspect('day-'+r.day,r.card,r.rating)+
+     '<div class="fa-quote" aria-live="polite">'+quote(r)+'</div>'+
+     (early||preview||closed?'':btn('bid',own(r.card)?'보유 중':mine?'증액하기':'입찰하기','',true,own(r.card)))+'</article>';
  }
- async function load(){
+  async function load(){
    if(loading)return;
    const user=scope,mode=tab;loading=true;
    try{
@@ -45,7 +60,7 @@ export function marketView({q,state,store,cards,loadCardSummaries,loadCardDetail
  function stock(){
    const target=q('#fa-stock');if(!target)return;
    const rows=(offers||[]).filter(s=>{
-    const c=cards.get(s.card);return s.until>now() && c?.nameKo?.includes(filter.trim()) && (!role||role==='전체 포지션'||c.position===role||c.positions?.primary?.includes(role)) &&
+    const c=cards.get(s.card);return s.until>now() && c?.nameKo?.includes(filter.trim()) && (!role||role==='전체 포지션'||c.position===role||positionsOf(c).main.includes(role)) &&
       (!tier||tier==='전체 등급'||tier===c.tier) && (!ceiling||s.amount<=Number(ceiling));
    }).sort((a,b)=>sort==='낮은 가격'?a.amount-b.amount:sort==='높은 가격'?b.amount-a.amount:sort==='종합순'?b.rating-a.rating:b.until-a.until);
    target.innerHTML=rows.slice(page*10,page*10+10).map(s=>offer(s)).join('')||'<p class="tl-quiet">'+(loading?'매물을 확인하고 있습니다.':'조건에 맞는 매물이 없습니다.')+'</p>';
@@ -54,7 +69,7 @@ export function marketView({q,state,store,cards,loadCardSummaries,loadCardDetail
  }
  function offer(s){
    const mine=s.seller===store.uid;
-   return '<article class="fa-lot">'+header(s.card,s.rating,s.player.level)+'<p>'+e(s.name)+' · 계약 '+s.remaining+'경기 · '+duration(s.until)+' 남음</p><div class="tl-split"><strong>'+price(s.amount)+'</strong>'+btn(mine?'cancel':'details',mine?'등록 취소':'상세 · 영입',s.id,!mine)+'</div></article>';
+   return '<article class="fa-lot">'+inspect(s.id,s.card,s.rating,s.player.level)+'<p>'+e(s.name)+' · 계약 '+s.remaining+'경기 · '+duration(s.until)+' 남음</p><div class="tl-split"><strong>'+price(s.amount)+'</strong>'+btn(mine?'cancel':'details',mine?'등록 취소':'영입 조건 확인',s.id,!mine)+'</div></article>';
  }
  function render(){
    const f=state.fa,strip=q('#tl-fa-preview');
@@ -70,8 +85,9 @@ export function marketView({q,state,store,cards,loadCardSummaries,loadCardDetail
     try{const k=scope+'/fa-seen';if(localStorage.getItem(k)!==String(seenNote)){system(note.message,undefined,undefined,false);localStorage.setItem(k,String(seenNote));}}catch{}
    }
    if(!main()||state.page!=='economy')return;
+   tick();
    const last=note?'<p class="tl-quiet">'+e(note.message)+'</p>':'';
-   const current=(f.own||[]).filter(s=>s.status==='open').map(s=>offer({...s,remaining:left(s,state.trainingGameSeq||0),rating:ownCard(s.card)?.overall})).join('');
+   const current=(f.own||[]).filter(s=>s.status==='open').map(s=>offer({...s,remaining:left(s,state.trainingGameSeq||0),rating:marketCard(s)?.overall})).join('');
    main().innerHTML='<div class="tl-split"><h2>FA 시장</h2>'+btn('refresh','새로고침')+'</div><div class="fa-tabs">'+
      [['today','오늘의 경매'],['sales','이적시장'],['mine','내 거래']].map(([k,n])=>btn(k,n,'',tab===k)).join('')+'</div>'+
      (alert||f.error?'<p class="tl-status" role="status">'+e(alert||f.error)+'</p>':'')+
@@ -95,6 +111,7 @@ export function marketView({q,state,store,cards,loadCardSummaries,loadCardDetail
    const {fa:a,id}=button.dataset;
    const f=state.fa;if(!f)return;
    const r=f.today;
+   if(a==='inspect')return inspectCard(id);
    if(a==='enter'){tab='today';show('economy');main()?.scrollIntoView({block:'start'});return;}
    if(a==='legacy'){
      const rows=await store.pastMarkets();
@@ -111,14 +128,17 @@ export function marketView({q,state,store,cards,loadCardSummaries,loadCardDetail
    if(a==='back'){confirm=null;closeDialog();return;}
    if(a==='bid'){
      selected=r;
-     openDialog('공개 최고가 입찰',header(r.card,r.rating)+number(Math.max(r.min,r.high+1))+'<div class="tl-chips">'+btn('min','최소 금액')+btn('plus','+10P','10')+btn('plus','+50P','50')+'</div><p>최고가를 넘으면 기존 입찰자의 보류가 풀립니다.</p>'+btn('bid-check','입찰 확인','',true));return;
+     openDialog('공개 최고가 입찰',header(r.card,r.rating)+liveQuote(r)+number(Math.max(r.min,r.high+1))+'<div class="tl-chips">'+btn('min','최소 금액')+btn('plus','+10P','10')+btn('plus','+50P','50')+'</div><p>최고가를 넘으면 기존 입찰자의 보류가 풀립니다.</p>'+btn('bid-check','입찰 확인','',true));return;
    }
    if(a==='min'||a==='plus'){const el=q('#fa-amount');el.value=a==='min'?Math.max(r.min,r.high+1):Number(el.value)+Number(id);return;}
    if(a==='bid-check'){
      const amount=q('#fa-amount').valueAsNumber,hold=dailyHold(money())?.amount||0;
      checkUI(selected.day===r.day,'경매 날짜가 바뀌었습니다.');
+     if(selected.high!==r.high){
+       selected=r;throw Error('현재 최고가가 바뀌었습니다. '+price(r.high+1)+'부터 다시 입찰해 주세요.');
+     }
      bidCheck(r,now(),amount,points()+hold,own(r.card),selected.high);
-     ask({op:'bid',day:r.day,high:r.high,amount},header(r.card,r.rating)+'<p>입찰 '+price(amount)+' · 추가 보류 '+price(amount-hold)+'<br>남은 사용 가능 포인트 '+price(points()+hold-amount)+'</p><p>확정 후 감액하거나 취소할 수 없습니다.</p>');return;
+     ask({op:'bid',day:r.day,high:r.high,amount},header(r.card,r.rating)+liveQuote(r)+'<p>입찰 '+price(amount)+' · 추가 보류 '+price(amount-hold)+'<br>남은 사용 가능 포인트 '+price(points()+hold-amount)+'</p><p>확정 후 감액하거나 취소할 수 없습니다.</p>');return;
    }
    if(a==='list'){
      const choices=state.club.owned.filter(k=>!isBlocked(k)).map(ownCard).filter(Boolean).sort((a,b)=>b.overall-a.overall);
@@ -134,7 +154,10 @@ export function marketView({q,state,store,cards,loadCardSummaries,loadCardDetail
    }
    if(a==='cancel'){ask({op:'cancel',id},'<p>판매 등록을 취소하고 선수단으로 돌려보낼까요?</p>');return;}
    if(a==='details'){
-     const s=offers.find(x=>x.id===id);await loadCardDetails([s.card]);
+     const prior=offers.find(x=>x.id===id);
+     const s=store.faOffer?await store.faOffer(id):prior;
+     checkUI(s&&s.until>now(),'이미 종료된 매물입니다. 목록을 새로고침해 주세요.');
+     await hydrate([s]);
      const base=cards.get(s.card),best=state.club.owned.map(ownCard).filter(c=>c?.position===base.position).sort((a,b)=>b.overall-a.overall)[0];
      const gains=growthAt(Object.fromEntries(Object.entries(s.training?.stamps||{}).map(([k,v])=>[k,Object.values(v)])));
      ask({op:'buy',id,amount:s.amount,remaining:s.remaining},header(s.card,s.rating,s.player.level)+
@@ -155,11 +178,62 @@ export function marketView({q,state,store,cards,loadCardSummaries,loadCardDetail
  function checkUI(ok,msg){if(!ok)throw Error(msg);}
  async function hydrate(rows){
    await loadCardDetails(rows.map(s=>s.card));
-   for(const s of rows){
-     const base=cards.get(s.card);
-     const gains=growthAt(Object.fromEntries(Object.entries(s.training?.stamps||{}).map(([k,v])=>[k,Object.values(v)])));
-     s.rating=improveCard(base,gains,dataset.overallWeights,dataset.overallProfileWeights,cardEnhancement(s.player)).overall;
+   for(const s of rows)s.rating=marketCard(s).overall;
+ }
+ let currentKey='',generation=0;
+ function closed(){
+   generation++;
+   if(currentKey){
+     const key=currentKey;currentKey='';
+     queueMicrotask(()=>Array.from(main()?.querySelectorAll('.fa-inspect')||[]).find(b=>b.dataset.id===key)?.focus({preventScroll:true}));
    }
  }
- return {render,click,input,hydrate};
+ const marketCard=s=>listingCard(cards.get(s.card),s,dataset);
+  function round(key){
+   return [state.fa?.today,state.fa?.tomorrow].find(r=>r&&'day-'+r.day===key);
+ }
+ function tick(){
+   const node=q('#fa-live-quote');
+   if(!node||q('#tl-overlay').hidden)return;
+   const r=round(node.dataset.key);
+   const html=r?quote(r):'경매 날짜가 변경되었습니다.';
+   if(node.innerHTML!==html)node.innerHTML=html;
+ }
+ function liveQuote(r){
+   return '<div class="fa-quote" aria-live="polite" id="fa-live-quote" data-key="day-'+r.day+'">'+quote(r)+'</div>';
+ }
+ async function inspectCard(key){
+   const seq=++generation,user=scope,r=round(key);
+   currentKey=key;
+   openDialog('선수 상세','선수 정보를 불러오는 중…');
+   const valid=()=>seq===generation&&user===scope&&!q('#tl-overlay').hidden;
+   try{
+     const ownSale=state.fa.own?.find(x=>x.id===key);
+     const item=ownSale||offers?.find(x=>x.id===key);
+     if(!r&&!item)throw Error();
+     const id=r?.card||item.card;
+     const [,sale]=await Promise.all([loadCardDetails([id]),r?null:store.faOffer?store.faOffer(key):item]);
+     if(!valid())return;
+     if(!r&&(!sale||sale.until<=now()||sale.status!=='open'||!sale.remaining)){
+       offers=offers?.filter(s=>s.id!==key);stock();
+       openDialog('선수 상세','판매 또는 계약이 종료된 매물입니다.');return;
+     }
+     const base=cards.get(id),card=sale?marketCard(sale):base;
+     if(item&&sale)Object.assign(item,sale,{rating:card.overall});
+     const roles=Object.entries(POSITION_DETAIL).filter(([role])=>(role==='GK')===(card.position==='GK'));
+     const primary=positionsOf(card).main[0];
+     const fit=roles.map(([role,label])=>'<option value="'+role+'" '+(role===primary?'selected':'')+'>'+role+' · '+label+'</option>').join('');
+     const status=sale?'<div class="fa-quote"><b>'+e(sale.name)+' · '+price(sale.amount)+'</b><br>잔여 계약 '+sale.remaining+'경기 · '+duration(sale.until)+' 남음<br>강화 '+sale.player.level+'강 · 실패 '+sale.player.failures+' / '+FAILURE_LIMIT[card.tier]+'회</div>':liveQuote(round(key)||r);
+     openDialog('선수 상세','<section class="fa-profile">'+header(id,card.overall,sale?.player.level)+
+       '<p>기본 종합 '+base.overall+' · 현재 종합 '+card.overall+'</p>'+status+
+       '<label>포지션별 적용 종합 <select id="fa-fit">'+fit+'</select></label><output id="fa-fit-value"></output>'+
+       cardBack(card,false,true)+'</section>');
+     const field=q('#fa-fit');
+     field.onchange=()=>{q('#fa-fit-value').textContent=lineupRating(card,{detail:field.value,pos:card.position}).text;};
+     field.onchange();watchPortraits(q('#tl-dialog'));tick();
+   }catch(err){
+     if(valid())openDialog('선수 상세','선수 정보를 확인하지 못했습니다. '+btn('inspect','다시 시도',key));
+   }
+ }
+ return {render,click,input,hydrate,closed,tick};
 }

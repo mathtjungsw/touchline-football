@@ -803,6 +803,18 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 #touchline .fa-tabs button{font-size:14px;padding:8px 0}
 #touchline .fa-lot{border:1px solid #62806c;border-radius:14px;padding:15px;background:linear-gradient(130deg,#213e32,#122922 70%);display:grid;gap:12px;margin-bottom:6px}
 #touchline .fa-lot.fa-next{background:linear-gradient(125deg,#343425,#1d241d);border-color:#756a40;color:#ffe595}
+#touchline .fa-inspect{display:flex;align-items:center;justify-content:space-between;gap:6px;background:transparent;border:0;padding:6px 0;width:100%;font:inherit;color:inherit;text-align:left;cursor:pointer}
+#touchline .fa-inspect>span{color:var(--accent);font-size:13px;flex-shrink:0;font-weight:700}
+#touchline .fa-quote{font-size:14px;line-height:1.75;overflow-wrap:anywhere;padding:9px 12px;background:#16352b;color:#e9ffed;border-radius:10px}
+#touchline .tl-dialog:has(.fa-profile){width:min(100%,500px);display:flex;flex-direction:column;overflow:hidden}
+#touchline .fa-profile{overflow:auto;overscroll-behavior:contain;display:flex;flex-direction:column;gap:9px;line-height:1.45;padding:0 4px 12px;font-size:14px}
+#touchline .fa-profile>*{flex-shrink:0}
+#touchline .fa-profile p{margin:0}
+#touchline .fa-profile select{display:block;width:100%;min-height:44px;margin-top:5px;padding:8px 10px;color:inherit;font:inherit;border:1px solid var(--line);border-radius:9px;background:var(--surface)}
+#touchline .fa-profile .tl-scout-line{word-break:keep-all;line-height:1.6}
+#touchline .fa-profile output{font-weight:bold;color:var(--accent)}
+#touchline .fa-profile .tl-card-attributes{font-size:14px;gap:0}
+#touchline .fa-profile .tl-card-attributes>span{padding:7px 0;border-bottom:1px solid var(--line)}
 #touchline .fa-player{display:flex;align-items:center;gap:14px;line-height:1.45}
 #touchline .fa-player h3{font-size:19px;margin:3px 0;overflow-wrap:anywhere}
 #touchline .fa-player .tl-card-art{flex:0 0 78px;width:78px;height:88px;overflow:hidden;border:1px solid #789285;border-radius:9px;position:relative;display:block;background:#132419}

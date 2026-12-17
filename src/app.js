@@ -133,7 +133,7 @@ const viewer = createViewer(root,cards,store.clock,teamName,()=>{
 const matchFullscreen=createMatchFullscreen(root);
 const feedback = store.online ? createFeedbackBoard(root,store,{openDialog,closeDialog,escape}) : null;
 import {marketView} from './fa-view.js';
-const faView=marketView({q,state,store,cards,loadCardSummaries,loadCardDetails,ownCard,escape,show,openDialog,closeDialog,portrait,seasonLabel,dateTime,watchPortraits,locks:()=>locked,draw,system,dataset});
+const faView=marketView({q,state,store,cards,cardBack,loadCardSummaries,loadCardDetails,ownCard,escape,show,openDialog,closeDialog,portrait,seasonLabel,dateTime,watchPortraits,locks:()=>locked,draw,system,dataset});
 root.addEventListener('input',event=>faView.input(event.target));
 root.addEventListener('change',event=>faView.input(event.target));
 const economyView=createEconomyView({root,store,state,cards,ownCard,loadDetails:loadCardDetails,loadSummaries:loadCardSummaries,openDialog,closeDialog,perform,system,
@@ -151,10 +151,10 @@ const positionLabel=card=>positionText(card);
 const strengthBadge=card=>state.economy && progress(card.id).level ? ' · '+progress(card.id).level+'강' : '';
 const contractLabel=id=>(progress(id).remaining ? '계약 '+progress(id).remaining+'경기' : '계약 만료')+
   (renewalPendingFor(id)?' · 확인 중':contractSaleNote(id));
-function scoutingInfo(card) {
+function scoutingInfo(card,market=false) {
   const data=card.scouting;
   const name=traitLabel(card);
-  const notes=name ? ' · '+name+(data.trait==='two-hearts'?' · 공을 빼앗긴 직후 근처 상대를 먼저 압박':' · 가까운 동료의 패스를 지원') : '';
+  const notes=name ? (market?' · 고유 특성 ':' · ')+name+(data.trait==='two-hearts'?' · 공을 빼앗긴 직후 근처 상대를 먼저 압박':' · 가까운 동료의 패스를 지원') : market?' · 고유 특성 없음':'';
   const profile=positionsOf(card);
   const adjacent=secondaryRoles(card).filter(p=>!profile.other.includes(p));
   return '<span class="tl-quiet tl-scout-line">주발 '+(data?.foot||'미확인')+notes+'</span>'+
@@ -162,7 +162,7 @@ function scoutingInfo(card) {
     (profile.other.length?'<span class="tl-scout-line tl-other-role">보조 96% · '+profile.other.join(' · ')+'</span>':'')+
     (adjacent.length?'<span class="tl-scout-line tl-other-role">인접 96% · '+adjacent.join(' · ')+'</span>':'')+
     '<span class="tl-quiet tl-scout-line">포지션 근거 · '+(profile.origin||'자료 로딩 중')+(profile.starts?' · 선발 '+profile.starts+'회':'')+'</span>'+
-    (state.economy?'<span class="tl-quiet tl-scout-line">'+contractLabel(card.id)+strengthBadge(card)+'</span>':'');
+    (!market&&state.economy?'<span class="tl-quiet tl-scout-line">'+contractLabel(card.id)+strengthBadge(card)+'</span>':'');
 }
 
 function system(message='',done,max,persist=true) {
@@ -845,13 +845,13 @@ function portrait(card) {
   return '<span class="tl-card-art" aria-hidden="true"><span class="tl-portrait-placeholder"></span>'+
     (card.photo?'<img alt="" loading="lazy" data-portrait="'+escape(card.photo.file)+'" width="160" height="160">':'')+'</span>';
 }
-function cardBack(card,starter=false) {
-  const agreement=state.contractsAt?'<span class="tl-quiet">계약 '+dateTime(contractEnd(state.club,card.id,state.contractsAt))+
+function cardBack(card,starter=false,market=false) {
+  const agreement=!market&&state.contractsAt?'<span class="tl-quiet">계약 '+dateTime(contractEnd(state.club,card.id,state.contractsAt))+
     (contractEnd(state.club,card.id,state.contractsAt)<=store.clock()?' · 만료':'까지')+'</span>':'';
   const rows=Object.keys(card.attributes).map(key=>'<span><span>'+escape(dataset.ratingLabelsKo[key])+
     '</span><b>'+abilityDisplay(card,key)+'</b></span>').join('');
   return '<strong>'+escape(card.nameKo)+' · '+card.tier+' 티어'+(starter?starterBadge:'')+'</strong><span class="tl-quiet">'+
-    escape(clubs.get(card.clubId))+'</span>'+agreement+scoutingInfo(card)+upgradeTotals(card)+'<span class="tl-card-attributes">'+rows+'</span>';
+    escape(clubs.get(card.clubId))+'</span>'+agreement+scoutingInfo(card,market)+upgradeTotals(card)+'<span class="tl-card-attributes">'+rows+'</span>';
 }
 function comparePlayers() {
   const owned=state.club.owned.map(id=>cards.get(id)).filter(Boolean).sort((a,b)=>a.nameKo.localeCompare(b.nameKo,'ko'));
@@ -1739,6 +1739,7 @@ function openDialog(title,html) {
   clubView.refreshDialog();
 }
 function closeDialog() {
+  faView.closed();
   if (!q('#tl-overlay').hidden) phone.dialogClosed();
   q('#tl-overlay').hidden=true;
   q('.tl-main').inert=false;
@@ -2561,6 +2562,7 @@ setInterval(()=>{
     else if (state.page==='packs') renderPacks();
     refreshManagerReport();
   }
+  if(state.fa && state.page==='economy' && !q('#tl-overlay').hidden)faView.tick();
   if(state.fa && state.page==='economy' && q('#tl-overlay').hidden && !q('#tl-money')?.contains(document.activeElement) && Math.floor(now/1000)%30===0)faView.render();
   if (performance.now()-lastSettleAttempt>3500) void settle();
 },900);

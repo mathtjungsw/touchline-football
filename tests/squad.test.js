@@ -8,6 +8,19 @@ import {saleProtection,bulkEligible,marketPrices,marketFit,upgradeName,upgradeRa
 import {confirmUpgrade} from '../src/upgrade-recovery.js';
 import {previewRenewal} from '../src/device-renewals.js';
 
+import {listingCard} from '../src/fa-view.js';
+test('같은 선수의 매물별 훈련·강화가 다른 매물과 경매 원본에 섞이지 않는다',()=>{
+  const base=dataset.cards.find(c=>c.attributes.passing<17);
+  const before=base.attributes.passing;
+  const trained=listingCard(base,{training:{stamps:{passing:{one:100}}},player:{level:1,legacyLevel:0,upgradeGains:{passing:2}}},dataset);
+  const regular=listingCard(base,{player:{level:0}},dataset);
+  assert.equal(trained.attributes.passing,before+3);
+  assert.equal(trained.increases.passing,1);
+  assert.equal(trained.upgradeGains.passing,2);
+  assert.equal(regular.attributes.passing,before);
+  assert.equal(base.attributes.passing,before);
+});
+
 const cards=new Map(dataset.cards.map(card=>[card.id,card]));
 
 test('사전 연장은 보류액, 중복 영수증, 30경기 기본값과 전체 비용을 함께 확인한다',()=>{

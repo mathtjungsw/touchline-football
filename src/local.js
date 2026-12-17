@@ -182,7 +182,7 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
         const now=nowFor(s);updateEconomy(s,now);
         if(a.op==='bid'){
           bidCheck(s.daily,now,a.amount,s.wallet.balance,s.club.owned.includes(s.daily.card),a.high);
-          s.daily.token=crypto.randomUUID();s.daily.high=a.amount;
+          s.daily.token=crypto.randomUUID();s.daily.high=a.amount;s.daily.leaderName=s.club.name;
           s.wallet.bids={'1':{token:s.daily.token,amount:a.amount,card:s.daily.card,day:s.daily.day}};
         }else if(a.op==='list'){
           s.listings||=[];s.club.faListings||={};

@@ -760,10 +760,11 @@ service cloud.firestore {
         b=={'day':r.day,'amount':r.high,'token':r.token,'card':r.card} && b.amount<=old.balance &&
         get(dayRef(id)).data.high<r.high && getAfter(leaderRef(id)).data.uid==u && !(r.card in get(club(u)).data.owned);
     }
+    // faDays exposes only the club name from the private leader for this bid token.
     function newBid(id,old,c){
       let lead=getAfter(leaderRef(id)).data;
       let bidder=request.auth.uid;
-      return clockMs()>=old.opens && clockMs()<old.closes && changes(['high','token']) &&
+      return clockMs()>=old.opens && clockMs()<old.closes && changes(['high','token','leaderName']) && c.leaderName==lead.name &&
         c.high is int && c.high>=old.min && c.high>old.high && c.high<=9007199254740991 &&
         c.token is string && c.token.size()==36 && c.token!=old.token &&
         lead=={'day':c.day,'uid':bidder,'name':get(club(bidder)).data.name,'token':c.token} &&
