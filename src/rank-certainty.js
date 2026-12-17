@@ -1,7 +1,6 @@
 import {matchState} from './game.js';
 import {HOME_AWAY_LIMIT} from './league.js';
 
-const MAX_CLUBS=10;
 const MAX_ENUMERATED_MATCHES=8;
 const MAX_GOALS=40;
 const outcomes=[[[3,1,40,1,40],[0,-40,-1,0,39]],[[1,0,0,0,40],[1,0,0,0,40]],[[0,-40,-1,0,39],[3,1,40,1,40]]];
@@ -62,17 +61,24 @@ let memo;
 export function confirmedRanks(season,rows,results,now) {
   const empty=new Map();
   if(rows.length<2 || !season.fixtures.length)return empty;
-  const fixed=finalSchedule(season);
+  const preview=season.schedulePreview?.fixtures;
+  const fixed=finalSchedule(season)||!!preview?.length;
   if(!fixed && season.format<2)return empty;
   const clubs=rows.map(row=>row.id);
   const index=new Map(clubs.map((id,i)=>[id,i]));
-  const fixtures=season.fixtures.filter(f=>!f.cancelled && !f.playoff);
+  // The next round is also present in the online preview. Include each
+  // scheduled match exactly once, and never invent unregistered clubs.
+  const byId=new Map();
+  for(const f of [...season.fixtures,...(preview||[])]){
+    if(!byId.has(f.id))byId.set(f.id,f);
+  }
+  const fixtures=[...byId.values()].filter(f=>!f.cancelled&&!f.playoff&&!f.cup);
   if(fixtures.some(f=>!index.has(f.home) || !index.has(f.away)))return empty;
   const games=fixtures.map(f=>{
     const score=matchState(f,results[f.id],now)==='past'?results[f.id]:null;
     return [index.get(f.home),index.get(f.away),score?.homeGoals??null,score?.awayGoals??null];
   });
-  const key=JSON.stringify([season.id,fixed,season.format,season.gamesPerVenue,clubs,games]);
+  const key=JSON.stringify([season.id,fixed,season.format,season.gamesPerVenue,rows.map(r=>[r.id,r.p,r.pts,r.gd,r.gf,r.rank]),games]);
   if(memo?.key===key)return memo.ranks;
   const ranks=calculateRanks(season,rows,games,fixed);
   memo={key,ranks};
@@ -100,21 +106,16 @@ function calculateRanks(season,rows,games,fixed){
     };
     record(a,b,h,g);record(b,a,g,h);
   }
-  const seats=fixed?0:Math.max(0,MAX_CLUBS-rows.length);
   const perVenue=season.gamesPerVenue??HOME_AWAY_LIMIT;
   const table=rows.map((row,i)=>{
     let gamesLeft=remaining[i];
     if(!fixed && season.format===3){
-      gamesLeft+=2*perVenue*seats;
       for(let j=0;j<rows.length;j++){
         if(i!==j)gamesLeft+=Math.max(0,perVenue-paired[i][j])+Math.max(0,perVenue-paired[j][i]);
       }
     }else if(!fixed)gamesLeft=Math.max(gamesLeft,2*HOME_AWAY_LIMIT-row.p);
     return range(row,gamesLeft,useParticipation,fixed);
   });
-  // Empty registration slots can only make the rank less certain.
-  for(let i=0;i<seats;i++)table.push(range({p:0,pts:0,gd:0,gf:0},
-    season.format===3?2*perVenue*(MAX_CLUBS-1):2*HOME_AWAY_LIMIT,useParticipation));
   rows.forEach(({id},i)=>{const r=provenRank(table,i,head);if(r)ranks.set(id,r);});
   if(!fixed || open.length>MAX_ENUMERATED_MATCHES || ranks.size===rows.length)return ranks;
 

@@ -217,3 +217,20 @@ test('timed matches play both added periods, change ends and fit the common live
   assert.equal(contributions(example).find(row=>row.stat==='goals').playerId,lineup.ids[9]);
   assert.equal(matchReview(example).moments.at(-1).at,simulatedEnd-1);
 });
+test('rolling ranks use only actual participants and deduplicate preview rounds across seasons',()=>{
+  const rows=[41,35,31,24,20,17,15,11,0].map((pts,i)=>({id:String(i),p:i===7?16:15,pts,gd:0,gf:0,rank:i+1}));
+  const next=[[0,8],[1,6],[2,5],[3,4]].map(([a,b],i)=>({home:String(a),away:String(b),id:'r18m'+i,kickoff:2000}));
+  const past={id:'r1m1',home:'0',away:'1',kickoff:0};
+  const results={r1m1:{homeGoals:1,awayGoals:0}};
+  for(const id of ['s5','s6','s20']){
+    const season={id,rolling:true,format:3,phase:'regular',gamesPerVenue:1,fixtures:[past,...next],
+      schedulePreview:{fixtures:[...next,{...next[1],cup:true,id:'c2m1'},{...next[1],playoff:2,id:'p2m1'}]}};
+    const ranks=confirmedRanks(season,rows,results,1e6);
+    assert.deepEqual([...ranks.values()].map(r=>r.rank),[1,2,3,4,8,9]);
+    const joined=[...rows,{id:'9',p:0,pts:0,gd:0,gf:0,rank:10}];
+    const changed={...season,schedulePreview:{fixtures:[...next,{id:'r18m5',home:'9',away:'7',kickoff:2000}]}};
+    assert.equal(confirmedRanks(changed,joined,results,1e6).has('8'),false);
+    const extended={...season,schedulePreview:{fixtures:[...next,{id:'r19m1',home:'1',away:'2',kickoff:3000}]}};
+    assert.equal(confirmedRanks(extended,rows,results,1e6).has('0'),false);
+  }
+});
