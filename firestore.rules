@@ -713,11 +713,31 @@ service cloud.firestore {
           c.get('tacticalVersion',1)==config().get('nextTacticalVersion',1) && c.get('movementVersion',1) in [1,2] && (c.get('tableFormat',1) in [1,2]) && c.get('regularGames',{})=={} && (c.get('tableFormat',1)!=2 || c.regularGames=={}) &&
         getAfter(/databases/$(db)/documents/system/league).data.seasonId==sid;
     }
+    // seasonVisits/{sid}: immutable first server timestamp per registered UID.
+    function visits(sid){return /databases/$(db)/documents/seasonVisits/$(sid);}
+    function activeClub(uid){return !('attendanceFrom' in config()) || uid in get(roster()).data.members;}
+    function nextRoster(sid){
+      let after=getAfter(roster()).data.members;
+      let seen=exists(visits(sid)) ? get(visits(sid)).data.keys() : [];
+      return after.keys().hasOnly(seen) && after.keys().hasAll(seen);
+    }
+    match /seasonVisits/{sid}{
+      function visit(before,u){
+        let after=request.resource.data;
+        return current(sid) && !(u in before) && after.diff(before).affectedKeys().hasOnly([u]) &&
+          after[u]==request.time && u in getAfter(roster()).data.members &&
+          (!(u in get(roster()).data.members) || !exists(result(sid,'p2m1')) ||
+            clockMs()<get(result(sid,'p2m1')).data.broadcastAt+120000);
+      }
+      allow get: if member();
+      allow create: if signed() && visit({},request.auth.uid);
+      allow update: if signed() && visit(resource.data,request.auth.uid);
+    }
     function advanceDevicePointer(old,c){
       let s=getAfter(seasonDoc(old.seasonId)).data;
       let next='s'+string(s.number+1);
       let totals=old.get('titleCounts',{});
-      return c.diff(old).affectedKeys().hasOnly(['seasonId','titleCounts']) && c.seasonId==next && !exists(seasonDoc(next)) &&
+      return (!('attendanceFrom' in old) || nextRoster(old.seasonId)) && c.diff(old).affectedKeys().hasOnly(['seasonId','titleCounts']) && c.seasonId==next && !exists(seasonDoc(next)) &&
         s.closedAt>0 && s.phase=='finished' && getAfter(seasonDoc(next)).data.previousId==old.seasonId &&
         c.titleCounts.diff(totals).affectedKeys().hasOnly([s.champion]) && c.titleCounts[s.champion]==totals.get(s.champion,0)+1;
     }
@@ -764,7 +784,7 @@ service cloud.firestore {
     function newBid(id,old,c){
       let lead=getAfter(leaderRef(id)).data;
       let bidder=request.auth.uid;
-      return clockMs()>=old.opens && clockMs()<old.closes && changes(['high','token','leaderName']) && c.leaderName==lead.name &&
+      return activeClub(bidder) && clockMs()>=old.opens && clockMs()<old.closes && changes(['high','token','leaderName']) && c.leaderName==lead.name &&
         c.high is int && c.high>=old.min && c.high>old.high && c.high<=9007199254740991 &&
         c.token is string && c.token.size()==36 && c.token!=old.token &&
         lead=={'day':c.day,'uid':bidder,'name':get(club(bidder)).data.name,'token':c.token} &&
@@ -825,10 +845,10 @@ service cloud.firestore {
     match /faSales/{id}{
       allow get: if member();
       allow list: if member() && request.query.limit<=30;
-      allow create: if signed() && validListing(id,request.resource.data);
+      allow create: if signed() && activeClub(request.auth.uid) && validListing(id,request.resource.data);
       allow update: if signed() && resource.data.status=='open' && request.resource.data.ended==request.time &&
         (own(resource.data.seller) && changes(['status','ended']) && request.resource.data.status=='cancelled' &&
-        faProof(resource.data.seller,'cancel',id) || saleEnd(id,resource.data,request.resource.data));
+        faProof(resource.data.seller,'cancel',id) || activeClub(request.auth.uid) && activeClub(resource.data.seller) && saleEnd(id,resource.data,request.resource.data));
     }
     function lockChange(u,old,c,e){
       let s=getAfter(listing(e.id)).data;
@@ -1086,6 +1106,12 @@ service cloud.firestore {
         directProgress(resource.data,request.resource.data));
     }
     match /system/roster {
+      function prune(old,c){
+        let sid=config().seasonId;
+        return 'attendanceFrom' in config() && getAfter(/databases/$(db)/documents/system/league).data.seasonId!=sid &&
+          changes(['members']) && c.diff(old).changedKeys().size()==0 && c.keys().hasOnly(old.keys()) && nextRoster(sid);
+      }
+      allow update: if member() && prune(resource.data.members,request.resource.data.members);
       function scheduleName(uid) {
         let c=getAfter(club(uid)).data;
         let old=resource.data.members[uid];
@@ -1103,7 +1129,8 @@ service cloud.firestore {
         let entry = request.resource.data.members[uid];
         return request.resource.data.keys().hasOnly(['members']) && entry.keys().hasOnly(['name','owner','at','startingIds']) &&
           entry.get('startingIds',[])==c.get('startingIds',[]) &&
-          entry.name==c.name && entry.owner==c.owner && entry.at==c.createdAt;
+          entry.name==c.name && entry.owner==c.owner && ('attendanceFrom' in config() ?
+            entry.at==request.time && getAfter(visits(config().seasonId)).data[uid]==request.time : entry.at==c.createdAt);
       }
       allow get: if member() || operator();
       allow create: if signed() && request.resource.data.members.keys().hasOnly([request.auth.uid]) && memberEntry(request.auth.uid);

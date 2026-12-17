@@ -234,7 +234,17 @@ function renderStart() {
     (state.needsLogin ? 'Google로 로그인하면 구단을 등록할 수 있습니다.' :
       '구단을 등록하면 포지션별 종합능력치가 낮은 C등급 선수 중 15명을 무작위로 받습니다.'+
       (state.firstLoginPackIds?.length?' 첫 로그인 카드팩 '+state.firstLoginPackIds.length+'개도 받습니다.':''));
-  q('#tl-register-form').hidden=!!(state.loading || state.needsLogin || state.error);
+  const back=q('[data-action=rejoin]');
+  back.hidden=!state.inactive||state.loading;
+  if(state.inactive){
+    q('#tl-start-title').textContent=state.inactive.name+' · 참가 대기';
+    q('#tl-start-description').textContent='지난 시즌 미접속으로 참가 자리가 해제되었습니다. 선수단과 포인트는 보관 중입니다. 빈자리 '+state.inactive.free+'개';
+    back.disabled=!state.inactive.free;
+    back.textContent=back.disabled?'빈자리 대기 중':'기존 구단으로 재참가';
+  }else if(store.online&&!state.needsLogin&&!state.loading&&!state.error){
+    q('#tl-start-description').textContent+=' 한 시즌 동안 접속하지 않으면 다음 시즌 참가 자리가 해제됩니다.';
+  }
+  q('#tl-register-form').hidden=!!(state.inactive || state.loading || state.needsLogin || state.error);
   q('[data-action=login]').hidden=!state.needsLogin;
 }
 let entryLive,entryRequest,entryRetry=0;
@@ -1906,6 +1916,8 @@ function receive(update) {
   }
   if(!state.saving && state.dirty && update.submitted && !same(state.submitted,update.submitted))externalChange=true;
   Object.assign(state,update);
+  q('#tl-attendance').hidden=!state.attendance;
+  q('#tl-attendance').textContent=state.attendance||'';
   const resetId=state.club?.squadResetId;
   const account=state.club ? store.uid+'/'+(resetId||'') : null;
   if (browserClub!==account) {
@@ -2039,6 +2051,7 @@ root.addEventListener('click',event=>{
   }
   const {id,index}=button.dataset;
   switch (action) {
+    case 'rejoin': void perform(store.rejoin); break;
     case 'login': void perform(store.login); break;
     case 'logout': closeDialog(); void perform(store.logout); break;
     case 'settings':settings(); break;

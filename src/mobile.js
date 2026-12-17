@@ -3,9 +3,10 @@ const sections={
   roster:['선수단','M9 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8z M2 21v-2a7 7 0 0 1 14 0v2 M16 5a4 4 0 0 1 0 8 M18 15a6 6 0 0 1 4 6'],
   league:['경기','M3 5h18v13H3z M8 21h8 M12 18v3 M8 9v5 M15 9h2v5h-2z'],
   packs:['카드팩','M5 6l-2 1 4 14 3-1 M8 5l-2 1 4 14 3-1 M10 4l9-2 3 15-9 2z'],
+  economy:['FA 시장','M4 20h16 M5 17h7 M5 7l6-5 5 6-6 5z M13 10l7 8'],
   more:['더보기','M4 6h16 M4 12h16 M4 18h16'],
 };
-const owner={training:'roster',match:'league',feedback:'more',economy:'more'};
+const owner={training:'roster',match:'league',feedback:'more'};
 const tabs={roster:[['roster','선수단'],['training','훈련']],league:[['match','경기실'],['league','일정·순위']]};
 const panels={player:'.tl-side-detail',tactics:'.tl-coaching',filters:'.tl-roster-tools'};
 
@@ -58,6 +59,10 @@ export function mobileLayout(root,state,{show,dismissDialog,train,portraits}) {
     if (!active) {sub.hidden=true;return;}
     const group=owner[state.page]||state.page;
     for (const item of dock.children) {
+      if(item.dataset.phonePage==='economy'){
+        item.hidden=!state.economy;
+        dock.classList.toggle('has-market',!!state.economy);
+      }
       if (item.dataset.phonePage===group) item.setAttribute('aria-current','page');
       else item.removeAttribute('aria-current');
     }
@@ -123,6 +128,11 @@ export function mobileLayout(root,state,{show,dismissDialog,train,portraits}) {
     else if (b.dataset.phoneSheet) openSheet(b.dataset.phoneSheet);
     else if (b.dataset.phonePage) {
       const page=b.dataset.phonePage;
+      if(page==='economy'){
+        if(dock.contains(b)&&state.fa)q('#tl-fa-preview').click();
+        else {show(page);main.scrollTop=0;}
+        return;
+      }
       if (page!==state.page) {show(page);if(page==='training') train();}
     }
   });

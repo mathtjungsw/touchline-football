@@ -7,7 +7,7 @@ import {createStarter,defaultLineup} from '../src/game.js';
 import {newOnlineSeason} from '../src/league.js';
 import {collectGameCredits,settleDeviceGame} from '../src/device-settlement.js';
 import {archivedClub,archivedSeason,redeemSeasonAward,rollDeviceSeason} from '../src/device-season.js';
-import {Timestamp} from 'firebase/firestore';
+import {Timestamp,serverTimestamp} from 'firebase/firestore';
 import {dataset,cardSeason,catalogRelease} from '../src/catalog.js';
 import {blankWallet,condition,matchPoints,SALE_PRICE} from '../src/economy.js';
 import {applyRecordedWear,CONTRACT_CHUNK,expiryCandidates,expireCards,stageContractWear} from '../src/squad-contracts.js';
@@ -114,7 +114,7 @@ test('one device saves six matches, a new lease holder resumes and each club can
     await env.withSecurityRulesDisabled(async ctx=>{
       const admin=ctx.firestore(),b=writeBatch(admin);
       for(const uid of ['a','b']){
-        b.set(doc(admin,'clubs',uid),{owned:starters,name:uid});
+        b.set(doc(admin,'clubs',uid),{owned:starters,name:uid,owner:uid,createdAt:Timestamp.fromMillis(start)});
         b.set(doc(admin,'matchBooks',uid,'versions','initial'),{at:Timestamp.fromMillis(start-1000),owned:starters,players:{},seq:0});
       }
       b.set(doc(admin,'system','league'),{deviceGames:true,seasonId:'s1',starterIds:starters});
@@ -157,13 +157,27 @@ test('one device saves six matches, a new lease holder resumes and each club can
     await env.withSecurityRulesDisabled(async ctx=>{
       const adm=ctx.firestore(),batch=writeBatch(adm);
       batch.set(doc(adm,'seasons/s1'),cup);batch.set(doc(adm,'seasons/s1/results/p2m1'),final);
-      batch.set(doc(adm,'system/league'),{deviceFirstSeason:1,deviceGames:true,seasonPrizesFrom:1,seasonId:'s1',titleCounts:{}});
+      batch.set(doc(adm,'system/league'),{attendanceFrom:1,deviceFirstSeason:1,deviceGames:true,seasonPrizesFrom:1,seasonId:'s1',titleCounts:{}});
+      batch.set(doc(adm,'system/roster'),{members:Object.fromEntries(['a','b'].map(uid=>[uid,{name:uid,owner:uid,at:Timestamp.fromMillis(start)}]))});
+      batch.set(doc(adm,'seasonVisits/s1'),{a:Timestamp.fromMillis(start+1000)});
       await batch.commit();
     });
     const teams=['a','b'].map(id=>({id,name:id,owner:id,joinedAt:start,lineup}));
     const roll={db,season:cup,final,teams,now:Date.now,carry:async()=>({}),prizes:{awards:{},support:''}};
+    await assertFails(setDoc(doc(other,'seasonVisits/s1'),{b:serverTimestamp()},{merge:true}));
+    await assertFails(setDoc(doc(db,'system/roster'),{members:{}}));
     assert.equal(await rollDeviceSeason(roll),true);assert.equal(await rollDeviceSeason(roll),false);
     const next=(await getDoc(doc(db,'seasons/s2'))).data();
+    assert.deepEqual(Object.keys((await getDoc(doc(db,'system/roster'))).data().members),['a']);
+    assert.equal((await getDoc(doc(db,'seasons/s1'))).data().teams.length,2);
+    await assertFails(setDoc(doc(db,'seasonVisits/s2'),{b:serverTimestamp()}));
+    await setDoc(doc(db,'seasonVisits/s2'),{a:serverTimestamp()});
+    await assertFails(updateDoc(doc(db,'seasonVisits/s2'),{a:serverTimestamp()}));
+    const back=writeBatch(other);
+    back.update(doc(other,'system/roster'),{'members.b':{name:'b',owner:'b',at:serverTimestamp()}});
+    back.set(doc(other,'seasonVisits/s2'),{b:serverTimestamp()},{merge:true});
+    await back.commit();
+    assert.equal((await getDoc(doc(other,'clubs/b'))).data().owned.length,starters.length);
     assert.equal(next.firstKickoff%3600000,0);assert.equal((await getDoc(doc(db,'system/league'))).data().titleCounts.a,1);
     assert.deepEqual((await getDoc(doc(db,'seasons/s1'))).data().prizes,roll.prizes);
     assert.equal((await archivedClub(db,'a','s1',Date.now)).length,6);

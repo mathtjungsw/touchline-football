@@ -630,7 +630,8 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 #touchline[data-phone] .tl-main{order:3;flex:1 1 0;min-height:0;overflow:auto;overscroll-behavior:contain;padding:10px max(10px,env(safe-area-inset-right)) 12px max(10px,env(safe-area-inset-left))}
 #touchline[data-phone] .tl-system{order:1;flex:none;max-height:18dvh;overflow:auto}
 #touchline[data-phone] #tl-phone-nav{order:4;flex:none;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));height:var(--dock);padding:2px max(4px,env(safe-area-inset-right)) env(safe-area-inset-bottom) max(4px,env(safe-area-inset-left));background:#121c16;border-top:1px solid var(--line)}
-#touchline[data-phone] #tl-phone-nav button{appearance:none;border:0;background:none;color:var(--muted);display:grid;gap:2px;place-content:center;justify-items:center;padding:4px 1px;font-size:12px;font-weight:600}
+#touchline[data-phone] #tl-phone-nav.has-market{grid-template-columns:repeat(6,minmax(0,1fr))}
+#touchline[data-phone] #tl-phone-nav button{min-width:0;min-height:44px;white-space:nowrap;appearance:none;border:0;background:none;color:var(--muted);display:grid;gap:2px;place-content:center;justify-items:center;padding:4px 1px;font-size:12px;font-weight:600}
 #touchline[data-phone] #tl-phone-nav svg{width:22px;height:22px}
 #touchline[data-phone] #tl-phone-nav [aria-current=page]{color:var(--accent)}
 #touchline[data-phone] .tl-phone-sections{order:2;display:flex;gap:4px;flex:none;padding:0 10px;border-bottom:1px solid var(--line)}

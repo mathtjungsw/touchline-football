@@ -1,3 +1,5 @@
+import {maintainParticipants} from './attendance.mjs';
+import {nextMembers,retainedLineups,tracking} from '../src/attendance.js';
 import { randomBytes, randomFillSync } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { applicationDefault, initializeApp } from 'firebase-admin/app';
@@ -149,9 +151,10 @@ async function startSeason(expectedSeasonId) {
     const previousDoc = await tx.get(db.doc('seasons/'+(current.seasonId || 's1')));
     const previous = previousDoc.data();
     const [roster,clubList,inviteList] = await Promise.all([
-      tx.get(db.doc('system/roster')),tx.get(db.collection('clubs').orderBy('createdAt').limit(11)),tx.get(db.collection('invites')),
+      tx.get(db.doc('system/roster')),current.attendanceFrom ? null : tx.get(db.collection('clubs').orderBy('createdAt').limit(11)),tx.get(db.collection('invites')),
     ]);
-    const people = clubList.docs;
+    const ids=Object.keys(roster.data()?.members||{});
+    const people = clubList?.docs ?? (ids.length?await tx.getAll(...ids.map(id=>db.doc('clubs/'+id))):[]);
     if (people.length>10) throw new Error('등록된 구단은 최대 10개입니다.');
     if (!expectedSeasonId && args['first-kickoff'] && previous?.format>=2 && !previous.closedAt && previous.firstKickoff===requestedKickoff) {
       if (argv.includes('--economy') && previous.engine!=='5') throw new Error('지정 시각으로 먼저 등록된 시즌의 엔진을 확인해 주세요.');
@@ -199,6 +202,13 @@ async function startSeason(expectedSeasonId) {
       if(current.nextMovementVersion!==1)season.movementVersion=2;
       if(current.nextTacticalVersion===2)season.tacticalVersion=2;
     }
+    const before=roster.data()?.members||{};
+    const applyVisits=tracking(current,previous)&&finished;
+    const kept=applyVisits?nextMembers(before,(await tx.get(db.doc('seasonVisits/'+previous.id))).data()||{},openedAt):before;
+    if(current.attendanceFrom){
+      season.carriedLineups=retainedLineups(season.carriedLineups,kept);
+      if(previous)season.previousId=previous.id;
+    }
     const archivedTitles=current.titleCounts || await pastTitleCounts(tx,previous?.number || 1,now);
     const titleCounts=addSeasonTitles({...archivedTitles},
       finished ? seasonTitleWinners(previous,complete,now) : []);
@@ -230,7 +240,7 @@ async function startSeason(expectedSeasonId) {
     for (const doc of people) {
       const club = doc.data();
       const name = club.nextName||club.name, owner=club.nextOwner||club.owner;
-      enrolled[doc.id]={name,owner,at:club.createdAt,...(club.startingIds?{startingIds:club.startingIds}:{})};
+      if(!applyVisits||kept[doc.id])enrolled[doc.id]={name,owner,at:before[doc.id]?.at||club.createdAt,...(club.startingIds?{startingIds:club.startingIds}:{})};
       const pastPacks = new Set(club.pastPacks);
       if (previous && !current.rewardsFrom) for (const count of (previous.format>=2 ? [4] : MILESTONES)) {
         const id = 'g-'+previous.id+'-'+count;
@@ -243,8 +253,8 @@ async function startSeason(expectedSeasonId) {
     }
     tx.set(roster.ref,{members:enrolled});
     const deck=availableCards(current);
-    for (const invite of inviteList.docs) prepareSeasonPacks(tx,invite.id,season.id,season.format,deck,current.rewardsFrom,current.catalogRelease);
-    return {season,clubs:people.length,closed:previous?.id || '',settled:missing.length};
+    if(!current.deviceGames||!current.attendanceFrom)for (const invite of inviteList.docs) prepareSeasonPacks(tx,invite.id,season.id,season.format,deck,current.rewardsFrom,current.catalogRelease);
+    return {season,clubs:Object.keys(enrolled).length,closed:previous?.id || '',settled:missing.length};
   });
   if (!outcome) {
     console.log('자동 개막 대상 시즌이 이미 바뀌었거나 아직 개막 조건을 충족하지 않았습니다.');
@@ -283,6 +293,7 @@ async function autoStartSeason() {
     const current=rolled?(await system.get()).data():config.data();
     if(!current?.catalogMaintenance){
       if(current?.deviceGames)await prepareDeviceExchanges(current);
+      if(current?.attendanceFrom)await maintainParticipants(db,current);
       if(current && !await finishMatchdayRollout(db,system,current,random)){
         if(current.rewardsFrom)await refillEarnedPacks(db,system,current,random)
           .catch(error=>console.warn('보상 팩 보충 실패:',error.message));

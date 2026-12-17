@@ -16,4 +16,8 @@ cut(' : appendPlayoff(c,old)));','\n',' : appendPlayoff(c,old))));');
 cut('      allow create: if member() && validFirst','      match /fixtures/{mid}',`      allow update: if member() && current(sid) && resource.data.get('format',1) in [2,3] &&
         onlineSeasonUpdate(request.resource.data,resource.data);
 `);
+// Production only accepts device-engine results. Retain read access for old replays.
+cut('      match /leases/{mid}', '      match /deviceControl/lease', '      match /leases/{mid} { allow get: if member(); }\n');
+cut('        function validReplay(c)', '      match /table/{uid}', '        allow read: if member();\n      }\n');
+cut('    function lease(sid,mid)', '\n');
 fs.writeFileSync('firestore.live.rules',rules);

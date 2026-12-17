@@ -12,6 +12,8 @@
 
 ## 반영 이력
 
+- 2026-12-17 · [시즌 미접속 구단 참가 제외와 모바일 FA 시장 바로가기](DEVELOPMENT_PLAN.md#attendance-fa-nav) 적용
+
 - 2026-12-17 · [FA 경매·이적시장 선수 상세와 실시간 최고 입찰 구단 공개](DEVELOPMENT_PLAN.md#fa-card-leader) 적용
 
 - 2026-12-17 · [FA 시장 개편 · 공개 최고가 경매, 내일 예고, 구단 간 지정가 판매](DEVELOPMENT_PLAN.md#fa-daily) · 오늘과 내일 동시 공개 적용

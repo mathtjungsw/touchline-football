@@ -30,7 +30,8 @@ test('FA 입찰, 증액, 추월 해제, 낙찰과 선수 거래',async()=>{
  const key=dataset.cards.find(c=>c.tier==='B').id;
  await seed(async db=>{
   const b=writeBatch(db);
-  b.set(doc(db,'system/league'),{dailyFA:{first:day},deviceGames:true,seasonId:'s1',trainingEffectiveAt:1});
+  b.set(doc(db,'system/league'),{attendanceFrom:1,dailyFA:{first:day},deviceGames:true,seasonId:'s1',trainingEffectiveAt:1});
+  b.set(doc(db,'system/roster'),{members:{a:{},b:{},c:{}}});
   b.set(doc(db,'seasons/s1'),{id:'s1',pending:0,roundFixtures:[],engine:'5'});
   b.set(doc(db,'faDays/'+day),{...r,show:now-10000,opens:now-10000,closes:now+300000});
   for(const u of ['a','b','c']){

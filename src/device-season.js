@@ -1,3 +1,4 @@
+import {nextMembers,retainedLineups,tracking} from './attendance.js';
 import {collection,doc,serverTimestamp} from 'firebase/firestore';
 import {measured} from './firestore-usage.js';
 const {getDocFromServer,getDocsFromServer,runTransaction}=measured('device-season');
@@ -18,6 +19,14 @@ export async function rollDeviceSeason({db,season,final,teams,carry,now,prizes,t
     const [config,current,game,existing]=await Promise.all([tx.get(cfg),tx.get(old),tx.get(doc(old,'results','p2m1')),tx.get(path)]);
     if(config.data().seasonId!==season.id || existing.exists())return false;
     if(seasonCompletedAt(current.data(),game.data())!==end || end>now())return false;
+    if(tracking(config.data(),current.data())){
+      const roster=doc(db,'system','roster');
+      const [registered,visited]=await Promise.all([tx.get(roster),tx.get(doc(db,'seasonVisits',season.id))]);
+      const before=registered.data().members;
+      const kept=nextMembers(before,visited.data()||{},end);
+      next.carriedLineups=retainedLineups(next.carriedLineups,kept);
+      if(Object.keys(kept).length!==Object.keys(before).length)tx.set(roster,{members:kept});
+    }
     const champion=matchWinner(game.data());
     tx.update(old,{phase:'finished',closedAt:end,teams:roster,champion,...(prizes ? {prizes} : {})});
     tx.set(path,next);

@@ -1,3 +1,4 @@
+import {tracking} from './attendance.js';
 import {faClient,transactFA} from './fa-store.js';
 import {visibleSquad} from './fa.js';
 import {mergeProgress,acquiredProgress} from './club-collection.js';
@@ -449,7 +450,33 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
   const entries = (seasonId,uid) => collection(db,'seasons',seasonId,'lineups',uid,'entries');
   const activeUid = () => auth.currentUser?.uid;
   const fa=faClient(db,activeUid,now,publish,()=>{});
-  const syncFA=()=>void fa.refresh(config,profile,economyWallet,view,bookSeq);
+  const archived=()=>config?.attendanceFrom && profile && rosterReady && !members[activeUid()];
+  const syncFA=()=>void fa.refresh(config,archived()?null:profile,economyWallet,view,bookSeq);
+  let visitComplete='',visitPending='',retryVisit=0;
+  const visitKey=()=>scope()+'/attendance/'+activeId();
+  function recordVisit(){
+    const uid=activeUid(),sid=activeId(),key=visitKey();
+    if(!uid||!members[uid]||!profile||loading||cachedProfile||document.hidden||!tracking(config,season)||season.id!==sid||
+       visitComplete===key||visitPending===key||Date.now()<retryVisit)return;
+    const end=seasonCompletedAt(season,resultMap.p2m1);
+    if(end!==null&&end<=now())return;
+    const done=()=>{if(key===visitKey()){visitComplete=key;publish();}};
+    if(readLocal(key)===true){done();return;}
+    visitPending=key;
+    const ref=doc(db,'seasonVisits',sid);
+    runTransaction(db,async tx=>{
+      const seen=await tx.get(ref);
+      if(seen.data()?.[uid])return true;
+      if(document.hidden||key!==visitKey())return false;
+      tx.set(ref,{[uid]:serverTimestamp()},{merge:true});
+      return true;
+    }).then(ok=>{if(ok){writeLocal(key,true);done();}}).catch(()=>{
+      if(key!==visitKey())return;
+      retryVisit=Date.now()+30000;setTimeout(recordVisit,31000);
+    }).finally(()=>{if(visitPending===key)visitPending='';});
+  }
+  document.addEventListener('visibilitychange',recordVisit);
+  window.addEventListener('online',recordVisit);
   setInterval(()=>{if(!document.hidden && config?.dailyFA && profile)syncFA();},3000);
   const workshop=onlineWorkshop(db,activeUid,now,cards,()=>profile?.owned||[],()=>config?.matchTraining===true,
     ()=>bookReady?bookSeq:undefined,()=>scope()+'/roster/'+(profile?.squadResetId||''),()=>config?.trainingCoachesDisabled===true);
@@ -600,6 +627,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     });
   }
   function publish() {
+    if(config?.attendanceFrom)queueMicrotask(recordVisit);
     if(config?.dailyFA)queueMicrotask(syncFA);
     const entry=members[activeUid()];
     if(profile && config?.deviceGames && entry?.effectiveSeason && season?.number>=entry.effectiveSeason && nameSeason!==season.number){
@@ -614,9 +642,12 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       ...rankedPackIds(season,activeUid(),rankedPacksFrom,now())])];
     const renewal=profile && config?.browserRenewals ? readLocal(renewalKey()) : null;
     const visibleWallet=previewRenewal(economyWallet,renewal,profile?.owned);
+    const inactive=archived(),checking=config?.attendanceFrom&&profile&&!rosterReady;
     listener?.({
-      teamStyles, cachedProfile, dataScope:scope(), fa:config?.dailyFA ? {...fa.view}:null,club:profile && {...visibleSquad(profile),...(entry?.effectiveSeason && entry.effectiveSeason<=season?.number?namesFor(entry):{}),pastPacks},season:display,results:resultMap,gifts,submitted:selected?.lineup,submittedAt:selected?.at,
-      inherited:!!inherited && !visibleSubmission,loading,error,schedulePending:!!scheduleDue(),
+      inactive:inactive?{name:profile.name,free:Math.max(0,10-Object.keys(members).length)}:null,
+      attendance:config?.attendanceFrom?(visitComplete===visitKey()?'이번 시즌 접속 확인 완료 · 다음 시즌 참가 유지':'접속 기록 확인 중'):'',
+      teamStyles, cachedProfile, dataScope:scope(), fa:config?.dailyFA ? {...fa.view}:null,club:!inactive&&!checking&&profile && {...visibleSquad(profile),...(entry?.effectiveSeason && entry.effectiveSeason<=season?.number?namesFor(entry):{}),pastPacks},season:display,results:resultMap,gifts,submitted:selected?.lineup,submittedAt:selected?.at,
+      inherited:!!inherited && !visibleSubmission,loading:!!(loading||checking),error,schedulePending:!!scheduleDue(),
       trainingEnabled:!!config?.trainingEffectiveAt,matchTraining:config?.matchTraining===true,trainingGameSeq:bookSeq,
       trainingCoachesDisabled:config?.trainingCoachesDisabled===true,
       seasonPrizesFrom:config?.seasonPrizesFrom||0,rankedPacksFrom,archivePrizes,contractsAt:contracts(),expansionPack:config?.expansionPack,
@@ -734,7 +765,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       members = snap.data()?.members || {};
       rosterReady = true;
       const uid = activeUid();
-      if (uid && profile?.createdAt && !members[uid] && !enrollment) {
+      if (config && !config.attendanceFrom && uid && profile?.createdAt && !members[uid] && !enrollment) {
         const {name,owner,createdAt:at} = profile;
         enrollment = setDoc(rosterRef,{members:{[uid]:{name,owner,at,...(profile.startingIds?{startingIds:profile.startingIds}:{})}}},{merge:true})
           .catch(err=>{ if (err.code!=='permission-denied') failed(err); })
@@ -766,6 +797,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     return clockWork;
   }
   function bindUser(user) {
+    visitComplete=visitPending='';retryVisit=0;
     void fa.refresh(null);
     teamStyles={};seasonCache.clear();cachedProfile=false;
     marketStop?.();giftStop?.();marketStop=giftStop=undefined;
@@ -1039,7 +1071,14 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
   }
   return {
     faReload(){fa.reload();syncFA();},
-    faOffer:fa.offer,faListings:fa.listings,faHistory:fa.history,
+    async faOffer(id){
+      const sale=await fa.offer(id);
+      return sale&&(!config?.attendanceFrom||members[sale.seller])?sale:null;
+    },
+    async faListings(){
+      const rows=await fa.listings();
+      return config?.attendanceFrom?rows.filter(s=>members[s.seller]):rows;
+    },faHistory:fa.history,
     async faAction(action){
       const u=activeUid();
       if(!u||!config?.dailyFA)throw Error('FA 시장 준비 중입니다.');
@@ -1220,6 +1259,19 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       });
       onAuthStateChanged(auth,bindUser,failed);
     },
+    async rejoin(){
+      const uid=activeUid();
+      if(!uid||!archived())return;
+      if(cachedProfile)throw Error('온라인 연결 후 다시 시도해 주세요.');
+      await runTransaction(db,async tx=>{
+        const [r,c,cfg]=await Promise.all([tx.get(rosterRef),tx.get(clubRef()),tx.get(configRef)]);
+        if(r.data().members[uid])return;
+        if(Object.keys(r.data().members).length>=10)throw Error('현재 빈자리가 없습니다.');
+        const {name,owner,startingIds}=c.data();
+        tx.set(rosterRef,{members:{[uid]:{name,owner,at:serverTimestamp(),...(startingIds?{startingIds}:{})}}},{merge:true});
+        tx.set(doc(db,'seasonVisits',cfg.data().seasonId),{[uid]:serverTimestamp()},{merge:true});
+      });
+    },
     async register({name,owner}) {
       if (!config) throw new Error('리그 설정을 불러오지 못했습니다.');
       const uid = activeUid();
@@ -1237,6 +1289,10 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
             const [existing,seat] = await Promise.all([tx.get(profileRef),tx.get(candidate.ref)]);
             if (existing.exists()) return true;
             if (!seat.exists() || seat.data().ownerUid!=='') return false;
+            if(config.attendanceFrom){
+              const cfg=await tx.get(configRef);
+              tx.set(doc(db,'seasonVisits',cfg.data().seasonId),{[uid]:serverTimestamp()},{merge:true});
+            }
             const startingIds=seat.data().startingIds;
             const owned=startingIds||config.starterIds;
             const starterInfo=startingIds?{startingIds}:{};
@@ -1254,7 +1310,10 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
         } catch (error) {
           if (error.code!=='permission-denied' && error.code!=='aborted') throw error;
           const latest = await timeout(getDocFromServer(candidate.ref));
-          if (latest.exists() && latest.data().ownerUid==='') throw error;
+          if (latest.exists() && latest.data().ownerUid===''){
+            if(config.attendanceFrom && error.code==='permission-denied')throw Error('참가 정원 또는 등록 상태를 확인해 주세요. 최대 10개 구단입니다.');
+            throw error;
+          }
         }
       }
       throw new Error('참가 자리를 확인하고 있습니다. 잠시 뒤 다시 시도해 주세요.');

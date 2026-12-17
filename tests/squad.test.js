@@ -21,6 +21,15 @@ test('같은 선수의 매물별 훈련·강화가 다른 매물과 경매 원�
   assert.equal(base.attributes.passing,before);
 });
 
+import {nextMembers,retainedLineups} from '../src/attendance.js';
+test('시즌 종료 전 접속과 다음 시즌 신규 등록만 승계하고 이전 명단은 보존한다',()=>{
+  const before=Object.fromEntries(['a','b','c','d'].map((id,i)=>[id,{at:{toMillis:()=>i===3?100:0}}]));
+  const kept=nextMembers(before,{a:99,b:100,d:101},100);
+  assert.deepEqual(Object.keys(kept),['a','d']);
+  assert.deepEqual(retainedLineups({a:1,b:2,c:3},kept),{a:1});
+  assert.equal(Object.keys(before).length,4);
+  assert.equal(nextMembers(before,null,100),before);
+});
 const cards=new Map(dataset.cards.map(card=>[card.id,card]));
 
 test('사전 연장은 보류액, 중복 영수증, 30경기 기본값과 전체 비용을 함께 확인한다',()=>{

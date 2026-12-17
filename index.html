@@ -45,6 +45,7 @@
             <p class="tl-context" id="tl-start-mode"></p><h1 id="tl-start-title">리그 불러오는 중</h1>
             <p class="tl-quiet" id="tl-start-description">구단을 등록하면 C티어 선수 15명으로 시작합니다.</p>
             <button class="tl-btn tl-primary" type="button" data-action="login" hidden>로그인</button>
+            <button class="tl-btn tl-primary" type="button" data-action="rejoin" hidden>기존 구단으로 재참가</button>
             <form id="tl-register-form" class="tl-name-form" hidden>
               <label>구단명<input name="name" autocomplete="off" maxlength="24" required></label>
               <label>감독명<input name="owner" autocomplete="off" maxlength="16" required></label>
@@ -366,10 +367,11 @@
         <button type="button" class="tl-btn tl-feedback-more" data-action="feedback-more" hidden>이전 글 더 보기</button>
       </section>
       <section data-page="more" hidden><div class="tl-pagehead"><h1>더보기</h1></div>
+        <p id="tl-attendance" role="status" class="tl-quiet" hidden></p>
         <div class="tl-more-menu">
           <button class="tl-btn" type="button" id="tl-install">터치라인 설치</button>
           <p class="tl-quiet" id="tl-install-help" role="status" hidden></p>
-          <button class="tl-btn" type="button" data-phone-page="economy">지갑·FA 시장</button>
+          <button class="tl-btn" type="button" data-phone-page="economy">지갑·포인트 내역</button>
           <button class="tl-btn" type="button" data-action="settings">구단 설정</button>
           <button class="tl-btn" type="button" data-phone-page="feedback">개선 의견</button>
         </div>

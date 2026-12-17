@@ -36,7 +36,7 @@ test('seat-cap accepts clubs nine and ten only',async()=>{
     await env.clearFirestore();
     await env.withSecurityRulesDisabled(async ctx=>{
       const db=ctx.firestore(),batch=writeBatch(db);
-      batch.set(doc(db,'system','league'),{starterIds:owned,seasonId:'s4'});
+      batch.set(doc(db,'system','league'),{starterIds:owned,seasonId:'s4',attendanceFrom:4});
       batch.set(doc(db,'system','roster'),{members:Object.fromEntries(Array.from({length:8},(_,i)=>['old'+i,{name:'기존'+i}]))});
       for(const i of [9,10,11])batch.set(doc(db,'invites','seat'+i),{ownerUid:'',startingIds:owned,chooseFifth:true});
       await batch.commit();
@@ -48,6 +48,7 @@ test('seat-cap accepts clubs nine and ten only',async()=>{
       batch.set(doc(db,'clubs',uid),{...entry,owned,invite,nextName:'',nextOwner:'',chooseFifth:true,
         tickets:0,receiptIds:[],pastPacks:[],pendingPack:'',createdAt:serverTimestamp()});
       batch.set(doc(db,'system','roster'),{members:{[uid]:{...entry,at:serverTimestamp()}}},{merge:true});
+      batch.set(doc(db,'seasonVisits/s4'),{[uid]:serverTimestamp()},{merge:true});
       await (i===11?assertFails:assertSucceeds)(batch.commit());
     }
   } finally { await env.cleanup(); }
