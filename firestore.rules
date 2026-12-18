@@ -1879,12 +1879,11 @@ service cloud.firestore {
       function opponentAccounting(c,old,at) {
         let games = c.roundFixtures;
         let n = games.size();
-        let hosts = [c.activeIds[0]].concat(n>1 ? [c.activeIds[2]] : [])
-          .concat(n>2 ? [c.activeIds[4]] : []).concat(n>3 ? [c.activeIds[6]] : []).concat(n>4 ? [c.activeIds[8]] : []);
-        let required = (games[0].required ? 1 : 0) + (n>1 && games[1].required ? 1 : 0) +
+        // Each fixture already verifies its unique home team's pair-count increment.
+        let required = c.activeIds.hasOnly(c.founders) ? n : (games[0].required ? 1 : 0) + (n>1 && games[1].required ? 1 : 0) +
           (n>2 && games[2].required ? 1 : 0) + (n>3 && games[3].required ? 1 : 0) + (n>4 && games[4].required ? 1 : 0);
         let target = old.get('gamesPerVenue',2)*c.founders.size()*(c.founders.size()-1);
-        return c.pairCounts.diff(old.pairCounts).affectedKeys()==hosts.toSet() &&
+        return c.pairCounts.diff(old.pairCounts).affectedKeys().size()==n &&
           c.requiredPlayed==old.requiredPlayed+required && c.requiredPlayed<=target &&
           c.regularEnd==(c.requiredPlayed==target ? at+120000 : 0);
       }
@@ -1921,7 +1920,7 @@ service cloud.firestore {
       function openingTeams(c,members,cutoff) {
         // Each active club's registration time is already checked on its fixture.
         let idle=members.keys().removeAll(c.activeIds);
-        return idle.size()<=2 ?
+        return c.founders.toSet()==members.keys().toSet() && idle.size()==0 ? true : idle.size()<=2 ?
           c.founders.toSet().hasAll(c.activeIds) && c.founders.toSet().hasOnly(members.keys()) &&
           (idle.size()<1 || included(idle[0],members,cutoff,c.founders)) &&
           (idle.size()<2 || included(idle[1],members,cutoff,c.founders)) :

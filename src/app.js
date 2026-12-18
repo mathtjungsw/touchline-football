@@ -1917,7 +1917,7 @@ async function settle() {
   } catch(error) {
     console.warn('경기 정산 재시도',error.code||error.message);
     const quota=error.code==='resource-exhausted' || /quota exceeded/i.test(error.message||'');
-    const retry=quota ? [30000,120000,300000][Math.min(2,settleFailures)] : Math.min(90000,5000*2**settleFailures);
+    const retry=error.code==='permission-denied' ? [10000,30000,90000,180000][Math.min(3,settleFailures)] : quota ? [30000,120000,300000][Math.min(2,settleFailures)] : Math.min(90000,5000*2**settleFailures);
     settleFailures=Math.min(8,settleFailures+1);
     settleRetryAt=performance.now()+retry+Math.random()*1000;
     const progress=q('#tl-system-progress');

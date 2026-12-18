@@ -9,14 +9,29 @@ export function auctionHours(round){
 }
 export const faPrice=rating=>65+15*(rating-85);
 export const faPerson=c=>c.sourceQid||c.nameKo;
+const roles=[['ST','CF'],['LM','RM','LW','RW'],['CM','CAM'],['CB','CDM'],['LB','RB','LWB','RWB'],['GK']];
+export const faWeekday=day=>(day+3)%7; // epoch Thursday, Monday first
+export const faRole=c=>roles.findIndex(group=>group.includes(c.positions?.split(/[,|]/)[0]||c.position));
 export function calendar(deck,first,count,random,prior=[]){
   const choices=deck.filter(c=>c.tier==='S'&&c.overall>=85);
+  const byRole=roles.map((_,i)=>choices.filter(c=>faRole(c)===i));
+  const scarce=byRole.map(pool=>new Set(pool.map(faPerson)));
   const recent=prior.slice(-14),out=[];
   for(let day=first;day<first+count;day++){
     const groups=[new Map(),new Map(),new Map()];
-    for(const c of choices){
+    const weekday=faWeekday(day);
+    const candidates=byRole[weekday]?.length?byRole[weekday]:choices;
+    // Keep enough distinct players for the next two draws of each scarce role.
+    const reserved=new Set();
+    for(const [i,ids] of scarce.entries()){
+      if(i===weekday || ids.size>4)continue;
+      // A fourth player can appear on alternate Sundays, outside the 14-day window.
+      if(weekday===6 && ids.size===4 && !ids.has(recent.at(-7)))continue;
+      for(const id of ids)reserved.add(id);
+    }
+    for(const c of candidates){
       const key=faPerson(c);
-      if(recent.includes(key))continue;
+      if(recent.includes(key)||reserved.has(key))continue;
       const pool=groups[c.overall>=90?2:c.overall>=87?1:0];
       if(!pool.has(key))pool.set(key,[]);
       pool.get(key).push(c);

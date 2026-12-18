@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {initializeTestEnvironment,assertFails} from '@firebase/rules-unit-testing';
 import {doc,getDoc,setDoc,updateDoc,writeBatch,Timestamp} from 'firebase/firestore';
 import {readFileSync} from 'node:fs';
-import {calendar,faDay,faPerson,bidCheck} from '../src/fa.js';
+import {calendar,faRole,faWeekday,faDay,faPerson,bidCheck} from '../src/fa.js';
 import {dataset} from '../src/catalog.js';
 import {transactFA} from '../src/fa-store.js';
 import {blankWallet} from '../src/economy.js';
@@ -13,6 +13,7 @@ test('해마다 365일 예고와 14일 제외',()=>{
  const days=calendar(dataset.cards,20000,365,randomFrom('FA'));
  const keys=days.map(d=>faPerson(cards.get(d.card)));
  days.forEach((r,i)=>{
+  if(faWeekday(r.day)!==6)assert.equal(faRole(cards.get(r.card)),faWeekday(r.day));
   assert.ok(r.rating>=85 && cards.get(r.card).tier==='S');
   assert.ok(!keys.slice(Math.max(0,i-14),i).includes(keys[i]));
   if(i)assert.equal(r.show,days[i-1].opens);
