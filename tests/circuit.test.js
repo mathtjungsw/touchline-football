@@ -1,3 +1,12 @@
+import {roundName,competitionBadge} from '../src/fixture-label.js';
+test('대회 배지는 컵과 플레이오프의 동일한 라운드를 구별한다',()=>{
+  assert.equal(roundName({round:6}),'정규시즌 6라운드');
+  assert.equal(roundName({round:6,cup:true,playoff:4}),'컵대회 4강');
+  assert.equal(roundName({playoff:4}),'플레이오프 준결승');
+  assert.match(competitionBadge({cup:true,playoff:2}),/tl-comp-cup.*컵대회 결승/);
+  assert.match(competitionBadge({playoff:2}),/tl-comp-playoff.*플레이오프 결승/);
+  assert.match(competitionBadge({round:1}),/tl-comp-league/);
+});
 import {calendar,faDay,auctionHours,bidCheck} from '../src/fa.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';

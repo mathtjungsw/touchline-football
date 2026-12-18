@@ -13,7 +13,7 @@ import {MENTALITIES,PASS_STYLES,TEAM_INSTRUCTIONS,teamInstructions} from './coac
 import {resetShape} from './game.js';
 import {shapeName,shapeInfo,adjacentCell,gridSlot,gridRoles,cellCode,upgradeGrid,PRESETS} from './grid.js';
 import {cellName,cellSlot,FORMATIONS,legalCells,LEGACY_FORMATIONS,lineupSlots,moveLineupSlot,rolesAt} from './formation.js';
-import {stage} from './circuit.js';
+import {roundName,competitionBadge} from './fixture-label.js';
 import {cupView,gateText,groundView} from './circuit-view.js';
 import {bracketRounds,HOME_AWAY_LIMIT,nextSeasonOpening,playoffName,seasonTitleWinners} from './league.js';
 import {createLocalStore, packOptions} from './local.js';
@@ -78,7 +78,7 @@ const ownFixtures = (season=state.season) => season?.fixtures.filter(f=>f.home==
 const nextOwn = () => ownFixtures().find(f=>!f.cancelled && f.kickoff>store.clock());
 const ownRest = season => (season?.byeSlots || []).filter(rest=>rest.id===store.uid);
 const gameWord = {scheduled:'예정',pending:'처리 대기',live:'경기 중',past:'종료',cancelled:'취소'};
-const roundName = fixture=>fixture.cup?"컵 "+stage(fixture.playoff):fixture.playoff ? '플레이오프 '+playoffName[fixture.playoff] : fixture.round+'라운드';
+
 const same = (a,b) => JSON.stringify(a)===JSON.stringify(b);
 const refreshRouteKey=()=> 'touchline:refresh:'+location.pathname+':'+store.uid;
 function pageAfterRefresh() {
@@ -276,9 +276,9 @@ function renderFixture(panel=q('#tl-next-fixture')) {
   const f = active || nextOwn();
   if(last)q('#tl-phone-meeting').innerHTML='<button type="button" class="tl-btn" data-action="watch" data-id="'+escape(last.id)+'">지난 경기 복기 ›</button>';
   if (!active && rest && (!f || rest.kickoff<f.kickoff)) {
-    q('#tl-phone-fixture').textContent='다음 라운드 휴식 · '+dateTime(rest.kickoff);
+    q('#tl-phone-fixture').textContent=roundName(rest)+' 휴식 · '+dateTime(rest.kickoff);
     panel.innerHTML='<h2>다음 라운드 휴식</h2><p class="tl-quiet tl-empty">'+
-      dateTime(rest.kickoff)+' · '+rest.round+'라운드</p>';
+      dateTime(rest.kickoff)+' · '+competitionBadge(rest)+'</p>';
     return;
   }
   if (!f) {
@@ -304,7 +304,7 @@ function renderFixture(panel=q('#tl-next-fixture')) {
   entry.dataset.target=active?'watch':'manager-report';entry.dataset.id=f.id;entry.dataset.phase=phase;
   const note=phase==='live'?'실시간 경기 보기 ›':phase==='pending'?'정산 상태 보기 ›':'상대 분석 ›';
   const info=phase==='live'?entryScore(f,now):phase==='pending'?(q('#tl-system-message').textContent||'경기 결과 저장 대기'):dateTime(f.kickoff);
-  entry.innerHTML='<span class="tl-entry-info">'+(phase==='live'?'● 생중계':phase==='pending'?'경기 정산':f.cup?roundName(f):'다음 경기')+' · '+(home?'홈':'원정')+'</span><strong>'+escape(phase==='live'?teamName(state.season,f.home)+' 대 '+teamName(state.season,f.away):opponent)+' <span>'+escape(info)+'</span></strong><b>'+note+'</b>';
+  entry.innerHTML='<span class="tl-entry-info">'+competitionBadge(f)+' '+(phase==='live'?'● 생중계':phase==='pending'?'정산 중':'다음 경기')+' · '+(home?'홈':'원정')+'</span><strong>'+escape(phase==='live'?teamName(state.season,f.home)+' 대 '+teamName(state.season,f.away):opponent)+' <span>'+escape(info)+'</span></strong><b>'+note+'</b>';
   const h2h=headToHead(state.season,state.results,store.uid,opponentId,now);
   const meeting=h2h.latest?'이번 시즌 정규 맞대결 '+h2h.w+'승 '+h2h.d+'무 '+h2h.l+'패':'이번 시즌 정규 맞대결 기록 없음';
   const latest=h2h.latest?'<button type="button" class="tl-btn tl-score-link" data-action="watch" data-id="'+escape(h2h.latest.id)+
@@ -317,7 +317,7 @@ function renderFixture(panel=q('#tl-next-fixture')) {
   const extra=(phase==='live' ? '<button type="button" class="tl-btn tl-primary" data-action="watch" data-id="'+f.id+'">실시간 경기 관전</button>' :
     phase==='pending' ? '<button type="button" class="tl-btn" data-action="watch" data-id="'+f.id+'">경기 상태 보기</button>' :
     !store.online ? '<button type="button" class="tl-btn" data-action="advance">연습 경기 시작</button>' : '');
-  panel.innerHTML='<div class="tl-split"><h2>'+(active?'현재 경기':'다음 경기')+'</h2><span class="tl-pill tl-neutral">'+
+  panel.innerHTML='<div class="tl-split"><h2>'+(active?'현재 경기':'다음 경기')+'</h2>'+competitionBadge(f)+'<span class="tl-pill tl-neutral">'+
     (home?'홈':'원정')+'</span></div><div class="tl-duel"><div class="tl-duel-side"><span class="tl-crest tl-mono" aria-hidden="true">'+
     escape(Array.from(state.club.name)[0])+'</span>'+clubButton(store.uid,state.club.name)+'</div><div><div class="tl-kick tl-mono">'+qTime.format(f.kickoff)+
     '</div><span class="tl-quiet">'+qDate.format(f.kickoff)+'</span></div><div class="tl-duel-side"><span class="tl-crest away tl-mono" aria-hidden="true">'+
@@ -1644,7 +1644,7 @@ function renderLeague() {
   const schedulePreview=season.schedulePreview;
   const confirmed=entry=>!schedulePreview || entry.round<=season.published;
   const asPreview=entry=>({...entry,projected:true});
-  const fixtures=season.fixtures.filter(f=>f.cup?season.byMatch[f.id]:!f.playoff && confirmed(f)).concat(schedulePreview?.fixtures.map(asPreview) || []);
+  const fixtures=season.fixtures.filter(f=>f.cup?season.byMatch?.[f.id]||!season.byMatch:f.playoff||confirmed(f)).concat(schedulePreview?.fixtures.map(asPreview) || []);
   const rests=(season.byeSlots || []).filter(confirmed).concat(schedulePreview?.byeSlots.map(asPreview) || []);
   const isOwn=entry=>store.uid===entry.home || store.uid===entry.away;
   const own=fixtures.filter(isOwn);
@@ -1666,12 +1666,12 @@ function renderLeague() {
   const early=season.openingDrawAt && !season.published;
   const note=early ? openingSchedule(season) : entries.some(f=>f.projected) ?
     '예정 대진은 현재 참가 구단 기준이며, 새 구단이 합류하면 바뀔 수 있습니다.' :
-    !entries.length ? (state.scheduleUpcoming?'남은 정규 일정이 없습니다.':'표시할 정규 일정이 없습니다.') : '';
+    !entries.length ? (state.scheduleUpcoming?'남은 일정이 없습니다.':'표시할 일정이 없습니다.') : '';
   const schedule=q('#tl-schedule');
   const focused=document.activeElement?.closest('#tl-schedule select')?.id;
   schedule.innerHTML=filter+(note?'<p class="tl-quiet tl-schedule-note">'+escape(note)+'</p>':'')+entries.map(f=>{
     const date='<time class="tl-quiet" datetime="'+new Date(f.kickoff).toISOString()+'">'+qDate.format(f.kickoff)+'<br>'+qTime.format(f.kickoff)+'</time>';
-    if (f.rest) return '<div class="tl-fixture-line">'+date+'<span>'+escape(all?teamName(season,f.id):f.round+'라운드')+
+    if (f.rest) return '<div class="tl-fixture-line">'+date+'<span>'+competitionBadge(f)+(all?'<br>'+escape(teamName(season,f.id)):'')+
       '</span><span class="tl-pill tl-neutral">'+(f.projected?'휴식 예정':'휴식')+'</span></div>';
     const gameStatus=f.projected?'scheduled':matchState(f,results[f.id],now);
     const opponent=all?teamName(season,f.home)+' — '+teamName(season,f.away):teamName(season,f.home===store.uid?f.away:f.home);
@@ -1686,7 +1686,7 @@ function renderLeague() {
         '<button type="button" class="tl-btn" data-action="watch" data-id="'+f.id+'">'+(gameStatus==='live'?'관전':'상태 보기')+'</button>' :
         '<span class="tl-pill tl-neutral">'+(f.projected?'예정 대진':gameWord[gameStatus])+'</span>';
     return '<div class="tl-fixture-line">'+date+'<span>'+
-      (f.cup?'<small>컵 '+stage(f.playoff)+'</small><br>':'')+escape(opponent)+(venue?' <small class="tl-quiet tl-fixture-venue">'+venue+'</small>':'')+'</span>'+action+'</div>';
+      competitionBadge(f)+'<br>'+escape(opponent)+(venue?' <small class="tl-quiet tl-fixture-venue">'+venue+'</small>':'')+'</span>'+action+'</div>';
   }).join('');
   if(focused)q('#'+focused)?.focus({preventScroll:true});
   clubView.refresh();
@@ -1705,6 +1705,10 @@ function updateMatchPanel() {
   const replayKey=store.uid+'/'+season?.id+'/'+fixture?.id;
   if(result && !result.homeLineup && loadedReplay?.key===replayKey)result=loadedReplay.data;
   const phase=fixture && matchState(fixture,result,now);
+  const badge=q('#tl-match-competition');
+  const label=fixture?roundName(fixture):'';
+  if(badge.textContent!==label)badge.innerHTML=fixture?competitionBadge(fixture):'';
+  badge.hidden=!fixture;
   q('#tl-match-context').textContent=season && fixture ? '시즌 '+season.number+' · '+roundName(fixture)+' · '+
     (phase==='live'?'생중계':phase==='past'?'다시 보기':gameWord[phase]) : '';
   if(result && !result.homeLineup && store.replay){
