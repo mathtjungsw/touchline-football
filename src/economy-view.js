@@ -316,10 +316,6 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
       if(active)items.push({key,remaining,rounds,amount,base,start:prior.renewalCount??0});
     });
     const total=items.reduce((sum,item)=>sum+item.amount,0),available=spendable(wallet());
-    q('.tl-renew-steps').querySelectorAll('button').forEach(el=>{
-      el.disabled=(el.dataset.id==='minus'&&rounds===1)||(el.dataset.id==='plus'&&rounds>=affordable);
-      el.classList.toggle('tl-primary',Number(el.dataset.id)===rounds);
-    });
     let affordable=0;
     if(items.length){
       let rates=rows.filter(r=>chosen.has(r.key)).map(r=>r.state.renewalCount?nextPrice(r.state.lastRenewalPrice):r.base);
@@ -331,6 +327,10 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
         rates=rates.map(nextPrice);
       }
     }
+    q('.tl-renew-steps').querySelectorAll('button').forEach(el=>{
+      el.disabled=(el.dataset.id==='minus'&&rounds===1)||(el.dataset.id==='plus'&&rounds>=affordable);
+      el.classList.toggle('tl-primary',Number(el.dataset.id)===rounds);
+    });
     q('#tl-renew-total').innerHTML='<b>'+items.length+'명 · 각 +'+games+'경기</b><strong>'+points(total)+'</strong>'+
       '<small>최대 +'+affordable*10+'경기 · 사용 가능 '+points(available)+'</small><small class="'+(total>available?'tl-warning':'')+'">'+
       (total>available?points(total-available)+' 부족':'연장 후 '+points(available-total))+'</small>';
