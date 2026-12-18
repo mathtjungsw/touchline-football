@@ -186,7 +186,7 @@ service cloud.firestore {
       let prior=previous.get('upgradeGains',{});
       let gains=next.upgradeGains;
       let n=skills.size();
-      return next.keys().hasOnly(['level','remaining','failures','legacyLevel','upgradeGains']) &&
+      return next.diff(previous).affectedKeys().hasOnly(['level','failures','legacyLevel','upgradeGains']) &&
         next.legacyLevel==previous.get('legacyLevel',previous.level) &&
         gains.diff(prior).affectedKeys()==skills.toSet() &&
         raisedSkill(prior,gains,skills[0]) && (n<2 || raisedSkill(prior,gains,skills[1])) &&
@@ -248,7 +248,7 @@ service cloud.firestore {
         old.bids.keys().hasOnly(['1','2']) && c.balance==old.balance+r.delta && r.available==c.balance-held &&
         r.available>=0 && c.ledger==[renewalSummary(r)].concat(recent) &&
         r.before==prior.remaining && newer.remaining==r.remaining &&
-        newer.diff(prior).affectedKeys()==['remaining'].toSet() && c.players.diff(old.players).affectedKeys()==[r.card].toSet() &&
+        newer.diff(prior).affectedKeys().hasOnly(['remaining','renewalCount','renewalBasePrice','lastRenewalPrice']) && c.players.diff(old.players).affectedKeys()==[r.card].toSet() &&
         getAfter(/databases/$(db)/documents/matchBooks/$(uid)/source/current).data.renewal==r.id &&
         getAfter(/databases/$(db)/documents/matchBooks/$(uid)/source/current).data.at==request.time;
     }
@@ -1069,18 +1069,31 @@ service cloud.firestore {
           let overall=row[2] + int(5.0 * (r.parts[0]+r.parts[1]+r.parts[2]) / total + 0.5) - row[3];
           return row[1]+(overall>=90 ? 8 : overall>=80 ? 5 : overall>=70 ? 2 : 0);
         }
+        function exactBundle(base,r,end){
+          let sums=get(/databases/$(db)/documents/renewalRates/$(base)).data.sums;
+          return sums[end]-sums[r.start]==-r.delta && sums[end]-sums[end-1]==r.last;
+        }
+        function scaledPayment(p,q,r,registry){
+          let base=p.get('renewalBasePrice',0);
+          let first=base==0?renewalPrice(registry,r):base;
+          let end=r.start+r.rounds;
+          return r.pricing==2 && r.start==p.get('renewalCount',0) && q.renewalCount==end &&
+            q.renewalBasePrice==first && q.lastRenewalPrice==r.last && r.last is int &&
+            (r.rounds==1 ? r.delta==-r.last && r.last==(base==0 ? first : int((p.lastRenewalPrice*6+2) / 5)) :
+              exactBundle(string(first),r,end));
+        }
         function validRenewalEntry(r){
           let before=get(wallet(uid)).data;
           let after=getAfter(wallet(uid)).data;
           let registry=renewalRegistry(r.card);
           let n=r.get('rounds',1);
-          return r.keys().hasOnly(['id','kind','label','at','delta','available','card','before','remaining','parts','committed','rounds']) &&
+          return r.keys().hasOnly(['id','kind','label','at','delta','available','card','before','remaining','parts','committed','rounds','pricing','start','last']) &&
             r.id==id && id.matches('[a-f0-9-]{36}') && r.committed==request.time && r.label==(n==1 ? '선수 계약 10경기 연장' : '선수 계약 다회 연장') &&
             r.at is int && r.at>=clockMs()-30000 && r.at<=clockMs()+5000 &&
             r.card is string && r.card.size()<=60 && r.before is int && r.before>=0 && n is int && n>=1 && n<=900719925474099 &&
             r.remaining is int && r.remaining<=9007199254740991 && r.remaining==r.before+10*n && r.parts is list && r.parts.size()==3 &&
             r.parts[0] is int && r.parts[1] is int && r.parts[2] is int &&
-            r.delta is int && r.delta>=-9007199254740991 && r.delta==-renewalPrice(registry,r)*n && verifyRenewalPart(registry,r,uid,0) &&
+            r.delta is int && r.delta>=-9007199254740991 && scaledPayment(before.players.get(r.card,{}),after.players[r.card],r,registry) && verifyRenewalPart(registry,r,uid,0) &&
             after.balance==before.balance+r.delta && after.ledger[0]==renewalSummary(r);
         }
         allow create: if own(uid) && request.resource.data.kind=='renew' && validRenewalEntry(request.resource.data);

@@ -1,13 +1,38 @@
 import {saleOrder,SALE_CHUNK} from '../src/direct-sales.js';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {applyEconomyRequest,blankWallet,contractCost,condition,SALE_BATCH,SALE_PRICE} from '../src/economy.js';
+import {applyEconomyRequest,blankWallet,contractCost,condition,contractQuote,renewalSums,SALE_BATCH,SALE_PRICE} from '../src/economy.js';
 import {dataset} from '../src/catalog.js';
 import {createStarter,defaultLineup} from '../src/game.js';
 import {saleProtection,bulkEligible,marketPrices,marketFit,upgradeName,upgradeRange,budgetFor,replacementPlan,starterContracts} from '../src/squad-model.js';
 import {confirmUpgrade} from '../src/upgrade-recovery.js';
 import {previewRenewal} from '../src/device-renewals.js';
 
+test('계약 누진 단가, 묶음 합계, 승계와 중복 요청',()=>{
+  const q=contractQuote(36,{},3);
+  assert.deepEqual(q.prices,[36,43,52]);
+  assert.equal(q.amount,131);
+  assert.equal(q.next,62);
+  assert.equal(contractQuote(4,q.terms).amount,62);
+  assert.equal(contractQuote(36,{},20).amount,6685);
+  assert.deepEqual(contractQuote(4,{},5).prices,[4,5,6,7,8]);
+  for(let base=4;base<=36;base++){
+    const sums=renewalSums(base);
+    let state={};
+    for(let i=1;i<=30;i++){
+      const one=contractQuote(base,state);
+      assert.equal(one.amount,sums[i]-sums[i-1]);
+      assert.equal(contractQuote(base,{},i).amount,sums[i]);
+      state=one.terms;
+    }
+  }
+  const w={...blankWallet(),balance:131},item={key:'k',base:36,start:0,rounds:3,remaining:30,amount:131,id:'a'};
+  const projected=previewRenewal(w,item,['k']);
+  assert.equal(projected.balance,0);
+  assert.equal(projected.players.k.lastRenewalPrice,52);
+  assert.equal(previewRenewal(projected,item,['k']),projected);
+  assert.throws(()=>contractQuote(4,{},Number.MAX_SAFE_INTEGER));
+});
 import {listingCard} from '../src/fa-view.js';
 test('같은 선수의 매물별 훈련·강화가 다른 매물과 경매 원본에 섞이지 않는다',()=>{
   const base=dataset.cards.find(c=>c.attributes.passing<17);

@@ -22,6 +22,34 @@ export const spendable=wallet=>(wallet?.balance || 0)-heldPoints(wallet);
 export const contractBaseCost=card=>renewalBase[card.tier]+(card.scouting?.trait?5:0);
 export const contractCost=card=>contractBaseCost(card)+(card.overall>=90?8:card.overall>=80?5:card.overall>=70?2:0);
 
+export function nextPrice(last){
+  return Math.floor((last*6+2)/5);
+}
+export function renewalSums(base){
+  const sums=[0];
+  for(let price=base;Number.isSafeInteger(sums.at(-1)+price);price=nextPrice(price))
+    sums.push(sums.at(-1)+price);
+  return sums;
+}
+export function contractQuote(base,state={},rounds=1){
+  const start=state.renewalCount??0,renewalBasePrice=start?state.renewalBasePrice:base;
+  let last=state.lastRenewalPrice??0,amount=0;
+  const prices=[];
+  if(!Number.isSafeInteger(rounds)||rounds<1||!Number.isSafeInteger(start)||start<0||
+    !Number.isSafeInteger(renewalBasePrice)||renewalBasePrice<4||
+    (start>0&&(!Number.isSafeInteger(last)||last<4)))throw Error('계약 정보를 다시 확인해 주세요.');
+  for(let i=0;i<rounds;i++){
+    last=start+i?nextPrice(last):base;
+    amount+=last;
+    if(!Number.isSafeInteger(amount)||!Number.isSafeInteger(last*6+2))throw Error('연장 비용이 너무 큽니다. 횟수를 줄여 주세요.');
+    prices.push(last);
+  }
+  return {amount,prices,next:nextPrice(last),terms:{renewalBasePrice,renewalCount:start+rounds,lastRenewalPrice:last}};
+}
+export function nextContractCost(card,state){
+  return state?.renewalCount?nextPrice(state.lastRenewalPrice):contractCost(card);
+}
+
 export function renewalGames(remaining,rounds=1){
   const extra=CONTRACT_STEP*rounds;
   if(!Number.isSafeInteger(rounds)||rounds<1||!Number.isSafeInteger(remaining)||remaining<0||!Number.isSafeInteger(remaining+extra))
@@ -211,11 +239,12 @@ export function applyEconomyRequest({request,club,wallet,cards,deck,market,now,r
     if (request.remaining!==undefined && request.remaining!==state.remaining) throw new Error('남은 계약이 바뀌었습니다. 다시 확인해 주세요.');
     const games=renewalGames(state.remaining,request.rounds);
     const improved=improveCard(card,growth,weights,profileWeights,cardEnhancement(state));
-    const price=contractCost(improved)*(request.rounds??1);
+    const {amount:price,terms}=contractQuote(contractCost(improved),state,request.rounds);
+    if(request.start!==undefined && request.start!==(state.renewalCount??0))throw Error('연장 회차가 바뀌었습니다. 다시 확인해 주세요.');
     if(!Number.isSafeInteger(price))throw Error("연장 비용을 확인해 주세요.");
     if (request.amount!==undefined && request.amount!==price) throw new Error('연장 비용이 바뀌었습니다. 다시 확인해 주세요.');
     charge(price,card.nameKo+' 계약 '+games+'경기 연장');
-    wallet.players[key]={...state,remaining:state.remaining+games};
+    wallet.players[key]={...state,...terms,remaining:state.remaining+games};
     return {message:'계약을 '+games+'경기 연장했습니다.',attributes:improved.attributes};
   }
   if (kind==='upgrade') {

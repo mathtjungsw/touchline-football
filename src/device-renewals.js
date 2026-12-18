@@ -1,7 +1,7 @@
 import {doc,serverTimestamp} from 'firebase/firestore';
 import {measured} from './firestore-usage.js';
 const {getDocFromServer,runTransaction}=measured('device-renewals');
-import {applyEconomyRequest,condition,renewalGames,spendable} from './economy.js';
+import {applyEconomyRequest,condition,contractQuote,renewalGames,spendable} from './economy.js';
 import {dataset} from './catalog.js';
 import {writeMatchProjection} from './device-settlement.js';
 import {completedHistory} from './workshop-store.js';
@@ -24,7 +24,15 @@ export function previewRenewal(wallet,intent,owned) {
     if(card.remaining!==item.remaining || !Number.isSafeInteger(item.amount) || item.amount<=0)return wallet;
     total+=item.amount;
     if(total>available || !Number.isSafeInteger(total))return wallet;
-    changes[item.key]={...card,remaining:card.remaining+games};
+    let terms;
+    if(item.base!==undefined){
+      try{
+        const q=contractQuote(item.base,card,item.rounds);
+        if(q.amount!==item.amount||item.start!==(card.renewalCount??0))return wallet;
+        terms=q.terms;
+      }catch{return wallet;}
+    }
+    changes[item.key]={...card,...terms,remaining:card.remaining+games};
   }
   return total?{...wallet,balance:wallet.balance-total,players:{...wallet.players,...changes}}:wallet;
 }
@@ -75,7 +83,8 @@ export function settleDeviceRenewal(db,{uid,seasonId,intent,cards,clock,isCurren
     const weights=dataset.overallProfileWeights[base.profile]||dataset.overallWeights[base.position];
     const parts=[0,0,0];
     Object.entries(weights).forEach(([key,weight],i)=>{parts[Math.floor(i/3)]+=attributes[key]*weight;});
-    const row={...summary,rounds,card,before,remaining:condition(account,card).remaining,parts,committed:serverTimestamp()};
+    const renewed=condition(account,card);
+    const row={...summary,rounds,card,before,pricing:2,start:renewed.renewalCount-rounds,last:renewed.lastRenewalPrice,remaining:condition(account,card).remaining,parts,committed:serverTimestamp()};
     tx.set(receipt,row);
     tx.update(walletRef,{balance:account.balance,players:account.players,ledger:[summary,...account.ledger.slice(1,20)]});
     writeMatchProjection(db,tx,uid,profile.owned,account,intent.id);

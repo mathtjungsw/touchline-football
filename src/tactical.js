@@ -4,6 +4,15 @@ import {boostedCards} from './training.js';
 import {legacyPositionFit,positionFit} from './player-positions.js';
 import {matchTimeline} from './match-time.js';
 
+export function lineCoverage(slots){
+  const out=slots.slice(1);
+  if(out.length!==10||new Set(out.map(s=>s.cell)).size!==10||
+    out.some(s=>!Number.isInteger(s.cell)||s.cell<0||s.cell>=(s.grid===2?63:35)))return {};
+  const rows=out.map(s=>s.grid===2?Math.floor(s.cell/9):[0,2,3,4,5][Math.floor(s.cell/7)]);
+  const front=rows.filter(r=>r<2).length,back=rows.filter(r=>r>=5).length;
+  return {deep:back+Math.min(1,rows.filter(r=>r===4).length*.5)<2,
+    link:front+back===10,high:front>=6};
+}
 const ACTIONS = ['carry','pass','switch','through','cross','intercept','tackle','goal','save','wide','restart',
   'deflect','cornerSetup','corner','cornerClear','goalKick'];
 const SHOTS = new Set(['goal','save','wide','deflect']);
@@ -373,6 +382,8 @@ function risk(field,state,actor,recipient,point,random) {
     const guard=(effective(defender,wide?'aerialPlay':'tackling')+effective(defender,'positioning')+effective(defender,wide?'strength':'decisions'))/3;
     chance=clamp(chance+(guard-attack)*.011,.012,.6);
   }
+  if(field.lines?.[side].link && depth(side,point)>depth(side,state.ball))
+    chance+=(1-chance)*(actor.fit<.95?.032:.064);
   return relative<.21 && random()<chance ? {target:defender.index,point:foot(defender.side,moveToward(field,defender,state.players[nearby],midpoint,18,state.at))} : null;
 }
 
@@ -413,8 +424,12 @@ function nextAction(field,state,at,random,allowShot) {
   const pressure=distance(state.players[pressing.index],state.ball);
   const duel=field.balanced?(duelValue(pressing,actor,effective)+(field.edge? (field.edge-1)*duelValue(pressing,actor,rating):0))*.003:0;
   const canPress=!field.instructions || pressureCount(field,state,1-side,1-d,at)>0;
+  const cover=field.lines?.[1-side];
+  const exposed=cover && ((cover.deep && d>.45)||(cover.high && at-state.turnAt<160));
+  const cost=cover?.high && !cover.deep ? .088 : .03;
+  const recovery=exposed?1-cost*(pressing.fit<.95?.5:1):1;
   if (pressure<.13 && canPress && actor.pos!=='GK' &&
-      random()<clamp(.17+effective(pressing,'tackling')*.014-effective(actor,'ballControl')*.011-pressure*.7+duel,.03,.4)) {
+      random()<recovery*clamp(.17+effective(pressing,'tackling')*.014-effective(actor,'ballControl')*.011-pressure*.7+duel,.03,.4)) {
     const recovered=moveToward(field,pressing,state.players[pressing.index],state.ball,seconds,at);
     return {at,kind:'tackle',actor:actor.index,target:pressing.index,point:foot(pressing.side,recovered)};
   }
@@ -422,8 +437,9 @@ function nextAction(field,state,at,random,allowShot) {
       random()<clamp(.10+(d-shotRange)*1.8+effective(actor,'finishing')*.012-pressure*.10,.17,.7)) {
     const keeper=field.teams[1-side][0];
     const finish=field.balanced?(finishValue(actor,keeper,d,effective)+(field.edge?(field.edge-1)*finishValue(actor,keeper,d,rating):0))*.013:0;
-    const goalChance=clamp(.121+finish+(d-.74)*.6+effective(actor,'finishing')*.0076+effective(actor,'composure')*.0038-
+    let goalChance=clamp(.121+finish+(d-.74)*.6+effective(actor,'finishing')*.0076+effective(actor,'composure')*.0038-
       effective(keeper,'reflexes')*.0088-Math.abs(state.ball[1]-.5)*.3,.05,.39);
+    if(exposed)goalChance+=(1-recovery)*(1-goalChance);
     const attempt=random();
     let kind=attempt<goalChance ? 'goal' : attempt<goalChance+.47 ? 'save' : 'wide';
     if (field.instructions && kind!=='goal' && random()<(kind==='save'?.16:.32)) kind='deflect';
@@ -536,6 +552,7 @@ export function* tacticalActions(result,seconds) {
 export function simulateTactical(fixture,lineups,formations,cards,random,engine,growth,enhancements,movementVersion,stoppage,tacticalVersion,balanceVersion,positionVersion,form) {
   const field=pitch(lineups,formations,cards,engine,growth,enhancements,movementVersion,tacticalVersion,balanceVersion,positionVersion);
   if(form)applyForm(field,fixture,form);
+  if(form?.revision===3)field.lines=formations.map(lineCoverage);
   const {end,restart,halfEnd}=matchTimeline({stoppage});
   Object.assign(field,{restart,halfEnd});
   let state=initial(field);

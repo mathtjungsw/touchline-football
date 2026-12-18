@@ -1,5 +1,5 @@
 import {positionText,matchesPosition} from './player-positions.js';
-import {condition,CONTRACT_STEP,contractCost,FAILURE_LIMIT,heldPoints,PACK_PRICE,SALE_LIMIT,SALE_PRICE,spendable,UPGRADE_CHANCE,UPGRADE_COST,UPGRADE_SKILLS} from './economy.js';
+import {condition,CONTRACT_STEP,contractCost,contractQuote,nextContractCost,nextPrice,FAILURE_LIMIT,heldPoints,PACK_PRICE,SALE_LIMIT,SALE_PRICE,spendable,UPGRADE_CHANCE,UPGRADE_COST,UPGRADE_SKILLS} from './economy.js';
 import {watchPortraits} from './portraits.js';
 
 import {budgetFor,bulkEligible,marketFit,marketPrices,matchesSaleGrade,replacementPlan,saleProtection,upgradeName,upgradeRange} from './squad-model.js';
@@ -287,7 +287,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     const rows=targets.filter(key=>state.club.owned.includes(key)).map(key=>{
       const card=ownCard(key);
       return {key,name:card.nameKo,season:seasonLabel(cardSeason(card)),remaining:condition(wallet(),key).remaining,
-        price:contractCost(card),starter:starters.has(key)};
+        base:contractCost(card),state:condition(wallet(),key),starter:starters.has(key)};
     }).sort((a,b)=>a.remaining-b.remaining);
     const chosen=new Set(rows.filter(row=>ids.includes(row.key)).map(row=>row.key));
     renewal={user,rows,chosen,rounds:1};
@@ -299,7 +299,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
         '<label class="tl-renew-row"><input type="checkbox" data-renew-id="'+escape(row.key)+'" '+(single?'disabled':'')+'>'+
         '<span><b>'+(row.starter?'주전 · ':'')+escape(row.name)+'</b><small>'+escape(row.season)+'</small></span>'+
         '<span class="tl-renew-cost"></span></label>').join('')+'</div>'+
-      '<small>하루 최대 15경기 · 출전하지 않아도 계약이 줄어듭니다.</small>'+
+      '<small>10경기마다 직전 가격의 1.2배로 반올림합니다. 출전하지 않아도 계약이 줄어듭니다.</small>'+
       '<div class="tl-renew-steps">'+button('round','−','minus')+[1,2,3].map(n=>button('round','+'+n*10,n+'')).join('')+button('round','＋','plus')+'</div>'+
       '<div id="tl-renew-total" aria-live="polite"></div>'+button('review-renew','연장 내역 확인','',true)+'</div>');
     updateRenewals();
@@ -309,19 +309,30 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     const games=rounds*CONTRACT_STEP;
     const items=[];
     q('.tl-renew-list').querySelectorAll('label').forEach((el,i)=>{
-      const {key,price,remaining}=rows[i],active=chosen.has(key);
-      const amount=price*rounds;
+      const {key,base,state:prior,remaining}=rows[i],active=chosen.has(key);
+      const {amount}=contractQuote(base,prior,rounds);
       el.querySelector('input').checked=active;
       el.querySelector('.tl-renew-cost').innerHTML=remaining+(active?' → '+(remaining+games):'')+'경기<small>'+points(amount)+'</small>';
-      if(active)items.push({key,remaining,rounds,amount});
+      if(active)items.push({key,remaining,rounds,amount,base,start:prior.renewalCount??0});
     });
     const total=items.reduce((sum,item)=>sum+item.amount,0),available=spendable(wallet());
     q('.tl-renew-steps').querySelectorAll('button').forEach(el=>{
-      el.disabled=el.dataset.id==='minus'&&rounds===1;
+      el.disabled=(el.dataset.id==='minus'&&rounds===1)||(el.dataset.id==='plus'&&rounds>=affordable);
       el.classList.toggle('tl-primary',Number(el.dataset.id)===rounds);
     });
+    let affordable=0;
+    if(items.length){
+      let rates=rows.filter(r=>chosen.has(r.key)).map(r=>r.state.renewalCount?nextPrice(r.state.lastRenewalPrice):r.base);
+      let budget=available;
+      while(budget>0){
+        budget-=rates.reduce((s,p)=>s+p,0);
+        if(budget<0)break;
+        affordable++;
+        rates=rates.map(nextPrice);
+      }
+    }
     q('#tl-renew-total').innerHTML='<b>'+items.length+'명 · 각 +'+games+'경기</b><strong>'+points(total)+'</strong>'+
-      '<small>사용 가능 '+points(available)+'</small><small class="'+(total>available?'tl-warning':'')+'">'+
+      '<small>최대 +'+affordable*10+'경기 · 사용 가능 '+points(available)+'</small><small class="'+(total>available?'tl-warning':'')+'">'+
       (total>available?points(total-available)+' 부족':'연장 후 '+points(available-total))+'</small>';
     q('[data-action=money-review-renew]').disabled=!items.length||total>available||!Number.isSafeInteger(total);
     renewal.items=items;
@@ -331,8 +342,8 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     const {items,total,user,rows,rounds}=renewal;
     const selectedRows=rows.filter(row=>renewal.chosen.has(row.key));
     confirm('계약 연장 확인','<p>'+items.length+'명에게 각 '+rounds*10+'경기를 추가합니다.</p>'+
-      '<div class="tl-renew-list">'+selectedRows.map(row=>'<p>'+escape(row.name)+' · '+escape(row.season)+'<br>'+
-      row.remaining+' → '+(row.remaining+rounds*10)+'경기 · '+points(row.price*rounds)+'</p>').join('')+'</div>'+
+      '<div class="tl-renew-list">'+selectedRows.map(row=>{const quote=contractQuote(row.base,row.state,rounds);return '<p>'+escape(row.name)+' · '+escape(row.season)+'<br>'+
+      row.remaining+' → '+(row.remaining+rounds*10)+'경기 · '+points(quote.amount)+'<br><small>'+((row.state.renewalCount??0)+1)+'회차부터 '+quote.prices.map(points).join(' + ')+' · 다음 '+points(quote.next)+'</small></p>'}).join('')+'</div>'+
       '<b>총 '+points(total)+' · 연장 후 '+points(spendable(wallet())-total)+'</b>',
       {kind:'renew',items,user,total},'연장 확정');
   }
@@ -365,7 +376,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     const current=condition(wallet(),id);
     const endangered=current.failures+1>=FAILURE_LIMIT[card.tier];
     const locked=money()?.request?.status==='pending'||money()?.pendingWear;
-    const price=contractCost(card);
+    const price=nextContractCost(card,current);
     const training=protectedIds(false).includes(id);
     const capped=money()?.randomUpgrade && Object.values(card.attributes).every(value=>value>=20);
     const prev=protectedIds().includes(id)&&!training;
@@ -376,7 +387,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     openDialog(escape(card.nameKo)+' · '+escape(seasonLabel(cardSeason(card))),'<p class="tl-status">계약 '+current.remaining+'경기'+
       (money().renewalCards?.includes(id)||money().renewalCard===id?' · 서버 확인 중':'')+' · '+current.level+'강 · 누적 실패 '+
       current.failures+'/'+FAILURE_LIMIT[card.tier]+'회</p><div class="tl-money-ledger">'+
-      '<div class="tl-split"><span>계약 10경기 연장 · '+points(price)+'</span>'+
+      '<div class="tl-split"><span>계약 '+((current.renewalCount??0)+1)+'회차 · 10경기 연장 · '+points(price)+'</span>'+
       (money().renewalPending ? button('resume-renewal','연장 결과 확인','',true,money().renewing):
         button('renew','연장',id,true,locked||spendable(wallet())<price))+'</div>'+
       (
@@ -448,7 +459,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     if(action.kind==='renew'){
       if(action.user!==owner()||!action.items.length||money().pendingWear||money().renewalPending||money().request?.status==='pending'||
          action.total>spendable(wallet())||action.items.some(item=>!state.club.owned.includes(item.key)||
-          item.remaining!==condition(wallet(),item.key).remaining||contractCost(ownCard(item.key))*item.rounds!==item.amount)){
+          item.remaining!==condition(wallet(),item.key).remaining||item.start!==(condition(wallet(),item.key).renewalCount??0)||contractQuote(contractCost(ownCard(item.key)),condition(wallet(),item.key),item.rounds).amount!==item.amount)){
         closeDialog();
         throw Error('계약 또는 포인트가 바뀌었습니다. 연장 내역을 다시 확인해 주세요.');
       }

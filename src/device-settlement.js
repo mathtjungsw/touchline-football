@@ -28,7 +28,8 @@ async function calculate(active,fixture,input,cards) {
   const season={id:active.id,seed:active.seed,engine:active.engine,movementVersion:active.movementVersion,cardChangeAt:active.cardChangeAt,
     positionVersion:active.positionVersion,balanceVersion:active.balanceVersion,matchTimingAt:active.matchTimingAt,tacticalVersion:active.tacticalVersion};
   if(active.number>=active.formFrom && !fixture.cup && !fixture.playoff){
-    season.formMode=active.formRevision===2?4:3;
+    season.formRevision=active.formRevision;
+    season.formMode=active.formRevision>=2?4:3;
     const pool=fixtureCards(cards,fixture.kickoff);
     season.formOveralls=[input.home,input.away].map(side=>side.lineup.ids.map(id=>
       improveCard(pool.get(id),side.abilities?.[id],dataset.overallWeights,dataset.overallProfileWeights,side.boosts?.[id])?.overall));

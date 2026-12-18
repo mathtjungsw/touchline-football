@@ -1,4 +1,4 @@
-import {condition,contractCost,contractLineupFor,chooseUpgradeSkills,UPGRADE_SKILLS,spendable} from './economy.js';
+import {condition,nextContractCost,contractLineupFor,chooseUpgradeSkills,UPGRADE_SKILLS,spendable} from './economy.js';
 import {detailPosition,positionScore} from './player-positions.js';
 import {FORMATIONS,lineupSlots} from './formation.js';
 import {lineupStrength} from './lineup-strength.js';
@@ -22,7 +22,7 @@ export function starterContracts(lineup,owned,wallet) {
 export function budgetFor(lineup,owned,wallet,cardFor) {
   const active=new Set(owned);
   const targets=[...new Set(lineup?.ids||[])].filter(id=>active.has(id)&&condition(wallet,id).remaining<=3)
-    .map(id=>({id,remaining:condition(wallet,id).remaining,cost:contractCost(cardFor(id))})).sort((a,b)=>a.remaining-b.remaining);
+    .map(id=>({id,remaining:condition(wallet,id).remaining,cost:nextContractCost(cardFor(id),condition(wallet,id))})).sort((a,b)=>a.remaining-b.remaining);
   const cost=targets.reduce((sum,r)=>sum+r.cost,0),available=spendable(wallet);
   return {targets,cost,available,expired:targets.filter(r=>!r.remaining).length,free:available-cost};
 }

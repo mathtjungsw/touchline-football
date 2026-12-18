@@ -6,14 +6,14 @@ import {initializeTestEnvironment,assertFails} from '@firebase/rules-unit-testin
 import {doc,getDoc,updateDoc,writeBatch,Timestamp} from 'firebase/firestore';
 import {cardSeasons,catalogRelease,dataset} from '../src/catalog.js';
 import {newOnlineSeason} from '../src/league.js';
-import {blankWallet,contractCost,condition} from '../src/economy.js';
+import {blankWallet,contractCost,condition,contractQuote,renewalSums} from '../src/economy.js';
 import {improveCard,cardEnhancement} from '../src/training.js';
 import {settleDeviceRenewal} from '../src/device-renewals.js';
 import {renewalPriceTable} from '../tools/renewal-prices.mjs';
 
 test('기기 연장은 실제 가격, 입찰 보류액, 중복 차감, 계약 조건과 경기용 기록을 검증한다',async()=>{
-  const env=await initializeTestEnvironment({projectId:'demo-touchline-renewal',firestore:{host:'127.0.0.1',port:8280,
-    rules:readFileSync(new URL('../firestore.rules',import.meta.url),'utf8')}});
+  const env=await initializeTestEnvironment({projectId:'demo-touchline-renewal',firestore:{host:'127.0.0.1',port:Number(process.env.RENEW_PORT||8280),
+    rules:readFileSync(new URL(process.env.RENEW_PORT?'../firestore.live.rules':'../firestore.rules',import.meta.url),'utf8')}});
   try{
     await env.clearFirestore();
     const db=env.authenticatedContext('club').firestore(),other=env.authenticatedContext('other').firestore();
@@ -30,6 +30,7 @@ test('기기 연장은 실제 가격, 입찰 보류액, 중복 차감, 계약 �
     }};
     await env.withSecurityRulesDisabled(async ctx=>{
       const admin=ctx.firestore(),batch=writeBatch(admin);
+      for(const base of [contractCost(threshold),contractCost(fresh)])batch.set(doc(admin,'renewalRates/'+base),{sums:renewalSums(base)});
       batch.set(doc(admin,'system/league'),{seasonId:'s2',deviceGames:true,browserRenewals:true,koreaRatingsAt:1,catalogRelease});
       batch.set(doc(admin,'seasons/s2'),{...newOnlineSeason(2,now,now+3600000),engine:'5'});
       batch.set(doc(admin,'clubs/club'),{owned});
@@ -59,13 +60,15 @@ test('기기 연장은 실제 가격, 입찰 보류액, 중복 차감, 계약 �
     }
     const after=(await getDoc(doc(db,'wallets/club'))).data();
     assert.equal(after.balance,200-price);
-    assert.deepEqual(condition(after,card.id),{...player,remaining:10});
+    assert.deepEqual(condition(after,card.id),{...player,...contractQuote(price).terms,remaining:10});
     assert.equal(after.ledger.length,1);
     await assert.rejects(send(request(card.id,0,price)),/남은 계약이 바뀌었습니다/);
     const source=(await getDoc(doc(db,'matchBooks/club/source/current'))).data();
     const version=(await getDoc(doc(db,'matchBooks/club/versions',source.version))).data();
     assert.deepEqual(version.players,after.players);
-    const long={...request(threshold.id,11,contractCost(threshold)*3),rounds:3};
+    await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),'wallets/club'),{balance:600}));
+    assert.equal((await send(request(card.id,10,43))).receipt.last,43);
+    const long={...request(threshold.id,11,contractQuote(contractCost(threshold),{},3).amount),rounds:3};
     assert.equal((await send(long)).receipt.remaining,41);
     assert.equal((await send(long)).receipt.remaining,41);
     await assert.rejects(send({...request(threshold.id,41,contractCost(threshold)),rounds:2}),/비용/);
@@ -75,12 +78,12 @@ test('기기 연장은 실제 가격, 입찰 보류액, 중복 차감, 계약 �
       const admin=ctx.firestore();
       await updateDoc(doc(admin,'wallets/club'),{balance:500});
     });
-    assert.equal((await send({...request(fresh.id,30,contractCost(fresh)*5),rounds:5})).receipt.remaining,80);
+    assert.equal((await send({...request(fresh.id,30,contractQuote(contractCost(fresh),{},5).amount),rounds:5})).receipt.remaining,80);
     await env.withSecurityRulesDisabled(async ctx=>{
       const admin=ctx.firestore();
       await updateDoc(doc(admin,'wallets/club'),{balance:45});
     });
-    await assert.rejects(send(request(card.id,10,price)),/포인트가 부족/);
+    await assert.rejects(send(request(card.id,20,52)),/포인트가 부족/);
     assert.equal((await getDoc(doc(db,'wallets/club'))).data().balance,45);
   }finally{await env.cleanup();}
 });
