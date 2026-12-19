@@ -76,6 +76,7 @@ export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadC
    if(scope!==state.dataScope){scope=state.dataScope;offers=history=undefined;tab='today';alert='';confirm=null;}
    strip.hidden=!f?.tomorrow||!state.club;
    if(!f||!state.club||!state.economy)return;
+   refreshListingContract();
    const ids=[f.today?.card,f.tomorrow?.card,...(f.own||[]).map(s=>s.card)].filter(id=>id&&!cards.get(id)?.nameKo);
    if(ids.length&&!pending){pending=true;loadCardSummaries(ids).then(()=>render(),()=>{}).finally(()=>{pending=false;});}
    if(f.tomorrow)strip.textContent='내일 경매 · '+cardName(f.tomorrow.card)+' '+f.tomorrow.rating+' · '+price(f.tomorrow.min)+'부터 ›';
@@ -98,7 +99,22 @@ export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadC
        '<h3>최근 거래와 경매</h3>'+(history||[]).map(s=>'<p>'+e(cardName(s.card))+' · '+e(s.day?(s.result||(s.high?'낙찰 확인 중':'유찰')):s.status==='sold'?(s.buyer===store.uid?'영입':'판매'):'등록 종료')+' · '+price(s.amount||s.high)+'<br><small>'+dateTime(s.closes||s.ended.toMillis())+'</small></p>').join('')+btn('legacy','이전 시장 기록'));
    stock();watchPortraits(main());
  }
+ function refreshListingContract(){
+   const pick=q('#fa-pick');
+   if(!pick)return;
+   for(const option of pick.options){
+     const label=option.dataset.player+' · 잔여 '+condition(money(),option.value).remaining+'경기';
+     if(option.textContent!==label)option.textContent=label;
+   }
+   showListingContract(pick.value);
+ }
+ function showListingContract(id){
+   const output=q('#fa-contract');
+   const label='계약 잔여 '+condition(money(),id).remaining+'경기';
+   if(output.textContent!==label)output.textContent=label;
+ }
  function input(el){
+   if(el.id==='fa-pick')return showListingContract(el.value);
    const fields={'fa-search':v=>filter=v,'fa-limit':v=>ceiling=v,'fa-role':v=>role=v,'fa-tier':v=>tier=v,'fa-sort':v=>sort=v};
    if(fields[el.id]){fields[el.id](el.value);page=0;stock();}
  }
@@ -144,7 +160,11 @@ export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadC
      const choices=state.club.owned.filter(k=>!isBlocked(k)).map(ownCard).filter(Boolean).sort((a,b)=>b.overall-a.overall);
      if(id)checkUI(choices.some(c=>c.id===id),'주전·고정·보호 선수는 등록할 수 없습니다.');
      checkUI(choices.length,'주전·고정·보호 선수를 제외한 판매 후보가 없습니다.');
-     openDialog('FA 판매 등록','<label>판매 선수 <select id="fa-pick">'+choices.map(c=>'<option value="'+e(c.id)+'" '+(c.id===id?'selected':'')+'>'+e(c.nameKo)+' · '+c.overall+' · '+e(cardSeason(c))+'</option>').join('')+'</select></label>'+number('')+'<p>수수료 0% · 최대 3장 · 24시간 등록<br>등록 중에도 계약이 차감됩니다. 선발·훈련·강화·연장은 등록 취소 후 가능합니다.</p>'+btn('list-check','판매 조건 확인','',true));return;
+     const options=choices.map(c=>'<option value="'+e(c.id)+'" data-player="'+e(c.nameKo+' · '+c.overall+' · '+cardSeason(c))+'" '+(c.id===id?'selected':'')+'></option>').join('');
+     openDialog('FA 판매 등록','<label>판매 선수 <select id="fa-pick">'+options+'</select></label>'+
+       '<p class="tl-pill" id="fa-contract" aria-live="polite"></p>'+number('')+
+       '<p>수수료 0% · 최대 3장 · 24시간 등록<br>등록 중에도 계약이 차감됩니다. 선발·훈련·강화·연장은 등록 취소 후 가능합니다.</p>'+btn('list-check','판매 조건 확인','',true));
+     refreshListingContract();return;
    }
    if(a==='list-check'){
      const k=q('#fa-pick').value,amount=q('#fa-amount').valueAsNumber;
