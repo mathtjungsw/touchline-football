@@ -450,7 +450,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
   const candidates=new Set();
   let matchInputs={}, matchInputStop;
   let resultMap = {}, error = '', loading = true, syncAt = -Infinity, baseTime = Date.now(), baseTick = performance.now();
-  let clockReady = false, clockWork, walletReady=false;
+  let clockReady = false, clockWork, walletReady=false, walletLoaded=false;
   const quotaMessage='서버 한도 확인 대기 중입니다. 연결되면 진행 중인 작업을 다시 확인합니다.';
   const now = () => baseTime + performance.now() - baseTick;
   const entries = (seasonId,uid) => collection(db,'seasons',seasonId,'lineups',uid,'entries');
@@ -663,7 +663,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       packsPaused:config?.packsPaused===true,signupPacks:config?.signupPacks!==false,cardRelease:config?.catalogRelease===catalogRelease,
       firstLoginPackIds:config?.firstLoginPackIds||[],
       titleCounts:config?.titleCounts || {},
-      economy:season?.engine===POSITION_ENGINE_VERSION ? {wallet:visibleWallet||blankWallet(),market:economyMarket,request:economyRequest,
+      economy:season?.engine===POSITION_ENGINE_VERSION ? {walletLoaded,wallet:visibleWallet||blankWallet(),market:economyMarket,request:economyRequest,
         packStatus,purchasing:purchases.has(activeUid()),upgradeStatus,upgradeReceipt,saleStatus,selling:!!directWork,
         pendingWear:bookReady&&bookSeq>(economyWallet?.gameSeq||0),starterIds:config?.starterIds||[],
         renewalPending:!!renewal,renewing:renewals.has(activeUid()),renewalCard:renewal?.key,renewalCards:renewal?[renewal.key,...(renewal.rest||[]).map(x=>x.key)]:[],
@@ -819,7 +819,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     gifts=[];
     archiveLookup='';archivePacks=[];archivePrizes=[];nameSeason=0;bookStop?.();bookStop=undefined;bookSeq=0;bookReady=false;creditRetry=0;creditWork=undefined;noticed.clear();records.clear();
     economyWallet=economyMarket=economyRequest=undefined;
-    walletReady=false;
+    walletReady=false;walletLoaded=false;
     clearTimeout(renewalTimer);renewalFailures=renewalPausedUntil=0;renewalMessage='';
     directWork=undefined;
     clearSaleRetry();
@@ -851,6 +851,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       subscriptions.push(onSnapshot(doc(db,'wallets',user.uid),{includeMetadataChanges:true},snap=>{
         if(activeUid()!==user.uid)return;
         walletReady=!snap.metadata.fromCache && !snap.metadata.hasPendingWrites;
+        if(walletReady)walletLoaded=true;
         economyWallet=snap.data();watchDetails(); publish();resumeDirectSale();recoverUpgrade();
         void resumeRenewal();
       },failed));

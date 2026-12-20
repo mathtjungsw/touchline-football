@@ -11,7 +11,7 @@ export function starterContracts(lineup,owned,wallet) {
       const id=lineup.ids[index];
       if(!id || !owned.has(id) || seen.has(id))return;
       seen.add(id);
-      rows.push({id,position:detailPosition(slot),remaining:condition(wallet,id).remaining,index});
+      rows.push({id,position:detailPosition(slot),remaining:condition(wallet,id).remaining,renewalCount:condition(wallet,id).renewalCount??0,index});
     });
   }
   rows.sort((a,b)=>a.remaining-b.remaining || a.index-b.index);

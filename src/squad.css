@@ -96,3 +96,6 @@
   #touchline[data-phone] .tl-squad-status #tl-upgrade-status{max-height:36px;overflow:auto}
   #touchline .tl-dialog #tl-sale-list{max-height:none}
 }
+
+#touchline .tl-renew-count{display:block;font-size:11px;line-height:1.5;white-space:nowrap;font-weight:500;color:var(--muted)}
+#touchline #tl-rating-status:empty{display:none}

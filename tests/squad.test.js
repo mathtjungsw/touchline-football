@@ -103,6 +103,10 @@ test('주전 계약은 제출된 카드만 집계하고 잔여 경기와 라인�
   assert.equal(rows.rows.find(row=>row.id===team.ids[0]).position,'GK');
   assert.equal(rows.expired,1);
   assert.equal(rows.urgent,3);
+  assert.equal(rows.rows[0].renewalCount,0);
+  const renewed=structuredClone(wallet);
+  renewed.players[team.ids[1]].renewalCount=3;
+  assert.equal(starterContracts(team,owned,renewed).rows.find(r=>r.id===team.ids[1]).renewalCount,3);
   assert.deepEqual([...rows.ids],team.ids);
   const preview=previewRenewal(wallet,{id:'renew-starter',key:team.ids[1],remaining:9,amount:18},starter);
   assert.equal(starterContracts(team,owned,preview).rows.find(row=>row.id===team.ids[1]).remaining,19);
@@ -222,4 +226,34 @@ test('강화 저장 응답을 놓쳐도 기존 영수증만 조회하고 횟수�
   assert.deepEqual(fast.receipt,receipt);
   const hidden=await confirmUpgrade(work,()=>{throw Error('no background read');},{canCheck:()=>false,delays:[1]});
   assert.equal(hidden.uncertain,true);
+});
+
+import {ratingDisplay,loadWithRetry} from '../src/lineup-display.js';
+import {lineupSlots} from '../src/formation.js';
+
+test('lineup display retains only confirmed values for matching placements',()=>{
+  const view=ratingDisplay(),card=dataset.cards.find(c=>c.attributes && c.position==='FW');
+  const slots=lineupSlots({formation:'4-4-2'});
+  const rating=(ready,slot=slots[9])=>view.rating(card,slot,ready).value;
+  assert.equal(rating(false),'…');
+  const value=rating(true);
+  assert.equal(typeof value,'number');
+  assert.equal(view.rating({...card,attributes:null},slots[9],true).value,value);
+  assert.equal(rating(false,slots[1]),'…');
+  view.retain([]);
+  assert.equal(rating(false),'…');
+  rating(true);view.clear();
+  assert.equal(rating(false),'…');
+});
+test('detail loading deduplicates and waits for network, then retries twice',async()=>{
+  let online=false,calls=0,redraws=0;
+  const queue=[],loads=loadWithRetry({online:()=>online,schedule:(fn,ms)=>queue.push({fn,ms}),cancel:()=>{}});
+  const run=()=>loads.run('details',()=>{if(++calls<4)throw Error();},()=>redraws++);
+  run();run();assert.equal(calls,0);
+  online=true;loads.resume();run();
+  for(const ms of [2000,5000]){
+    const next=queue.shift();assert.equal(next.ms,ms);await next.fn();
+  }
+  assert.ok(loads.failed());loads.retry();await Promise.resolve();
+  assert.equal(calls,4);assert.equal(redraws,2);assert.ok(!loads.failed());
 });
