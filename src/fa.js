@@ -49,9 +49,19 @@ export function calendar(deck,first,count,random,prior=[]){
   }
   return out;
 }
-export function bidCheck(round,now,amount,available,owned,seen){
+export const sealedFrom=20808; // 2026-12-21 KST
+export const privatePhase=(r,t)=>r?.day>=sealedFrom && t>=r.closes-600000 && t<r.closes;
+export const validHold=(r,h)=>h?.day===r.day && (h.sealed||h.token===r.token);
+export const floorBid=(r,h)=>Math.max(r.min,r.high+1,validHold(r,h)?h.amount+1:0);
+export function bidCheck(round,now,amount,available,owned,seen,hold){
   if(!round||now<round.opens||now>=round.closes)throw Error(round?'입찰 시간은 '+auctionHours(round)+'입니다. 마감 정각부터 입찰할 수 없습니다.':'경매 일정을 확인해 주세요.');
   if(owned)throw Error('이미 보유한 시즌 카드입니다.');
+  if(privatePhase(round,now)){
+    const min=floorBid(round,hold);
+    if(!Number.isSafeInteger(amount)||amount<min)throw Error(min+'P 이상으로 입찰해 주세요.');
+    if(amount>available)throw Error('사용 가능 포인트가 부족합니다.');
+    return;
+  }
   if(round.high!==seen)throw Error('최고가가 바뀌었습니다. '+(round.high+1)+'P부터 다시 확인해 주세요.');
   if(!Number.isSafeInteger(amount)||amount<Math.max(round.min,round.high+1))throw Error('현재 최고가보다 높은 정수 금액을 입력하세요.');
   if(amount>available)throw Error('사용 가능 포인트가 부족합니다.');

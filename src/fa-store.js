@@ -2,7 +2,7 @@ import {doc,collection,query,where,orderBy,limit,startAfter,serverTimestamp,incr
 import {measured} from './firestore-usage.js';
 import {writeMatchProjection} from './device-settlement.js';
 import {spendable,condition} from './economy.js';
-import {faDay,faOpen,DAY,bidCheck,left,dailyHold,lockedList} from './fa.js';
+import {privatePhase,validHold,sealedFrom,faDay,faOpen,DAY,bidCheck,left,dailyHold,lockedList} from './fa.js';
 const {runTransaction,getDocFromServer,getDocsFromServer,onSnapshot}=measured('FA');
 const check=(ok,msg='거래 상태가 바뀌었습니다. 다시 확인해 주세요.')=>{if(!ok)throw Error(msg);};
 const roundRef=(db,d)=>doc(db,'faDays',String(d));
@@ -25,14 +25,24 @@ export async function transactFA(db,u,a,now=Date.now){
       check(r&&w,'포인트와 경매 일정을 확인해 주세요.');
       if(a.op==='bid'){
         check(!Object.keys(w.bids).length||hold?.day===day,'이전 입찰 결과를 확인해 주세요.');
-        bidCheck(r,now(),a.amount,spendable(w)+(hold?.amount||0),c.owned.includes(r.card),a.high);
+        const time=now(),sealed=privatePhase(r,time);
+        if(a.requestId&&hold?.token===a.requestId)return '이미 접수된 입찰입니다.';
+        check(sealed===!!a.sealed,'입찰 시간이 바뀌었습니다. 경매 화면을 다시 확인해 주세요.');
+        bidCheck(r,time,a.amount,spendable(w)+(hold?.amount||0),c.owned.includes(r.card),a.high,hold);
+        if(sealed){
+          check((hold?.token||'')===a.previous,'내 입찰액이 변경되었습니다. 다시 확인해 주세요.');
+          const bid={day,amount:a.amount,token:a.requestId||token,card:r.card,sealed:true};
+          tx.set(doc(ref,'sealedBids',u),{...bid,at:stamp});
+          tx.update(account,{bids:{'1':bid}});
+          return '비공개 입찰이 접수됐습니다.';
+        }
         const bid={day,amount:a.amount,token,card:r.card};
         tx.update(ref,{high:a.amount,token,leaderName:c.name});
         tx.set(doc(db,'faLeaders',String(day)),{day,token,uid:u,name:c.name});
         tx.update(account,{bids:{'1':bid}});
         return '최고가 '+a.amount+'P로 입찰했습니다.';
       }
-      if(r.token===hold.token && now()<r.closes)return;
+      if(validHold(r,hold)&&(day>=sealedFrom||now()<r.closes))return;
       const win=r.token===hold.token&&!c.owned.includes(r.card);
       const owned=win?[...c.owned,r.card]:c.owned;
       const message=win?'FA 낙찰 · '+hold.amount+'P':r.token===hold.token?'중복 보유 · 유찰 및 보류 해제':'최고가 갱신 · 입찰 보류 해제';
@@ -129,7 +139,7 @@ export function faClient(db,uid,clock,notify,ready){
     const ids=Object.values(club.faListings||{}),signature=user+ids.join('/')+'/'+bookSeq;
     busy=true;
     try{
-      if(hold&&auction&&(auction.token!==hold.token||now>=auction.closes)){
+      if(hold&&auction&&(!validHold(auction,hold)||(auction.day<sealedFrom&&now>=auction.closes))){
         until=now+3000;await transactFA(db,user,{op:'release'},clock);
       }
       if(signature!==seen||view.own?.some(s=>s.until<=now)){

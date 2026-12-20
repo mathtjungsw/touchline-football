@@ -23,11 +23,11 @@ test('해마다 365일 예고와 14일 제외',()=>{
  });
 });
 test('FA 입찰, 증액, 추월 해제, 낙찰과 선수 거래',async()=>{
- const env=await initializeTestEnvironment({projectId:'demo-touchline-fa2',firestore:{host:'127.0.0.1',port:8280,rules:readFileSync('firestore.rules','utf8')}});
+ const env=await initializeTestEnvironment({projectId:'demo-touchline-fa2',firestore:{host:'127.0.0.1',port:Number(process.env.FA_PORT||8280),rules:readFileSync('firestore.rules','utf8')}});
  try{
  console.log('prepared');await env.clearFirestore();console.log('seed');
  const seed=fn=>env.withSecurityRulesDisabled(ctx=>fn(ctx.firestore()));
- const now=Date.now(),day=faDay(now),r=calendar(dataset.cards,day,1,Math.random)[0];
+ const now=Date.now(),day=Math.min(20807,faDay(now)),r=calendar(dataset.cards,day,1,Math.random)[0];
  const key=dataset.cards.find(c=>c.tier==='B').id;
  await seed(async db=>{
   const b=writeBatch(db);

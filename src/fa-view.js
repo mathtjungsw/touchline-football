@@ -1,6 +1,6 @@
 import {POSITION_DETAIL,positionsOf,positionText,lineupRating} from './player-positions.js';
 import {spendable,condition,nextContractCost,FAILURE_LIMIT} from './economy.js';
-import {auctionHours,bidCheck,dailyHold,left} from './fa.js';
+import {privatePhase,validHold,floorBid,sealedFrom,auctionHours,bidCheck,dailyHold,left} from './fa.js';
 import {cardSeason} from './catalog.js';
 import {growthAt,cardEnhancement,improveCard} from './training.js';
 export function listingCard(base,s,dataset){
@@ -9,6 +9,7 @@ export function listingCard(base,s,dataset){
   return improveCard(base,gains,dataset.overallWeights,dataset.overallProfileWeights,cardEnhancement(s.player));
 }
 export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadCardDetails,ownCard,escape:e,show,openDialog,closeDialog,portrait,seasonLabel,dateTime,watchPortraits,locks,draw,system,dataset}){
+ let phaseKey='';
  let tab='today',scope,offers,history,loading=false,pending=false,alert='',filter='',role='',tier='',sort='new',ceiling='',page=0,confirm,selected,seenNote;
  const btn=(action,label,id='',primary=false,disabled=false)=>'<button type="button" data-action="fa" data-fa="'+action+'" data-id="'+e(id)+'" class="tl-btn'+(primary?' tl-primary':'')+'" '+(disabled?'disabled':'')+'>'+e(label)+'</button>';
  const money=()=>state.economy.wallet;
@@ -28,9 +29,10 @@ export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadC
    return '<button type="button" class="fa-inspect" data-action="fa" data-fa="inspect" data-id="'+e(key)+'">'+header(card,rating,level)+'<span>선수 상세 ›</span></button>';
  }
  function quote(r){
-   const hold=dailyHold(money()),mine=hold?.day===r.day&&hold.token===r.token;
+   const hold=dailyHold(money()),mine=validHold(r,hold);
    if(now()>=r.closes)return !r.result?'마감 · 결과 확인 중':r.result==='유찰'?'유찰':e(r.result)+' 낙찰 · '+price(r.high);
    if(now()<r.opens)return dateTime(r.opens)+' 개장 · 시작가 '+price(r.min);
+   if(privatePhase(r,now()))return '<b>🔒 비공개 입찰 · '+duration(r.closes)+'</b><div class="tl-split"><span>내 입찰액</span><strong class="fa-price">'+(mine?price(hold.amount):'미입찰')+'</strong></div>최소 입찰가 '+price(floorBid(r,hold))+' · 마감까지 보류';
    return (r.high?'<b>최고 입찰 구단 · '+e(r.leaderName||'구단 확인 중')+(mine?' (내 구단)':'')+'</b>':'아직 입찰 없음')+
     '<div class="tl-split"><span>'+(r.high?'현재 최고가':'시작가')+'</span><strong class="fa-price">'+price(r.high||r.min)+'</strong></div>'+
     (mine?'보류 '+price(hold.amount)+' · ':'')+'최소 입찰가 '+price(Math.max(r.min,r.high+1))+
@@ -38,7 +40,7 @@ export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadC
  }
  function renderRound(r,preview){
    if(!r)return '';
-   const hold=dailyHold(money()),mine=hold?.day===r.day&&hold.token===r.token,closed=now()>=r.closes,early=now()<r.opens;
+   const hold=dailyHold(money()),mine=validHold(r,hold),closed=now()>=r.closes,early=now()<r.opens;
    return '<article class="fa-lot '+(preview?'fa-next':'')+'"><div class="tl-split"><strong>'+(preview?'내일의 경매':early?'오늘 08시 개장':closed?'경매 종료':'오늘의 경매')+'</strong><small>'+(early?auctionHours(r):closed?auctionHours(r).slice(-5)+' 마감':'마감까지 '+duration(r.closes))+'</small></div>'+inspect('day-'+r.day,r.card,r.rating)+
      '<div class="fa-quote" aria-live="polite">'+quote(r)+'</div>'+
      (early||preview||closed?'':btn('bid',own(r.card)?'보유 중':mine?'증액하기':'입찰하기','',true,own(r.card)))+'</article>';
@@ -86,6 +88,7 @@ export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadC
     try{const k=scope+'/fa-seen';if(localStorage.getItem(k)!==String(seenNote)){system(note.message,undefined,undefined,false);localStorage.setItem(k,String(seenNote));}}catch{}
    }
    if(!main()||state.page!=='economy')return;
+   phaseKey=phase(f.today);
    tick();
    const last=note?'<p class="tl-quiet">'+e(note.message)+'</p>':'';
    const current=(f.own||[]).filter(s=>s.status==='open').map(s=>offer({...s,remaining:left(s,state.trainingGameSeq||0),rating:marketCard(s)?.overall})).join('');
@@ -93,10 +96,10 @@ export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadC
      [['today','오늘의 경매'],['sales','이적시장'],['mine','내 거래']].map(([k,n])=>btn(k,n,'',tab===k)).join('')+'</div>'+
      (alert||f.error?'<p class="tl-status" role="status">'+e(alert||f.error)+'</p>':'')+
      (tab==='today'?(renderRound(f.today,false)||'<p>경매 일정을 준비하고 있습니다.</p>')+renderRound(f.tomorrow,true)+
-       '<p class="tl-quiet">'+(f.today?'오늘 '+auctionHours(f.today)+' · ':'')+'한국 시간 · 공개 최고가 · 입찰 후 감액 및 취소 불가</p><p class="tl-quiet">월 공격수 · 화 윙 · 수 미드필더 · 목 중앙수비·수비형 미드필더 · 금 풀백 · 토 골키퍼 · 일 랜덤</p>':
+       '<p class="tl-quiet">'+(f.today?'오늘 '+auctionHours(f.today)+' · ':'')+'한국 시간 · '+(f.today?.day>=sealedFrom?'14:50부터 비공개 입찰 · 동액은 선착순':'공개 최고가')+' · 감액 및 취소 불가</p><p class="tl-quiet">월 공격수 · 화 윙 · 수 미드필더 · 목 중앙수비·수비형 미드필더 · 금 풀백 · 토 골키퍼 · 일 랜덤</p>':
       tab==='sales'?btn('list','내 선수 판매 등록','',true)+'<div class="fa-filters"><input placeholder="선수명" aria-label="선수명" id="fa-search" value="'+e(filter)+'"><input type="number" min="1" placeholder="최대 가격 (P)" aria-label="최대 가격" id="fa-limit" value="'+e(ceiling)+'"><select aria-label="포지션" id="fa-role">'+options(['전체 포지션','GK','DF','MF','FW','CB','LB','RB','CM','DM','AM','LW','RW','ST'],role)+'</select><select aria-label="등급" id="fa-tier">'+options(['전체 등급','S','A','B','C'],tier)+'</select><select aria-label="정렬" id="fa-sort">'+options(['최신순','낮은 가격','높은 가격','종합순'],sort)+'</select></div><div id="fa-stock"></div>':
        last+(dailyHold(money())?'<p>경매 보류 '+price(dailyHold(money()).amount)+'</p>':'')+'<h3>판매 중</h3>'+(current||'<p>등록된 선수가 없습니다.</p>')+
-       '<h3>최근 거래와 경매</h3>'+(history||[]).map(s=>'<p>'+e(cardName(s.card))+' · '+e(s.day?(s.result||(s.high?'낙찰 확인 중':'유찰')):s.status==='sold'?(s.buyer===store.uid?'영입':'판매'):'등록 종료')+' · '+price(s.amount||s.high)+'<br><small>'+dateTime(s.closes||s.ended.toMillis())+'</small></p>').join('')+btn('legacy','이전 시장 기록'));
+       '<h3>최근 거래와 경매</h3>'+(history||[]).map(s=>'<p>'+e(cardName(s.card))+' · '+e(s.day?(s.result||'결과 정산 중'):s.status==='sold'?(s.buyer===store.uid?'영입':'판매'):'등록 종료')+(s.day&&!s.result?'':' · '+price(s.amount||s.high))+'<br><small>'+dateTime(s.closes||s.ended.toMillis())+'</small></p>').join('')+btn('legacy','이전 시장 기록'));
    stock();watchPortraits(main());
  }
  function refreshListingContract(){
@@ -144,17 +147,17 @@ export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadC
    if(a==='back'){confirm=null;closeDialog();return;}
    if(a==='bid'){
      selected=r;
-     openDialog('공개 최고가 입찰',header(r.card,r.rating)+liveQuote(r)+number(Math.max(r.min,r.high+1))+'<div class="tl-chips">'+btn('min','최소 금액')+btn('plus','+10P','10')+btn('plus','+50P','50')+'</div><p>최고가를 넘으면 기존 입찰자의 보류가 풀립니다.</p>'+btn('bid-check','입찰 확인','',true));return;
+     openDialog('FA 입찰',header(r.card,r.rating)+liveQuote(r)+number(floorBid(r,dailyHold(money())))+'<div class="tl-chips">'+btn('min','최소 금액')+btn('plus','+10P','10')+btn('plus','+50P','50')+'</div><p>입찰 후 감액·취소할 수 없습니다.</p>'+btn('bid-check','입찰 확인','',true));return;
    }
-   if(a==='min'||a==='plus'){const el=q('#fa-amount');el.value=a==='min'?Math.max(r.min,r.high+1):Number(el.value)+Number(id);return;}
+   if(a==='min'||a==='plus'){const el=q('#fa-amount');el.value=a==='min'?floorBid(r,dailyHold(money())):Number(el.value)+Number(id);return;}
    if(a==='bid-check'){
      const amount=q('#fa-amount').valueAsNumber,hold=dailyHold(money())?.amount||0;
      checkUI(selected.day===r.day,'경매 날짜가 바뀌었습니다.');
-     if(selected.high!==r.high){
+     if(!privatePhase(r,now())&&selected.high!==r.high){
        selected=r;throw Error('현재 최고가가 바뀌었습니다. '+price(r.high+1)+'부터 다시 입찰해 주세요.');
      }
-     bidCheck(r,now(),amount,points()+hold,own(r.card),selected.high);
-     ask({op:'bid',day:r.day,high:r.high,amount},header(r.card,r.rating)+liveQuote(r)+'<p>입찰 '+price(amount)+' · 추가 보류 '+price(amount-hold)+'<br>남은 사용 가능 포인트 '+price(points()+hold-amount)+'</p><p>확정 후 감액하거나 취소할 수 없습니다.</p>');return;
+     bidCheck(r,now(),amount,points()+hold,own(r.card),selected.high,dailyHold(money()));
+     ask({op:'bid',day:r.day,high:r.high,amount,sealed:privatePhase(r,now()),previous:dailyHold(money())?.token||'',requestId:crypto.randomUUID()},header(r.card,r.rating)+liveQuote(r)+'<p>입찰 '+price(amount)+' · 추가 보류 '+price(Math.max(0,amount-hold))+'<br>남은 사용 가능 포인트 '+price(points()+hold-amount)+'</p><p>확정 후 감액하거나 취소할 수 없습니다.</p>');return;
    }
    if(a==='list'){
      const choices=state.club.owned.filter(k=>!isBlocked(k)).map(ownCard).filter(Boolean).sort((a,b)=>b.overall-a.overall);
@@ -212,10 +215,15 @@ export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadC
   function round(key){
    return [state.fa?.today,state.fa?.tomorrow].find(r=>r&&'day-'+r.day===key);
  }
+ const phase=r=>r?r.day+'/'+(now()>=r.closes?'closed':privatePhase(r,now())?'sealed':now()<r.opens?'early':'open'):'';
  function tick(){
+   if(state.fa&&phaseKey!==phase(state.fa.today)){alert='';render();return;}
    const node=q('#fa-live-quote');
    if(!node||q('#tl-overlay').hidden)return;
    const r=round(node.dataset.key);
+   if(confirm?.op==='bid'&&(!r||now()>=r.closes||confirm.sealed!==privatePhase(r,now()))){
+     confirm=null;closeDialog();render();return;
+   }
    const html=r?quote(r):'경매 날짜가 변경되었습니다.';
    if(node.innerHTML!==html)node.innerHTML=html;
  }

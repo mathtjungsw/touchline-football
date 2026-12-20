@@ -2624,7 +2624,7 @@ setInterval(()=>{
     else if (state.page==='packs') renderPacks();
     refreshManagerReport();
   }
-  if(state.fa && state.page==='economy' && !q('#tl-overlay').hidden)faView.tick();
+  if(state.fa && state.page==='economy')faView.tick();
   if(state.fa && state.page==='economy' && q('#tl-overlay').hidden && !q('#tl-money')?.contains(document.activeElement) && Math.floor(now/1000)%30===0)faView.render();
   if (performance.now()-lastSettleAttempt>3500) void settle();
 },900);

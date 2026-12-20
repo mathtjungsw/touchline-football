@@ -49,7 +49,7 @@ export function packOptions(club, season, played, expansionPack='',rewardsFrom=0
   return options;
 }
 
-import {faDay,faOpen,calendar,bidCheck,visibleSquad,dailyHold,DAY} from './fa.js';
+import {privatePhase,faDay,faOpen,calendar,bidCheck,visibleSquad,dailyHold,DAY} from './fa.js';
 export function createLocalStore(dataset, starters, {clock=Date.now,storage=globalThis.localStorage,loadDetails=async()=>{},earnedRewards=false,economy=false} = {}) {
   const cards = new MatchCards(dataset.map(p => [p.id,p]));
 
@@ -142,6 +142,7 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
       const k=saved.daily.card,b=dailyHold(saved.wallet);
       const won=b && !saved.club.owned.includes(k);
       if(won){saved.club.owned.push(k);saved.wallet.balance-=b.amount;}
+      if(b)saved.daily.high=b.amount;
       saved.wallet.bids={};saved.daily.result=won?saved.club.name:'유찰';changed=true;
       saved.closedFA=[saved.daily,...(saved.closedFA||[])].slice(0,10);
     }
@@ -181,9 +182,10 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
       await edit(s=>{
         const now=nowFor(s);updateEconomy(s,now);
         if(a.op==='bid'){
-          bidCheck(s.daily,now,a.amount,s.wallet.balance,s.club.owned.includes(s.daily.card),a.high);
-          s.daily.token=crypto.randomUUID();s.daily.high=a.amount;s.daily.leaderName=s.club.name;
-          s.wallet.bids={'1':{token:s.daily.token,amount:a.amount,card:s.daily.card,day:s.daily.day}};
+          bidCheck(s.daily,now,a.amount,s.wallet.balance,s.club.owned.includes(s.daily.card),a.high,dailyHold(s.wallet));
+          const sealed=privatePhase(s.daily,now);
+          if(!sealed){s.daily.token=crypto.randomUUID();s.daily.high=a.amount;s.daily.leaderName=s.club.name;}
+          s.wallet.bids={'1':{sealed,token:sealed?a.requestId:s.daily.token,amount:a.amount,card:s.daily.card,day:s.daily.day}};
         }else if(a.op==='list'){
           s.listings||=[];s.club.faListings||={};
           if(s.listings.length>=3||s.club.faListings[a.card]||!s.club.owned.includes(a.card))throw Error('판매 등록을 확인하세요.');

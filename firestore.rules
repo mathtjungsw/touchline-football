@@ -771,20 +771,30 @@ service cloud.firestore {
       let s=get(seasonDoc(sid)).data;
       return saleLineupReady(u,sid,s);
     }
+    function sealedPath(id,u){return /databases/$(db)/documents/faDays/$(id)/sealedBids/$(u);}
+    function sealedWallet(u,b,id,r){
+      let entry=getAfter(sealedPath(id,u)).data;
+      return r.day>=20808 && clockMs()>=r.closes-600000 && clockMs()<r.closes &&
+        activeClub(u) && !(r.card in get(club(u)).data.owned) &&
+        b.day==r.day && b.card==r.card && b.amount is int && b.amount>=r.min && b.amount>r.high &&
+        b.token is string && b.token.size()==36 && b.keys().hasOnly(['day','card','amount','sealed','token']) &&
+        entry.at==request.time && entry.diff(b).affectedKeys()==['at'].toSet();
+    }
     function bidWallet(u,old,c){
       let b=c.bids['1'];
       let id=string(b.day);
       let r=getAfter(dayRef(id)).data;
       return changes(['bids']) && c.bids.keys().hasOnly(['1']) && old.bids.keys().hasOnly(['1']) &&
         old.bids.get('1',{}).get('day',b.day)==b.day && old.bids.get('1',{}).get('amount',0)<b.amount &&
+        b.amount<=old.balance && (b.get('sealed',false) ? sealedWallet(u,b,id,r) :
         b=={'day':r.day,'amount':r.high,'token':r.token,'card':r.card} && b.amount<=old.balance &&
-        get(dayRef(id)).data.high<r.high && getAfter(leaderRef(id)).data.uid==u && !(r.card in get(club(u)).data.owned);
+        get(dayRef(id)).data.high<r.high && getAfter(leaderRef(id)).data.uid==u && !(r.card in get(club(u)).data.owned));
     }
     // faDays exposes only the club name from the private leader for this bid token.
     function newBid(id,old,c){
       let lead=getAfter(leaderRef(id)).data;
       let bidder=request.auth.uid;
-      return activeClub(bidder) && clockMs()>=old.opens && clockMs()<old.closes && changes(['high','token','leaderName']) && c.leaderName==lead.name &&
+      return activeClub(bidder) && clockMs()>=old.opens && clockMs()<old.closes && (old.day<20808 || clockMs()<old.closes-600000) && changes(['high','token','leaderName']) && c.leaderName==lead.name &&
         c.high is int && c.high>=old.min && c.high>old.high && c.high<=9007199254740991 &&
         c.token is string && c.token.size()==36 && c.token!=old.token &&
         lead=={'day':c.day,'uid':bidder,'name':get(club(bidder)).data.name,'token':c.token} &&
@@ -797,15 +807,22 @@ service cloud.firestore {
       let first=r.token==b.token;
       let win=first && !(r.card in old.owned);
       let after=getAfter(wallet(u)).data;
-      return id==string(b.day) && (!first || clockMs()>=r.closes && getAfter(dayRef(id)).data.closed==request.time) &&
+      return !b.get('sealed',false) && (r.day<20808 || !first) && id==string(b.day) && (!first || clockMs()>=r.closes && getAfter(dayRef(id)).data.closed==request.time) &&
         after.bids=={} && after.balance==w.balance-(win?b.amount:0) &&
         c.owned==(win?old.owned.concat([r.card]):old.owned) && publishedChange(u,old,c);
+    }
+    match /faDays/{id}/sealedBids/{u}{
+      allow get: if own(u);
+      allow create,update: if own(u) && request.resource.data.at==request.time &&
+        id==string(request.resource.data.day) && request.resource.data.sealed==true &&
+        getAfter(wallet(u)).data.bids['1'].diff(request.resource.data).affectedKeys()==['at'].toSet() &&
+        get(wallet(u)).data.bids.get('1',{}).get('amount',0)<request.resource.data.amount;
     }
     match /faDays/{id}{
       allow get: if member() && clockMs()>=resource.data.show;
       allow list: if member() && request.query.limit<=10 && resource.data.show<=clockMs();
       allow update: if signed() && (newBid(id,resource.data,request.resource.data) ||
-        (clockMs()>=resource.data.closes && !('closed' in resource.data) && changes(['result','closed']) &&
+        (resource.data.day<20808 && clockMs()>=resource.data.closes && !('closed' in resource.data) && changes(['result','closed']) &&
         get(wallet(request.auth.uid)).data.bids['1'].token==resource.data.token &&
         faProof(request.auth.uid,'release',id) && request.resource.data.closed==request.time &&
         request.resource.data.result==(resource.data.card in get(club(request.auth.uid)).data.owned?'유찰':get(club(request.auth.uid)).data.name)));

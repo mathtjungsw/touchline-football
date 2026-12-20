@@ -27,4 +27,10 @@ cut("          (sid!='s1' || old.firstKickoff", "          changes(['published'"
 cut('          (old.format==3 ? opponentAccounting', '          c.counts.diff', '          opponentAccounting(c,old,at) &&\n');
 cut('        function increment(mid)', '\n      }', '        allow get: if member();');
 cut("            (f.get('playoff',0)>0 || season.get('tableFormat'", '\n        }', "            season.get('tableFormat',1)==2;");
+// Compact private function symbols only. Leave field names, paths and methods intact.
+const names=new Map();
+for(const [,name] of rules.matchAll(/function (\w{5,})\(/g)){
+  if(!names.has(name))names.set(name,'z'+names.size);
+}
+rules=rules.replace(/(?<![.\w])\w+(?=\()/g,name=>names.get(name)||name);
 fs.writeFileSync('firestore.live.rules',rules);
