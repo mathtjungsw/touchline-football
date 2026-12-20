@@ -50,7 +50,7 @@ export function calendar(deck,first,count,random,prior=[]){
   return out;
 }
 export const sealedFrom=20808; // 2026-12-21 KST
-export const privatePhase=(r,t)=>r?.day>=sealedFrom && t>=r.closes-600000 && t<r.closes;
+export const privatePhase=(r,t)=>r?.day>=sealedFrom && t>=r.closes-1800000 && t<r.closes;
 export const validHold=(r,h)=>h?.day===r.day && (h.sealed||h.token===r.token);
 export const floorBid=(r,h)=>Math.max(r.min,r.high+1,validHold(r,h)?h.amount+1:0);
 export function bidCheck(round,now,amount,available,owned,seen,hold){

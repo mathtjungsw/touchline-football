@@ -774,7 +774,7 @@ service cloud.firestore {
     function sealedPath(id,u){return /databases/$(db)/documents/faDays/$(id)/sealedBids/$(u);}
     function sealedWallet(u,b,id,r){
       let entry=getAfter(sealedPath(id,u)).data;
-      return r.day>=20808 && clockMs()>=r.closes-600000 && clockMs()<r.closes &&
+      return r.day>=20808 && clockMs()>=r.closes-1800000 && clockMs()<r.closes &&
         activeClub(u) && !(r.card in get(club(u)).data.owned) &&
         b.day==r.day && b.card==r.card && b.amount is int && b.amount>=r.min && b.amount>r.high &&
         b.token is string && b.token.size()==36 && b.keys().hasOnly(['day','card','amount','sealed','token']) &&
@@ -794,7 +794,7 @@ service cloud.firestore {
     function newBid(id,old,c){
       let lead=getAfter(leaderRef(id)).data;
       let bidder=request.auth.uid;
-      return activeClub(bidder) && clockMs()>=old.opens && clockMs()<old.closes && (old.day<20808 || clockMs()<old.closes-600000) && changes(['high','token','leaderName']) && c.leaderName==lead.name &&
+      return activeClub(bidder) && clockMs()>=old.opens && clockMs()<old.closes && (old.day<20808 || clockMs()<old.closes-1800000) && changes(['high','token','leaderName']) && c.leaderName==lead.name &&
         c.high is int && c.high>=old.min && c.high>old.high && c.high<=9007199254740991 &&
         c.token is string && c.token.size()==36 && c.token!=old.token &&
         lead=={'day':c.day,'uid':bidder,'name':get(club(bidder)).data.name,'token':c.token} &&

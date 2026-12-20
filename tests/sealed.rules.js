@@ -13,9 +13,9 @@ const env=await initializeTestEnvironment({projectId,firestore:{host:'127.0.0.1'
 const admin=getFirestore(initializeApp({projectId}));
 try{
  await env.clearFirestore();
- const ids=Array.from({length:10},(_,i)=>'club'+i),now=Date.now(),r={day,opens:now-3600000,closes:now+300000,show:0,card:'card',min:50,token:'old',high:100,leaderName:ids[0]};
+ const ids=Array.from({length:10},(_,i)=>'club'+i),now=Date.now(),r={day,opens:now-3600000,closes:now+1200000,show:0,card:'card',min:50,token:'old',high:100,leaderName:ids[0]};
  const path='faDays/'+day;
- for(const d of [-600001,-600000,-1,0])assert.equal(privatePhase(r,r.closes+d),d>=-600000&&d<0);
+ for(const d of [-1800001,-1800000,-600000,-1,0])assert.equal(privatePhase(r,r.closes+d),d>=-1800000&&d<0);
  await env.withSecurityRulesDisabled(async ctx=>{
    const db=ctx.firestore(),b=writeBatch(db);
    b.set(doc(db,'system/league'),{deviceGames:true});
