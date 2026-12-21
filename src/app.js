@@ -1,3 +1,4 @@
+import {rosterMemory} from './roster-memory.js';
 import {ratingDisplay,loadWithRetry} from './lineup-display.js';
 import {cards,dataset,loadCardDetails,loadCardSummaries,needsCardDetails,needsCardSummaries,useCardRelease} from './card-data.js';
 import {createClubView} from './club-view.js';
@@ -94,6 +95,7 @@ function pageAfterRefresh() {
   try {
     const key=refreshRouteKey(),saved=JSON.parse(sessionStorage.getItem(key));
     sessionStorage.removeItem(key);
+    if(!saved && memory.resume())return 'roster';
     if(!saved || !q('[data-page="'+saved.page+'"]'))return 'lineup';
     if(saved.page==='more' ? !matchMedia('(max-width:720px), (max-height:540px) and (pointer:coarse)').matches :
       q('.tl-nav [data-view="'+saved.page+'"]')?.hidden!==false)return 'lineup';
@@ -152,6 +154,7 @@ const economyView=createEconomyView({root,store,state,cards,ownCard,loadDetails:
   lineup:rosterLineup,
   refresh:()=>{if(state.page==='roster')renderRoster();},ratingLabels:dataset.ratingLabelsKo,
   weights:card=>dataset.overallProfileWeights[card.profile]||dataset.overallWeights[card.position]});
+const memory=rosterMemory(root);
 const squad={mode:'all',selecting:false,selected:new Set(),visible:[]};
 let rosterLoadFailed=false, lastEconomyResult='',lastContractSale='';
 const progress=id=>condition(state.economy?.wallet,id);
@@ -196,6 +199,7 @@ async function perform(fn) {
 }
 function show(page) {
   const previous=state.page;
+  if(previous==='roster'&&page!==previous)memory.leave();
   if (previous!==page) phone.beforePage();
   if (previous==='packs' && page!=='packs' && shownPack) revealPackCards(true);
   if (state.page==='match' && page!=='match') {
@@ -211,6 +215,7 @@ function show(page) {
   if (page==='feedback') feedback?.enter();
   draw();
   phone.pageChanged(previous);
+  if(page==='roster'&&previous!==page)memory.enter();
 }
 
 const scoreLine=r=>(r.home===store.uid?[r.homeGoals,r.awayGoals]:[r.awayGoals,r.homeGoals]).join(' – ');
@@ -1110,6 +1115,8 @@ function renderRoster() {
     '테스트 운영 중에는 모든 선수가 무기계약입니다.';
   q('#tl-photo-credits').innerHTML=cardView?photoCredits(list):'';
   if (cardView) watchPortraits(grid);
+  memory.settings(rosterView,squad.mode);
+  memory.restore();
 }
 function pickRosterCard(id) {
   if (!state.club.owned.includes(id))return;
@@ -1985,7 +1992,9 @@ function receive(update) {
     shownPack=undefined;
     clearTimeout(revealTimer);
     if (!q('#tl-overlay').hidden && !q('.tl-release-notice')) closeDialog();
-    ['search','position','tier','league','season'].forEach(key=>{ q('#tl-roster-'+key).value=''; });
+    const prefs=memory.open(account);
+    rosterView=prefs.view;squad.mode=prefs.mode;
+    if(account&&state.page==='roster')memory.enter();
   }
   const trainingUid=state.club && state.trainingEnabled ? store.uid : '';
   if (workshopUid!==trainingUid || trainingResetId!==resetId) {
@@ -2284,6 +2293,7 @@ root.addEventListener('click',event=>{
     case 'roster-clear':
     case 'roster-reset':
       squad.mode='all';q('#tl-roster-sort').value='high';
+      q('#tl-roster-first').value='workRate';q('#tl-roster-second').value='';
       ['search','position','tier','league','season'].forEach(key=>{ q('#tl-roster-'+key).value=''; });
       renderRoster();
       q('#tl-roster-search').focus();
