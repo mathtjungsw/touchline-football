@@ -778,6 +778,7 @@ service cloud.firestore {
         activeClub(u) && !(r.card in get(club(u)).data.owned) &&
         b.day==r.day && b.card==r.card && b.amount is int && b.amount>=r.min && b.amount>r.high &&
         b.token is string && b.token.size()==36 && b.keys().hasOnly(['day','card','amount','sealed','token']) &&
+        (r.day<20810 || getAfter(boxRef(id)).data.b[u].at==request.time) &&
         entry.at==request.time && entry.diff(b).affectedKeys()==['at'].toSet();
     }
     function bidWallet(u,old,c){
@@ -807,9 +808,56 @@ service cloud.firestore {
       let first=r.token==b.token;
       let win=first && !(r.card in old.owned);
       let after=getAfter(wallet(u)).data;
-      return !b.get('sealed',false) && (r.day<20808 || !first) && id==string(b.day) && (!first || clockMs()>=r.closes && getAfter(dayRef(id)).data.closed==request.time) &&
+      return (r.day>=20810 && 'closed' in r || !b.get('sealed',false) && (r.day<20808 || !first)) && id==string(b.day) && (!first || clockMs()>=r.closes && getAfter(dayRef(id)).data.closed==request.time) &&
         after.bids=={} && after.balance==w.balance-(win?b.amount:0) &&
         c.owned==(win?old.owned.concat([r.card]):old.owned) && publishedChange(u,old,c);
+    }
+    function boxRef(id){return /databases/$(db)/documents/faBoxes/$(id);}
+    function pastFA(id){
+      let r=get(dayRef(id)).data;
+      return r.day>=20810 && clockMs()>=r.closes && !('closed' in r) && member();
+    }
+    function putBid(id,b,old){
+      let u=request.auth.uid;
+      let x=getAfter(sealedPath(id,u)).data;
+      return b.diff(old).affectedKeys().hasOnly([u]) && x.at==request.time &&
+        b[u]=={'at':request.time,'amount':x.amount,'name':get(club(u)).data.name};
+    }
+    function trimBid(id,c,b){
+      let x=b[c.best];
+      let y=b[c.drop];
+      return pastFA(id) && c.step==request.time && c.best!=c.drop && c.b.size()==b.size()-1 && c.b.diff(b).affectedKeys().hasOnly([c.drop]) &&
+        (x.amount>y.amount || x.amount==y.amount && x.at<=y.at);
+    }
+    match /faBoxes/{id}{
+      allow get: if pastFA(id);
+      allow create: if signed() && request.resource.data.keys().hasOnly(['b']) && putBid(id,request.resource.data.b,{});
+      allow update: if signed() && (request.resource.data.keys().hasOnly(['b','best','drop','step']) &&
+        ('drop' in request.resource.data ? trimBid(id,request.resource.data,resource.data.b) :
+         putBid(id,request.resource.data.b,resource.data.b)));
+    }
+    function finalFA(id,r,c){
+      let b=exists(boxRef(id))?get(boxRef(id)).data.b:{};
+      return pastFA(id) && !('closed' in r) && c.closed==request.time &&
+        changes(['high','closed','result','leaderName','token','winner']) && c.token=='' && c.leaderName==c.result &&
+        (b.size()==0 ? c.high==r.high && c.winner==(r.high==0?'':get(leaderRef(id)).data.uid) :
+          b.size()==1 && b[c.winner].amount==c.high) &&
+        (c.winner==''?c.result=='유찰':faProof(c.winner,'award',id));
+    }
+    function awardFA(u,id,old,c){
+      let r=getAfter(dayRef(id)).data;
+      let w=get(wallet(u)).data;
+      let h=w.bids['1'];
+      let a=getAfter(wallet(u)).data;
+      let win=!(r.card in old.owned);
+      return r.closed==request.time && r.winner==u && h.day==r.day && h.amount==r.high && h.card==r.card &&
+        w.balance>=r.high && a.bids=={} && a.balance==w.balance-(win?r.high:0) &&
+        r.result==(win?old.name:'유찰') && changes(['owned','faNote','faEvent']) &&
+        c.owned==(win?old.owned.concat([r.card]):old.owned) && publishedChange(u,old,c);
+    }
+    function awarded(u){
+      let e=faNow(u);
+      return e.op=='award' && e.at==request.time && getAfter(dayRef(e.id)).data.closed==request.time;
     }
     match /faDays/{id}/sealedBids/{u}{
       allow get: if own(u);
@@ -821,14 +869,16 @@ service cloud.firestore {
     match /faDays/{id}{
       allow get: if member() && clockMs()>=resource.data.show;
       allow list: if member() && request.query.limit<=10 && resource.data.show<=clockMs();
-      allow update: if signed() && (newBid(id,resource.data,request.resource.data) ||
+      allow update: if signed() && (clockMs()>=resource.data.closes && resource.data.day>=20810 ?
+        finalFA(id,resource.data,request.resource.data) : newBid(id,resource.data,request.resource.data) ||
         (resource.data.day<20808 && clockMs()>=resource.data.closes && !('closed' in resource.data) && changes(['result','closed']) &&
         get(wallet(request.auth.uid)).data.bids['1'].token==resource.data.token &&
         faProof(request.auth.uid,'release',id) && request.resource.data.closed==request.time &&
         request.resource.data.result==(resource.data.card in get(club(request.auth.uid)).data.owned?'유찰':get(club(request.auth.uid)).data.name)));
     }
     match /faLeaders/{id}{
-      allow create,update: if signed() && getAfter(dayRef(id)).data.high>get(dayRef(id)).data.high;
+      allow get: if pastFA(id);
+      allow create,update: if signed() && clockMs()<get(dayRef(id)).data.closes && getAfter(dayRef(id)).data.high>get(dayRef(id)).data.high;
     }
     function validListing(id,s){
       let u=request.auth.uid;
@@ -893,7 +943,7 @@ service cloud.firestore {
     function faClub(u,old,c){
       let e=c.faEvent;
       return e.at==request.time && e.id is string && e.keys().hasOnly(['op','id','at']) &&
-        (e.op=='release'?own(u) && changes(['owned','faEvent','faNote']) && faRelease(u,e.id,old,c):
+        (e.op=='award'?awardFA(u,e.id,old,c):e.op=='release'?own(u) && changes(['owned','faEvent','faNote']) && faRelease(u,e.id,old,c):
         (e.op in ['list','cancel'] ? own(u) && lockChange(u,old,c,e):saleClub(u,old,c,e)));
     }
     function saleWallet(u,old,c,e){
@@ -930,12 +980,14 @@ service cloud.firestore {
       allow update: if signed() && request.resource.data.get('faEvent',{}).get('at',null)==request.time && faClub(u,resource.data,request.resource.data);
     }
     match /matchBooks/{u}/source/current {
-      allow update: if signed() && !own(u) && faSaleProof(u) && request.resource.data.at==request.time &&
+      allow create,update: if signed() && !own(u) && (awarded(u) || faSaleProof(u)) && request.resource.data.at==request.time &&
         request.resource.data.keys().hasOnly(['at','version']) &&
         getAfter(/databases/$(db)/documents/matchBooks/$(u)/versions/$(request.resource.data.version)).data.at==request.time;
     }
     match /matchBooks/{u}/versions/{id} {
-      allow create: if signed() && !own(u) && faVersion(u,request.resource.data,id);
+      allow create: if signed() && !own(u) && (awarded(u) ?
+        getAfter(faSource(u)).data.version==id && request.resource.data=={'at':request.time,'owned':getAfter(club(u)).data.owned,
+          'players':get(wallet(u)).data.players,'seq':get(wallet(u)).data.get('gameSeq',0)} : faVersion(u,request.resource.data,id));
     }
     match /workshops/{u}/players/{k}{
       allow create,update: if own(u) && faNow(u).op=='buy' && faNow(u).at==request.time &&
@@ -986,6 +1038,7 @@ service cloud.firestore {
           request.resource.data.level==resource.data.level+1 && request.resource.data.times==resource.data.times.concat([resource.data.at]));
     }
     match /wallets/{uid} {
+      allow update: if signed() && changes(['balance','bids']) && resource.data.get('bids',{}).get('1',{}).get('day',0)>=20810 && request.resource.data.get('bids',null)=={} && awarded(uid);
       match /stadium/{sid}{
         allow get: if own(uid);
         allow create,update: if own(uid) && request.resource.data.at==request.time && stadiumPayment(uid).sid==sid &&

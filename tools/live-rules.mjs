@@ -27,6 +27,14 @@ cut("          (sid!='s1' || old.firstKickoff", "          changes(['published'"
 cut('          (old.format==3 ? opponentAccounting', '          c.counts.diff', '          opponentAccounting(c,old,at) &&\n');
 cut('        function increment(mid)', '\n      }', '        allow get: if member();');
 cut("            (f.get('playoff',0)>0 || season.get('tableFormat'", '\n        }', "            season.get('tableFormat',1)==2;");
+// Auctions before sealed bidding have already closed. Keep release of old
+// losing holds, but retire pre-sealed client awards from the live rules.
+cut('      let first=r.token==b.token;', '    function boxRef(id)', `      return id==string(b.day) && r.token!=b.token &&
+        ('closed' in r || !b.get('sealed',false)) && c.owned==old.owned &&
+        getAfter(wallet(u)).data.bids=={} && getAfter(wallet(u)).data.balance==w.balance;
+    }
+`);
+cut(' : newBid(id,resource.data,request.resource.data) ||', '\n    }', ' : newBid(id,resource.data,request.resource.data));');
 // Compact private function symbols only. Leave field names, paths and methods intact.
 const names=new Map();
 for(const [,name] of rules.matchAll(/function (\w{5,})\(/g)){

@@ -12,7 +12,22 @@ export async function settleDue(db,now){
     await db.runTransaction(async tx=>{
       const r=(await tx.get(ref)).data();
       if(!r||r.closes>now)throw Error('FA schedule unavailable '+day);
-      if(r.closed)return;
+      if(r.closed){
+        // Devices pay the winner immediately. Clear any remaining offline holds.
+        if(r.winner){
+          const ids=new Set((await tx.get(ref.collection('sealedBids'))).docs.map(d=>d.id));
+          const leader=(await tx.get(db.doc('faLeaders/'+day))).data();
+          if(leader?.uid)ids.add(leader.uid);
+          ids.delete(r.winner);
+          const wallets=ids.size?await tx.getAll(...Array.from(ids,u=>db.doc('wallets/'+u))):[];
+          for(const wallet of wallets){
+            if(wallet.data()?.bids?.['1']?.day!==day)continue;
+            tx.update(wallet.ref,{'bids.1':FieldValue.delete()});
+            tx.update(db.doc('clubs/'+wallet.id),{faNote:{at:FieldValue.serverTimestamp(),card:r.card,message:'FA 미낙찰 · 보류 해제'}});
+          }
+        }
+        tx.set(cursor,{day});return;
+      }
       const bids=(await tx.get(ref.collection('sealedBids'))).docs.map(d=>({...d.data(),uid:d.id}));
       if(r.high){
         const leader=(await tx.get(db.doc('faLeaders/'+day))).data();

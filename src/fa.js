@@ -49,6 +49,7 @@ export function calendar(deck,first,count,random,prior=[]){
   }
   return out;
 }
+export const deviceFAFrom=20810; // 2026-12-23 KST
 export const sealedFrom=20808; // 2026-12-21 KST
 export const privatePhase=(r,t)=>r?.day>=sealedFrom && t>=r.closes-1800000 && t<r.closes;
 export const validHold=(r,h)=>h?.day===r.day && (h.sealed||h.token===r.token);

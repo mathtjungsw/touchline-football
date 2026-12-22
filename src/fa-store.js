@@ -2,7 +2,8 @@ import {doc,collection,query,where,orderBy,limit,startAfter,serverTimestamp,incr
 import {measured} from './firestore-usage.js';
 import {writeMatchProjection} from './device-settlement.js';
 import {spendable,condition} from './economy.js';
-import {privatePhase,validHold,sealedFrom,faDay,faOpen,DAY,bidCheck,left,dailyHold,lockedList} from './fa.js';
+import {settleAuction} from './fa-close.js';
+import {deviceFAFrom,faClose,privatePhase,validHold,sealedFrom,faDay,faOpen,DAY,bidCheck,left,dailyHold,lockedList} from './fa.js';
 const {runTransaction,getDocFromServer,getDocsFromServer,onSnapshot}=measured('FA');
 const check=(ok,msg='거래 상태가 바뀌었습니다. 다시 확인해 주세요.')=>{if(!ok)throw Error(msg);};
 const roundRef=(db,d)=>doc(db,'faDays',String(d));
@@ -20,7 +21,7 @@ export async function transactFA(db,u,a,now=Date.now){
     const tag=(op,id,extra={})=>({faEvent:{op,id,at:stamp},...extra});
     if(a.op==='bid'||a.op==='release'){
       const day=a.op==='release'?hold?.day:a.day;
-      if(!day)return;
+      if(!day||a.op==='release'&&hold?.day!==day)return;
       const ref=roundRef(db,day),r=await data(ref);
       check(r&&w,'포인트와 경매 일정을 확인해 주세요.');
       if(a.op==='bid'){
@@ -33,6 +34,7 @@ export async function transactFA(db,u,a,now=Date.now){
           check((hold?.token||'')===a.previous,'내 입찰액이 변경되었습니다. 다시 확인해 주세요.');
           const bid={day,amount:a.amount,token:a.requestId||token,card:r.card,sealed:true};
           tx.set(doc(ref,'sealedBids',u),{...bid,at:stamp});
+          if(day>=deviceFAFrom)tx.set(doc(db,'faBoxes',String(day)),{b:{[u]:{amount:a.amount,at:stamp,name:c.name}}},{merge:true});
           tx.update(account,{bids:{'1':bid}});
           return '비공개 입찰이 접수됐습니다.';
         }
@@ -42,10 +44,10 @@ export async function transactFA(db,u,a,now=Date.now){
         tx.update(account,{bids:{'1':bid}});
         return '최고가 '+a.amount+'P로 입찰했습니다.';
       }
-      if(validHold(r,hold)&&(day>=sealedFrom||now()<r.closes))return;
-      const win=r.token===hold.token&&!c.owned.includes(r.card);
+      if(!r.closed&&validHold(r,hold)&&(day>=sealedFrom||now()<r.closes))return;
+      const win=!r.closed&&r.token===hold.token&&!c.owned.includes(r.card);
       const owned=win?[...c.owned,r.card]:c.owned;
-      const message=win?'FA 낙찰 · '+hold.amount+'P':r.token===hold.token?'중복 보유 · 유찰 및 보류 해제':'최고가 갱신 · 입찰 보류 해제';
+      const message=win?'FA 낙찰 · '+hold.amount+'P':r.token===hold.token?'중복 보유 · 유찰 및 보류 해제':r.closed?'FA 미낙찰 · 보류 해제':'최고가 갱신 · 입찰 보류 해제';
       tx.update(account,{bids:{},balance:w.balance-(win?hold.amount:0)});
       tx.update(club,tag('release',String(day),{owned,faNote:{message,at:stamp,card:r.card}}));
       if(win)writeMatchProjection(db,tx,u,owned,w);
@@ -113,7 +115,7 @@ export async function transactFA(db,u,a,now=Date.now){
 
 export function faClient(db,uid,clock,notify,ready){
   let key='',stop,prev,reset=0,seen='',busy=false,until=0;
-  let view={};
+  let view={},settling=false,again=0,finished=0;
   const fetch=async ref=>(await getDocFromServer(ref)).data();
   async function refresh(config,club,wallet,page,bookSeq){
     const user=uid(),now=clock(),day=faDay(now),live=page==='economy',hold=dailyHold(wallet);
@@ -123,7 +125,12 @@ export function faClient(db,uid,clock,notify,ready){
       view={};seen='';
       if(next){
         const first=config.dailyFA.first;
-        const handle=(k,r)=>{if(gen===reset){view[k]=r;notify();}};
+        const handle=(k,r)=>{
+          if(gen!==reset)return;
+          view[k]=r;notify();
+          if(k==='today'&&r&&!r.closed&&clock()>=r.closes&&r.day>=deviceFAFrom)
+            queueMicrotask(()=>{if(gen===reset)void refresh(config,club,wallet,page,bookSeq);});
+        };
         const err=e=>{if(gen===reset){view.error=e.code==='resource-exhausted'?'서버 한도 대기 중':'일정을 확인하지 못했습니다.';notify();setTimeout(()=>{if(gen===reset)key='';},60000);}};
         if(day>=first){
           const ref=roundRef(db,day);
@@ -136,10 +143,26 @@ export function faClient(db,uid,clock,notify,ready){
     }
     if(!next||busy||now<until)return;
     const auction=hold?.day===day?view.today:view.previous;
+    const due=now>=faClose(day)?day:day-1;
+    const target=hold?.day>=deviceFAFrom&&hold.day<=due?hold.day:due;
+    const current=target===day?view.today:view.previous;
+    if(target>=deviceFAFrom&&target>finished&&!settling&&now>=again&&
+        (target!==day||current)&&!globalThis.document?.hidden&&globalThis.navigator?.onLine!==false){
+      if(current?.day===target&&current.closed)finished=target;
+      else{
+        settling=true;
+        void settleAuction(db,target,clock).then(r=>{
+          if(r?.closed){
+            finished=Math.max(finished,target);
+            if(user===uid()&&view.today?.day===target){view.today=r;notify();}
+          }else again=clock()+5000;
+        }).catch(()=>{again=clock()+30000;}).finally(()=>{settling=false;});
+      }
+    }
     const ids=Object.values(club.faListings||{}),signature=user+ids.join('/')+'/'+bookSeq;
     busy=true;
     try{
-      if(hold&&auction&&(!validHold(auction,hold)||(auction.day<sealedFrom&&now>=auction.closes))){
+      if(hold&&auction&&(auction.closed||!validHold(auction,hold)||(auction.day<sealedFrom&&now>=auction.closes))){
         until=now+3000;await transactFA(db,user,{op:'release'},clock);
       }
       if(signature!==seen||view.own?.some(s=>s.until<=now)){
