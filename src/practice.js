@@ -1,3 +1,6 @@
+import {duplicateSlots} from './player-identity.js';
+import {TEMP_IDS} from './reserves.js';
+import {contractLineupFor} from './economy.js';
 import {shapeName} from './grid.js';
 import {tacticalEdit,opponentAdvice,recentStyles} from './manager-advice.js';
 import {improveCard} from './training.js';
@@ -147,8 +150,10 @@ export function openPractice({root,store,state,cards,ownCard,loadDetails,openDia
       if(!selected?.lineup?.ids)throw Error('no lineup');
       await loadDetails([...selected.lineup.ids,...base.ids.filter(Boolean)]);
       if(!current(token))return;
-      opponent=selected;
+      const duplicates=duplicateSlots(selected.lineup.ids,cards);
+      opponent=duplicates.length?{...selected,...contractLineupFor(selected.lineup,selected.lineup.ids,cards,{},TEMP_IDS)}:selected;
       notice.textContent=selected.at?'상대 선발 공개 · '+dateTime(selected.at):'상대 기본 선발 기준';
+      if(duplicates.length)notice.textContent+=' · 상대 중복 선발은 임시 선수로 대체했습니다.';
       buttons.forEach(b=>b.disabled=false);preview();
     }catch{
       nearby.delete(key);
@@ -163,6 +168,7 @@ export function openPractice({root,store,state,cards,ownCard,loadDetails,openDia
     if(!opponent)return;
     reset();
     const token=task,b=alternative(),variants=which==='both'?[base,b]:[which==='A'?base:b];
+    if(variants.some(l=>duplicateSlots(l.ids,cards).length)){notice.textContent='같은 선수는 한 명만 선발할 수 있습니다.';return;}
     if(!variants.every(valid)){notice.textContent='선발 11명의 보유·계약과 위치를 먼저 확인해 주세요.';return;}
     controls.forEach(el=>el.disabled=true);q('[data-abort]').hidden=false;
     try{

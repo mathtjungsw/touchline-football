@@ -3,7 +3,8 @@ import {ratingSummary} from './match-metrics.js';
 import {MENTALITIES,PASS_STYLES,validInstructions} from './coaching.js';
 import {FORMATIONS,lineupSlots,slots,validLayout} from './formation.js';
 import {PRESETS,gridSlot,gridRoles,upgradeGrid} from './grid.js';
-import {bestAssignments,positionFit} from './player-positions.js';
+import {person,duplicateSlots,uniqueCards} from './player-identity.js';
+import {bestAssignments,positionFit,positionScore} from './player-positions.js';
 import {LIVE_MS,MATCH_SECONDS,timedKickoff} from './match-time.js';
 export {FORMATIONS,slots};
 export {LIVE_MS,MATCH_SECONDS};
@@ -38,6 +39,7 @@ export function createStarter(cards) {
 }
 
 export function defaultLineup(ids, cards, formation = '4-4-2', tactic = '균형') {
+  ids=uniqueCards(ids,cards);
   const byPosition = Object.fromEntries(POSITIONS.map(pos => [pos,ids.filter(id => cards.get(id)?.position === pos)]));
   const picks = slots(formation).map(slot => byPosition[slot.pos].shift());
   return {formation,tactic,ids:picks};
@@ -47,7 +49,7 @@ export function validateLineup(lineup, owned, cards) {
   return !!lineup && Object.hasOwn(FORMATIONS,lineup.formation) && Object.hasOwn(PASS_STYLES,lineup.tactic) &&
     (!Object.hasOwn(lineup,'mentality') || Object.hasOwn(MENTALITIES,lineup.mentality)) &&
     validLayout(lineup) && validInstructions(lineup) &&
-    Array.isArray(lineup.ids) && lineup.ids.length === 11 && new Set(lineup.ids).size === 11 &&
+    Array.isArray(lineup.ids) && lineup.ids.length === 11 && new Set(lineup.ids).size === 11 && !duplicateSlots(lineup.ids,cards).length &&
     lineup.ids.every(id => owned.includes(id) && cards.has(id)) && cards.get(lineup.ids[0]).position === 'GK' &&
     lineup.ids.slice(1).every(id => cards.get(id).position !== 'GK');
 }
@@ -63,6 +65,7 @@ export function swapStarters(lineup, first, second, cards) {
 export function autoLineup(lineup, owned, cards, locked = new Set()) {
   const formationSlots = lineupSlots(lineup);
   const candidates = [...new Set(owned)].filter(id=>cards.has(id));
+  if(duplicateSlots(candidates,cards).length)return detailedAutoLineup(lineup,candidates,cards,locked);
   const scoreOrder = (a,b)=>cards.get(b).overall-cards.get(a).overall || a.localeCompare(b);
   const ids = formationSlots.map((slot,index)=>{
     const id=lineup.ids[index];
@@ -92,15 +95,34 @@ export function autoLineup(lineup, owned, cards, locked = new Set()) {
 
 export function detailedAutoLineup(lineup,owned,cards,locked=new Set()) {
   const slots=lineupSlots(lineup);
-  const pool=[...new Set(owned)].filter(id=>cards.get(id)).sort();
+  const lookup=cards;
+  cards=new Map([...new Set(owned)].map(id=>[id,lookup.get(id)]).filter(([,card])=>card));
+  const pool=[...cards.keys()].sort();
   const ids=slots.map((slot,index)=>{
     const id=lineup.ids[index];
     return locked.has(id) && pool.includes(id) && (cards.get(id).position==='GK')===(slot.pos==='GK') ? id : null;
   });
+  const kept=new Map();
+  ids.forEach((id,i)=>{
+    if(!id)return;
+    const key=person(cards.get(id))??id,prev=kept.get(key);
+    if(prev!==undefined){
+      if(positionScore(cards.get(id),slots[i])>positionScore(cards.get(ids[prev]),slots[prev]))ids[prev]=null;
+      else {ids[i]=null;return;}
+    }
+    kept.set(key,i);
+  });
   const free=slots.flatMap((slot,index)=>ids[index] ? [] : [index]);
-  const candidates=pool.filter(id=>!ids.includes(id)).concat(free.map(()=>null));
-  const weights=free.map(index=>candidates.map(id=>{
-    if (!id) return -2e6;
+  if(!free.length)return {...lineup,ids};
+  const groups=new Map();
+  for(const id of pool){
+    const key=person(cards.get(id))??id;
+    if(kept.has(key))continue;
+    if(!groups.has(key))groups.set(key,[]);
+    groups.get(key).push(id);
+  }
+  const candidates=[...groups.values(),...free.map(()=>[])];
+  function score(index,id){
     const card=cards.get(id), slot=slots[index];
     if ((slot.pos==='GK')!==(card.position==='GK')) return -4e6;
     const fit=positionFit(card,slot);
@@ -108,9 +130,18 @@ export function detailedAutoLineup(lineup,owned,cards,locked=new Set()) {
     if(card.positions)return Math.round(card.overall*fit.factor*100)*100+Number(lineup.ids[index]===id)*5+Number(fit.factor===1);
     const primaryBonus=fit.label==='주 포지션' ? Math.floor(1200/free.length) : 0;
     return Number(fit.suitable)*2e6 + Math.round(card.overall*fit.factor*100)*12 + primaryBonus + Number(lineup.ids[index]===id);
+  }
+  const choices=free.map(index=>candidates.map(group=>{
+    let id=null,value=-2e6;
+    for(const candidate of group){
+      const next=score(index,candidate);
+      if(next>value){id=candidate;value=next;}
+    }
+    return {id,value};
   }));
+  const weights=choices.map(row=>row.map(x=>x.value));
   bestAssignments(weights).forEach((column,row)=>{
-    const id=candidates[column];
+    const id=choices[row][column].id;
     ids[free[row]]=weights[row][column]>-2e6?id:null;
   });
   return {...lineup,ids};
@@ -135,7 +166,7 @@ export function resetShape(lineup,formation,cards,locked=new Set()){
 export function editFormation(lineup, formation, owned, cards) {
   const next = defaultLineup([...new Set([...lineup.ids,...owned])],cards,formation,lineup.tactic);
   const used = new Set(next.ids.filter(Boolean));
-  const spare = owned.filter(id => !used.has(id) && cards.get(id).position !== 'GK');
+  const spare = uniqueCards([...used,...owned],cards).filter(id => !used.has(id) && cards.get(id).position !== 'GK');
   const {cells,grid,roles,...settings}=lineup;
   return {...settings,formation,ids:next.ids.map(id => id || spare.shift())};
 }

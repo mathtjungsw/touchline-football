@@ -18,7 +18,7 @@ if(korean.length!==Object.keys(koreaRatings).length||korean.some(c=>!c.previousR
 const packDetails=cardSeasons.map(data=>{
   const previous={...data,cards:data.cards.map(({previousRatings,...card})=>previousRatings?{...card,...previousRatings}:card)};
   return [data,previous].map(data=>{
-  const summaries=data.cards.map(({attributes,starts,appearances,sourceLang,sourceRevision,...card})=>card);
+  const summaries=data.cards.map(({attributes,starts,appearances,sourceLang,sourceRevision,personIndex,...card})=>card);
   const leagues=Object.fromEntries(Object.keys(data.leagues).map(league=>[league,{
     cards:summaries.filter(card=>card.league===league),
     attributes:Object.fromEntries(data.cards.filter(card=>card.league===league).map(card=>[card.id,card.attributes])),
@@ -31,7 +31,7 @@ const packDetails=cardSeasons.map(data=>{
 const embedded=(data,league)=>data.season===originalSeason && league==='ENG-PL';
 const onlineData=packDetails.map(([{data,detailVersion}])=>({...data,detailVersion,
   cards:data.cards.map(({id,league,position,starts,appearances,sourceLang,sourceRevision,...card})=>
-    embedded(data,league)?{id,league,position,...card}:{id,league,position,extraTeam:card.clubId,extraTier:card.tier,
+    embedded(data,league)?{id,league,position,...card}:{id,league,position,personIndex:card.personIndex,extraTeam:card.clubId,extraTier:card.tier,
       extraKorean:card.country==='KR'||card.scouting?.country==='KR'})}));
 const practiceData=cardSeasons.map(data=>({...data,cards:data.cards.map(({starts,appearances,sourceLang,sourceRevision,...card})=>card)}));
 const adminData=onlineData.map(({season,detailVersion,cards})=>({season,detailVersion,cards:cards.map(({id,league,position})=>({id,league,position})),clubs:[]}));
@@ -51,11 +51,11 @@ const compactCatalog=datasets=>({
         const group=[card.id.slice(0,split),card.league,card.position,card.extraTeam,card.extraTier,card.extraKorean];
         let index=groups.findIndex(g=>g.every((value,i)=>value===group[i]));
         if(index<0){index=groups.length;groups.push(group);}
-        return index.toString(36)+'.'+card.id.slice(split);
+        return index.toString(36)+'.'+(card.personIndex??0).toString(36)+'.'+card.id.slice(split);
       });
       const contents='const groups='+JSON.stringify(groups)+',full='+JSON.stringify(full)+';let next=0;'+
         'const cards='+JSON.stringify(rows.join(','))+'.split(",").map(row=>{if(row==="!")return full[next++];'+
-        'const at=row.indexOf("."),[prefix,league,position,extraTeam,extraTier,extraKorean]=groups[parseInt(row.slice(0,at),36)];return {id:prefix+row.slice(at+1),league,position,extraTeam,extraTier,extraKorean};});'+
+        'const at=row.indexOf("."),end=row.indexOf(".",at+1),[prefix,league,position,extraTeam,extraTier,extraKorean]=groups[parseInt(row.slice(0,at),36)];return {id:prefix+row.slice(end+1),personIndex:parseInt(row.slice(at+1,end),36),league,position,extraTeam,extraTier,extraKorean};});'+
         'export default {...'+JSON.stringify(header)+',cards};';
       return {contents,loader:'js'};
     });

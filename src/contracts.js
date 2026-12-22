@@ -1,3 +1,4 @@
+import {duplicateSlots} from './player-identity.js';
 import {autoLineup,validateLineup} from './game.js';
 import {DAY_MS} from './training.js';
 
@@ -21,6 +22,6 @@ export function quoteRenewal({club,id,materials,cards,protectedIds,effectiveAt,n
 export function contractLineup(club,lineup,cards,effectiveAt,kickoff) {
   const owned=club.owned.filter(id=>contractEnd(club,id,effectiveAt)>kickoff);
   const remaining=new Set(lineup.ids.filter(id=>owned.includes(id)));
-  const draft=remaining.size===11?lineup:autoLineup(lineup,owned,cards,remaining);
+  const draft=remaining.size===11&&!duplicateSlots(lineup.ids,cards).length?lineup:autoLineup(lineup,owned,cards,remaining);
   return validateLineup(draft,owned,cards)?draft:null;
 }

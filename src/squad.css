@@ -99,3 +99,7 @@
 
 #touchline .tl-renew-count{display:block;font-size:11px;line-height:1.5;white-space:nowrap;font-weight:500;color:var(--muted)}
 #touchline #tl-rating-status:empty{display:none}
+
+#touchline #tl-duplicate{flex:none;background:#412f18;color:#ffdd98;border-color:#a77838;font-size:13px;padding:6px 9px;white-space:normal;line-height:1.4}
+#touchline #tl-formation .tl-duplicate .tl-marker{outline:3px dashed #ffb33e;outline-offset:2px}
+#touchline #tl-duplicate-report{font-size:12px;line-height:1.5}

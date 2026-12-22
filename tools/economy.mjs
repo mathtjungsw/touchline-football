@@ -1,3 +1,4 @@
+import {gameSide} from '../src/device-game.js';
 import {MatchCards,TEMP_IDS} from '../src/reserves.js';
 import {finalizeDailyFA} from './daily-fa.mjs';
 import {versionFor,catchUpWallet} from './device-games.mjs';
@@ -9,7 +10,7 @@ import {carriedLineup,defaultLineup,fixtureEngine,LEGACY_ODDS,lineupPolicy,LIVE_
 import {growthAt} from '../src/training.js';
 import {fixtureCards} from '../src/game.js';
 import {compactMatchResult,runPreparedMatch} from '../src/browser-match.js';
-import {applyEconomyRequest,blankWallet,condition,contractLineupFor,madeMarket,matchPoints,missingUpgradeGains,PACK_PRICE,rebalanceUpgrade,SALE_BATCH,SALE_LIMIT,SALE_PRICE,seasonPoints,settleMarket,topUpUpgrade,walletEntry,wearContracts} from '../src/economy.js';
+import {applyEconomyRequest,blankWallet,condition,matchReplacements,madeMarket,matchPoints,missingUpgradeGains,PACK_PRICE,rebalanceUpgrade,SALE_BATCH,SALE_LIMIT,SALE_PRICE,seasonPoints,settleMarket,topUpUpgrade,walletEntry,wearContracts} from '../src/economy.js';
 
 import {regularResultUpdate} from '../src/league.js';
 
@@ -69,7 +70,7 @@ async function officialMatch(db,seasonRef,job,config,now) {
       const list=submitted.docs[0]?.data().lineup || carriedLineup(season,uid,fixture.kickoff)?.lineup ||
         defaultLineup(profile.data().startingIds||config.starterIds,cards);
       const account=wallet.data()||blankWallet();
-      const {lineup,loans}=contractLineupFor(list,owned,fixtureCards(cards,fixture.kickoff),account,fixture.kickoff>=config.balanceAt?TEMP_IDS:config.starterIds);
+      const {lineup,loans,duplicates}=gameSide(list,{owned,players:account.players},[],fixtureCards(cards,fixture.kickoff),fixture.kickoff>=config.balanceAt?TEMP_IDS:config.starterIds,season.positionVersion||1);
       const profiles=lineup.ids.filter(id=>!loans.includes(id)).map(id=>playerRef(db,uid,id));
       const staff=profiles.length && config.trainingEffectiveAt && config.trainingEffectiveAt<=fixture.kickoff ?
         await tx.getAll(...profiles) : [];
@@ -79,7 +80,7 @@ async function officialMatch(db,seasonRef,job,config,now) {
       }));
       const boosts=Object.fromEntries(lineup.ids.filter(id=>!loans.includes(id) && condition(account,id).level)
         .map(id=>[id,condition(account,id).level]));
-      return {lineup,loans,account,abilities,boosts,wallet,table,stat,owned};
+      return {lineup,loans,duplicates,account,abilities,boosts,wallet,table,stat,owned};
     }));
     const matchInput=({lineup,abilities,boosts,loans})=>({lineup,abilities,boosts,loans});
     const input=pinned || {home:matchInput(side[0]),away:matchInput(side[1]),deadline:now+10000};
@@ -92,7 +93,7 @@ async function officialMatch(db,seasonRef,job,config,now) {
     const onTime=millis(job.data().at)<fixture.kickoff+LIVE_MS;
     const broadcastAt=onTime && now<fixture.kickoff+10*60*1000 ? Math.max(now,fixture.kickoff) : fixture.kickoff;
     tx.create(resultRef,{...match,...lineupPolicy(season,fixture.kickoff),
-      broadcastAt,loans:{home:side[0].loans,away:side[1].loans},settledAt:FieldValue.serverTimestamp(),tab:'economy-worker',
+      broadcastAt,loans:matchReplacements(...side),settledAt:FieldValue.serverTimestamp(),tab:'economy-worker',
       ...(wantBrowser?{calculation:verified?'verified-browser':'worker'}:{})});
     side.forEach(team=>{
       wearContracts(team.account,team.lineup.ids,team.loans);

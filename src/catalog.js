@@ -1,3 +1,4 @@
+import {indexPeople} from './player-identity.js';
 import koreaRatings from '../data/korea-ratings.json' with {type:'json'};
 import original from '../data/players-2010-11.json' with {type:'json'};
 import season2011 from '../data/players-2011-12.json' with {type:'json'};
@@ -42,6 +43,8 @@ export const dataset={...original,
   clubs:cardSeasons.flatMap(season=>season.clubs),
   cards:cardSeasons.flatMap(season=>season.cards),
 };
+
+if(dataset.cards.every(c=>c.nameKo))indexPeople(dataset.cards);
 
 export function availableCards(config) {
   const enabled=config?.cardSeasons || [originalSeason];

@@ -1,3 +1,4 @@
+import {gameSide} from './device-game.js';
 import {MatchCards,TEMP_IDS} from './reserves.js';
 import {
   applyPack, carriedLineup, defaultLineup, ENGINE_VERSION, EXCHANGES_PER_POSITION, latestLineup, LIVE_MS, makeSeason, MILESTONES,
@@ -6,7 +7,7 @@ import {
 import {isEarnedReward,matchRewardIds,unopenedRewards} from './earned-rewards.js';
 import {quizDay,quizQuestion,quizRewardId} from './daily-quiz.js';
 import {addSeasonTitles,seasonTitleWinners} from './league.js';
-import {applyEconomyRequest,blankWallet,condition,contractLineupFor,eligibleForPoints,madeMarket,matchPoints,topUpUpgrade,SALE_BATCH,SALE_PRICE,seasonPoints,settleMarket,walletEntry,wearContracts} from './economy.js';
+import {applyEconomyRequest,blankWallet,condition,eligibleForPoints,madeMarket,matchPoints,topUpUpgrade,SALE_BATCH,SALE_PRICE,seasonPoints,settleMarket,walletEntry,wearContracts} from './economy.js';
 import {dataset as catalog} from './catalog.js';
 import {drawStarterSquad} from './starter-squad.js';
 import {cardEnhancement} from './training.js';
@@ -330,7 +331,8 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
           const matchLoans={home:[],away:[]};
           if (economy && ids.includes('local')) {
             const at=ids.indexOf('local');
-            const {lineup,loans}=contractLineupFor(lineups[at],saved.club.owned,fixtureCards(cards,fixture.kickoff),saved.wallet,TEMP_IDS);
+            const {lineup,loans,duplicates}=gameSide(lineups[at],{owned:saved.club.owned,players:saved.wallet.players},[],fixtureCards(cards,fixture.kickoff),TEMP_IDS);
+            if(duplicates.length)matchLoans.duplicates={[at===0?'home':'away']:duplicates};
             lineups[at]=lineup;matchLoans[at===0?'home':'away']=loans;
             enhancements=ids.map((id,i)=>i===at?Object.fromEntries(lineup.ids.filter(id=>!loans.includes(id) && condition(saved.wallet,id).level)
               .map(id=>[id,cardEnhancement(condition(saved.wallet,id))])):{});

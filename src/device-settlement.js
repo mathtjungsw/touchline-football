@@ -1,3 +1,4 @@
+import {matchReplacements} from './economy.js';
 import {dataset} from './catalog.js';
 import {improveCard} from './training.js';
 import {TEMP_IDS} from './reserves.js';
@@ -8,6 +9,7 @@ import {blankWallet,condition,matchPoints,walletEntry} from './economy.js';
 import {gameSide,matchReceipt} from './device-game.js';
 import {applyRecordedWear,expiryCandidates,expireCards,EXPIRY_CHUNK,stageContractWear} from './squad-contracts.js';
 import {regularResultUpdate} from './league.js';
+import {duplicateSlots} from './player-identity.js';
 import {lineupPolicy,fixtureCards} from './game.js';
 import {runPreparedMatch} from './browser-match.js';
 import {contributions} from './player-leaders.js';
@@ -109,7 +111,7 @@ async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLi
       for(const row of rows.docs)applyRecordedWear(wallet,row.data(),owned);
       if(key)writeLocal(key,{version,seq,players:wallet.players});
     }
-    const canUseLineup=lineup.ids.every(id=>snapshot.owned.includes(id) && condition(wallet,id).remaining>0);
+    const canUseLineup=!duplicateSlots(lineup.ids,cards).length&&lineup.ids.every(id=>snapshot.owned.includes(id) && condition(wallet,id).remaining>0);
     await loadDetails(canUseLineup?lineup.ids:[...snapshot.owned,...starters]);
     const side=gameSide(lineup,{owned:snapshot.owned,players:wallet.players},[],fixtureCards(cards,fixture.kickoff),active.balanceVersion===2?TEMP_IDS:starters,active.positionVersion||1);
     const ids=side.lineup.ids.join(',');
@@ -139,7 +141,7 @@ async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLi
     if([home,away].some((b,i)=>(b.data()?.seq||0)!==prepared[i].seq))return false;
     const broadcastAt=observed<fixture.kickoff+120000 && at<fixture.kickoff+600000 ? Math.max(at,fixture.kickoff) : fixture.kickoff;
     const match={...calculated,ratingPolicy:2,...lineupPolicy(s,fixture.kickoff),tab,broadcastAt,settledAt:serverTimestamp(),device:1,
-      generation:lease.generation,versions:prepared.map(p=>p.version),loans:{home:input.home.loans,away:input.away.loans},
+      generation:lease.generation,versions:prepared.map(p=>p.version),loans:matchReplacements(input.home,input.away),
       sequence:prepared.map(p=>p.seq+1)};
     const stats=contributions(match);
     const seats=s.circuit?(await tx.get(doc(db,'grounds',fixture.home))).data():null;

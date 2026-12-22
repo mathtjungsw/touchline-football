@@ -1,3 +1,4 @@
+import {duplicateSlots} from './player-identity.js';
 import {detailedAutoLineup,LIVE_MS,packFor,randomFrom} from './game.js';
 import {matchWinner} from './league.js';
 import {cardEnhancement,improveCard,upgradedAttributes} from './training.js';
@@ -129,6 +130,11 @@ export function seasonPoints(season,result,uid) {
     (winner===uid ? 5 : result && (result.home===uid || result.away===uid) ? 3 : 0);
 }
 
+export function matchReplacements(home,away){
+  const data={home:home.loans,away:away.loans};
+  if(home.duplicates?.length||away.duplicates?.length)data.duplicates={home:home.duplicates||[],away:away.duplicates||[]};
+  return data;
+}
 export function contractLineupFor(lineup,owned,cards,wallet,starterIds) {
   const active=owned.filter(id=>condition(wallet,id).remaining>0);
   const keep=new Set(lineup.ids.filter(id=>active.includes(id)));
@@ -137,7 +143,8 @@ export function contractLineupFor(lineup,owned,cards,wallet,starterIds) {
     current=detailedAutoLineup(current,[...active,...starterIds],cards,new Set(current.ids.filter(Boolean)));
   }
   if (current.ids.some(id=>!id)) throw new Error('대체 선수까지 포함해 선발을 구성할 수 없습니다.');
-  return {lineup:current,loans:current.ids.filter(id=>!active.includes(id))};
+  const duplicates=[...new Set(duplicateSlots(lineup.ids,cards).flat())].filter(i=>current.ids[i]!==lineup.ids[i]);
+  return {lineup:current,loans:current.ids.filter(id=>!active.includes(id)),duplicates};
 }
 
 export function wearContracts(wallet,ids,loans) {

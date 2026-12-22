@@ -1,3 +1,4 @@
+import {duplicateSlots,person} from './player-identity.js';
 import {shapeName} from './grid.js';
 import {lineupSlots} from './formation.js';
 import {teamInstructions} from './coaching.js';
@@ -22,11 +23,15 @@ export function changes(before,after,directional=true){
 export function presetLineup(lineup,current,available,locked,cards,fill){
   const draft=structuredClone(lineup),kept=new Set();
   if(!Array.isArray(draft.ids)||draft.ids.length!==11)throw Error('전술 선발이 올바르지 않습니다.');
+  const pinned=new Set(current.ids.filter(k=>locked.has(k)&&available.includes(k)).map(k=>person(cards.get(k))));
+  const seen=new Set();
   draft.ids=draft.ids.map((id,i)=>{
     const pick=locked.has(current.ids[i])?current.ids[i]:locked.has(id)?null:id;
     if(!pick||!available.includes(pick)||kept.has(pick)||!cards.has(pick)||
       (cards.get(pick).position==='GK')!==(i===0))return null;
-    kept.add(pick);return pick;
+    const key=person(cards.get(pick))??pick;
+    if(seen.has(key)||pinned.has(key)&&!locked.has(pick))return null;
+    seen.add(key);kept.add(pick);return pick;
   });
   return fill&&draft.ids.includes(null)?detailedAutoLineup(draft,available,cards,kept):draft;
 }
@@ -60,6 +65,7 @@ export function managerDesk({root,store,state,cards,ownCard,openDialog,closeDial
   function showPreview(i,fill){
     const row=slots()[i];if(!row)return menu();
     const available=state.club.owned.filter(id=>condition(state.economy?.wallet,id).remaining>0);
+    if(duplicateSlots(state.draft.ids.map(id=>locked().has(id)?id:null),cards).length)return menu('같은 선수 한 명만 고정해 주세요.');
     const next=presetLineup(row.lineup,state.draft,available,locked(),{get:ownCard,has:id=>cards.has(id)},fill);
     if(state.season?.tacticalVersion!==2&&next.instructions)delete next.instructions.direction;
     const {players,edits}=changes(state.draft,next);
@@ -67,7 +73,7 @@ export function managerDesk({root,store,state,cards,ownCard,openDialog,closeDial
     const missing=next.ids.filter(id=>!id).length;
     preview={lineup:next,scope:scope()};
     openDialog(escape(row.name)+' · 미리보기',(conflicts?'<p>고정 선수 '+conflicts+'명을 우선 배치했습니다.</p>':'')+'<p>'+escape(shapeName(next)+' · '+next.tactic)+' · 선수 '+players+'자리 · 전술 '+edits+'건 변경</p>'+
-      '<p class="tl-quiet">현재 고정 선수와 자리를 우선합니다. 보유·계약 조건이 맞지 않으면 빈 자리로 표시합니다.</p>'+
+      '<p class="tl-quiet">현재 고정 선수와 자리를 우선합니다. 중복 선수와 보유·계약 조건이 맞지 않는 선수는 빈 자리로 표시합니다.</p>'+
       '<ol class="tl-presets-list">'+lineupSlots(next).map((slot,j)=>'<li>'+(slot.detail||slot.pos)+'　'+escape(cards.get(next.ids[j])?.nameKo||'빈 자리')+
       (locked().has(next.ids[j])?' · 고정':next.ids[j]!==state.draft.ids[j]?' · 변경':'')+'</li>').join('')+'</ol>'+
       '<div class="tl-desk-buttons">'+button('menu','목록')+(missing?button('fill','빈 '+missing+'자리 추천',i,'tl-primary'):button('apply','편집에 적용',i,'tl-primary'))+'</div>');
@@ -141,6 +147,7 @@ export function managerDesk({root,store,state,cards,ownCard,openDialog,closeDial
       case 'watch':closeDialog();openFixture(el.dataset.slot);return;
       case 'menu':return menu();
       case 'save':{
+        if(duplicateSlots(state.draft.ids,cards).length)return menu('같은 선수는 시즌이 달라도 한 명만 선발할 수 있습니다.');
         if(!validateLineup(state.draft,state.club.owned,cards))return menu('선발 11명을 먼저 채워 주세요.');
         const name=q('#tl-preset-'+i).value.trim().slice(0,16)||'전술 '+(i+1);
         if(rows[i]&&!confirm('기존 전술을 현재 편집안으로 바꿀까요?'))return;

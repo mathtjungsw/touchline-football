@@ -97,6 +97,7 @@
               </div>
               <div id="tl-tactic-effect" class="tl-tactic-effect" aria-live="polite"></div>
             </section>
+            <button type="button" class="tl-btn" id="tl-duplicate" data-action="duplicate-preview" hidden></button>
             <div class="tl-pitch tl-formation" id="tl-formation" role="group" aria-label="선발 선수 배치">
               <span class="tl-direction" aria-hidden="true">↑ 공격 방향</span>
               <div class="tl-fieldlines" aria-hidden="true"><div class="tl-midline"></div><div class="tl-circle"></div><div class="tl-box top"><div class="tl-goalbox"></div></div><div class="tl-box bottom"><div class="tl-goalbox"></div></div></div>
@@ -321,7 +322,7 @@
       </section>
       <section data-page="match" hidden>
         <div class="tl-pagehead">
-          <div><p class="tl-context" id="tl-match-context"></p><h1>경기실</h1><small id="tl-gate"></small></div>
+          <div><p class="tl-context" id="tl-match-context"></p><h1>경기실</h1><small id="tl-gate"></small><div id="tl-duplicate-report" class="tl-quiet" hidden></div></div>
           <button class="tl-btn" type="button" data-view="league">경기 일정</button>
         </div>
         <div id="tl-match-empty" class="tl-panel tl-empty" hidden></div>

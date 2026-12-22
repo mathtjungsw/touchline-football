@@ -204,3 +204,40 @@ test('멀티 주 포지션, 좌우 구분, 기존 경기와 새 경기 버전',(
   assert.equal(run(2).positionVersion,2);
   assert.notEqual(run(2).moves,run(1).moves);
 });
+
+import {duplicateSlots,indexPeople,person} from '../src/player-identity.js';
+import {autoLineup,validateLineup} from '../src/game.js';
+import {gameSide} from '../src/device-game.js';
+test('한글 이름과 식별자를 함께 판정하고 누락값은 서로 구별한다',()=>{
+  const group=[{nameKo:'가 · 나',sourceQid:'Q1'},{nameKo:'가나',sourceQid:'Q2'},{nameKo:'별칭',sourceQid:'Q2'},{nameKo:'가나다'},{},{}];
+  indexPeople(group);
+  assert.equal(new Set(group.map(person)).size,4);
+  assert.equal(person(group[0]),person(group[2]));
+  assert.equal(dataset.cards.every(c=>Number.isInteger(c.personIndex)),true);
+});
+test('손흥민 시즌 중복은 선발과 전술에서 제외하고 원본 명단을 보존한다',()=>{
+  const cards=new MatchCards(dataset.cards.map(c=>[c.id,c])),starter=createStarter(dataset.cards);
+  const a='euro-2010-11-p2401',b='euro-2011-12-q439722',owned=[...starter,a,b];
+  const team=defaultLineup(starter,cards);
+  team.ids.splice(9,2,a,b);
+  const copy=structuredClone(team);
+  assert.deepEqual(duplicateSlots(team.ids,cards),[[9,10]]);
+  assert.ok(!validateLineup(team,owned,cards));
+  for(const choose of [autoLineup,detailedAutoLineup]){
+    const next=choose(team,owned,cards,new Set([b]));
+    assert.equal(next.ids[10],b);
+    assert.ok(!next.ids.includes(a)&&validateLineup(next,owned,cards));
+    assert.deepEqual(next,choose(team,owned.toReversed(),cards,new Set([b])));
+  }
+  assert.equal(presetLineup(team,team,owned,new Set([b]),cards,false).ids[9],null);
+  assert.ok(validateLineup(presetLineup(team,team,owned,new Set([b]),cards,true),owned,cards));
+  const side=gameSide(team,{owned,players:{}},[],cards,TEMP_IDS);
+  assert.ok(validateLineup(side.lineup,owned,cards));
+  assert.equal(side.duplicates.length,1);
+  assert.equal(side.loans.length,0);
+  const short=contractLineupFor(team,team.ids,cards,{players:{[team.ids[0]]:{remaining:0}}},TEMP_IDS);
+  assert.equal(short.loans.length,2);
+  assert.ok(short.lineup.ids[0].startsWith('loan-GK'));
+  assert.deepEqual(duplicateSlots(short.lineup.ids,cards),[]);
+  assert.deepEqual(team,copy);
+});
