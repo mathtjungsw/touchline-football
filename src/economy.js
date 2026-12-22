@@ -255,6 +255,9 @@ export function applyEconomyRequest({request,club,wallet,cards,deck,market,now,r
     return {message:'계약을 '+games+'경기 연장했습니다.',attributes:improved.attributes};
   }
   if (kind==='upgrade') {
+    if(request.auto&&(request.confirmed!==false||request.failures!==state.failures||
+        state.failures>=Math.min(4,FAILURE_LIMIT[card.tier]-1)||state.remaining<=0||club.faListings?.[key]))
+      throw Error('선수 상태와 자동 강화 중단 기준을 확인해 주세요.');
     if (state.level>=UPGRADE_COST.length) throw new Error('최대 강화 단계입니다.');
     if (protectedIds.includes(key)) throw new Error('선발 또는 훈련에서 제외한 뒤 강화해 주세요.');
     const destroyedNext=state.failures+1>=FAILURE_LIMIT[card.tier];

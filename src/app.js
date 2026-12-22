@@ -199,6 +199,7 @@ async function perform(fn) {
   } finally { state.busy=false; }
 }
 function show(page) {
+  if(page!==state.page)economyView.stopAuto();
   const previous=state.page;
   if(previous==='roster'&&page!==previous)memory.leave();
   if (previous!==page) phone.beforePage();
@@ -1857,6 +1858,7 @@ function openDialog(title,html) {
   clubView.refreshDialog();
 }
 function closeDialog() {
+  economyView.stopAuto();
   faView.closed();
   if (!q('#tl-overlay').hidden) phone.dialogClosed();
   q('#tl-overlay').hidden=true;

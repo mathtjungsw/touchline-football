@@ -350,6 +350,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     if(!uid || !profile || !seasonId || !config?.browserUpgrades || !config.deviceGames)return;
     const key=upgradeKey();
     let intent=readLocal(key);
+    if(action?.auto&&(intent||upgradeWork?.uid===uid||globalThis.navigator?.onLine===false))throw Error('연결 상태와 이전 강화 결과를 확인해 주세요.');
     if(action && intent && intent.key!==action.key)throw Error('처리 중인 강화를 먼저 확인해 주세요.');
     if(upgradeWork?.uid===uid)return upgradeWork.promise;
     if(!intent && !action)return;
@@ -385,6 +386,11 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       try{
         // A confirmed receipt takes precedence over credits, player availability and season changes.
         if(restoring)receipt=await readReceipt();
+        if(restoring&&intent.auto&&!receipt&&isCurrent()){
+          clear();
+          upgradeStatus='자동 강화가 중지됐습니다. 저장된 새 결과가 없어 추가 시도하지 않았습니다.';
+          return upgradeStatus;
+        }
         if(!isCurrent())return;
         if(!receipt){
           if((intent.reset||'')!==reset)throw Object.assign(Error('이전 선수단의 강화 요청입니다. 현재 선수를 다시 확인해 주세요.'),{upgradeRejected:true});
@@ -400,6 +406,10 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
           if(!isCurrent())return;
           receipt=result.receipt;
           if(!receipt){
+            if(intent.auto&&!result.uncertain){
+              clear();upgradeStatus='거래 또는 경기 정산 중이라 자동 강화를 중지했습니다.';
+              return upgradeStatus;
+            }
             upgradeStatus=result.waiting;
             upgradePause={id:intent.id,until:performance.now()+(result.uncertain?30000:4000)};
             if(!result.uncertain)upgradeRetry=setTimeout(()=>{if(readLocal(key)?.id===intent.id)recoverUpgrade();},6000);
@@ -1146,6 +1156,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     async economyAction(action) {
       if(action.kind==='pack' && config?.packsPaused)throw Error('카드팩 구매가 일시 중지되었습니다.');
       if (season?.engine!==POSITION_ENGINE_VERSION) throw new Error('구단 포인트 기능은 새 시즌부터 이용할 수 있습니다.');
+      if(action.auto&&(!config?.browserUpgrades||!config.deviceGames))throw Error('자동 강화를 사용할 수 없습니다.');
       if(action.kind==='upgrade' && config?.browserUpgrades && config.deviceGames)return upgrade(action);
       if(action.kind==='renew' && config?.deviceGames){
         // An older cached setting must not send another renewal to the scheduled worker.

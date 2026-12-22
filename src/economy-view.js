@@ -1,3 +1,4 @@
+import {autoLimit,stopReason,maxSpend,runAutoUpgrade} from './auto-upgrade.js';
 import {positionText,matchesPosition} from './player-positions.js';
 import {condition,CONTRACT_STEP,contractCost,contractQuote,nextContractCost,nextPrice,FAILURE_LIMIT,heldPoints,PACK_PRICE,SALE_LIMIT,SALE_PRICE,spendable,UPGRADE_CHANCE,UPGRADE_COST,UPGRADE_SKILLS} from './economy.js';
 import {watchPortraits} from './portraits.js';
@@ -173,6 +174,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     watchPortraits(q('#tl-money'));
   }
   function reset() {
+    stopAuto();
     past=pastKey=pendingAccount=proposal=lastTrade=visibleScope=selectionSource=undefined;
     older=[];historyLimit=12;fullyLoaded=false;
     selected.clear();receipts.clear();histories.clear();
@@ -368,6 +370,85 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     openDialog(title,body+'<div class="tl-chips">'+button('commit',label,'',true)+
       button('back','닫기')+'</div>');
   }
+  let auto,autoPreview;
+  function stopAuto(){
+    if(!auto)return;
+    auto.stop=true;
+    const b=q('[data-action="money-auto-stop"]');
+    if(b){b.disabled=true;b.textContent='중지 중 · 결과 확인';}
+  }
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)stopAuto();});
+  window.addEventListener('pagehide',stopAuto);
+  window.addEventListener('offline',stopAuto);
+  function autoState(id){
+    if(!money()||!state.club?.owned.includes(id))return null;
+    const card=ownCard(id),p=condition(wallet(),id);
+    const blocked=money().walletLoaded===false||state.cachedProfile?'선수 정보 확인 중':
+      money().upgradePending||money().upgrading?'이전 강화 결과 확인 필요':
+      money().pendingWear||money().request?.status==='pending'||money().renewalPending||money().selling?'거래 또는 경기 정산 중':
+      p.remaining<=0?'계약 만료':state.club.faListings?.[id]?'이적시장 등록 중':
+      protectedIds(false).includes(id)?'훈련 중':
+      !card.attributes?'능력치 확인 중':Object.values(card.attributes).every(n=>n>=20)?'모든 능력치 상한 도달':
+      navigator.onLine===false&&store.online?'연결 확인 필요':'';
+    return {level:p.level,failures:p.failures,tier:card.tier,available:spendable(wallet()),blocked};
+  }
+  function autoPanel(id){
+    const s=autoState(id);
+    if(!s)return '';
+    autoPreview={id,...s};
+    const reason=stopReason(s);
+    return '<div class="tl-auto-box"><strong>자동 강화 · 누적 실패 '+s.failures+'/'+autoLimit(s.tier)+'회</strong>'+
+      '<small>5강 또는 실패 '+autoLimit(s.tier)+'회에서 중단 · '+FAILURE_LIMIT[s.tier]+'회 실패 시 소멸</small>'+
+      (reason?'<p>'+escape(reason)+'</p>':'<p>사용 가능 '+points(s.available)+' · 최대 '+points(maxSpend(s))+' 사용</p>')+
+      button('auto-start','자동 강화 시작',id,true,!!reason||!!auto)+'</div>';
+  }
+  async function startAuto(id){
+    if(auto||!state.club?.owned.includes(id))return;
+    const start=autoState(id);
+    if(!start||stopReason(start)||autoPreview?.id!==id||start.level!==autoPreview.level||
+       start.failures!==autoPreview.failures||start.tier!==autoPreview.tier||maxSpend(start)>maxSpend(autoPreview)){
+      await cardDialog(id);return;
+    }
+    const title=escape(cards.get(id).nameKo)+' · '+escape(seasonLabel(cardSeason(cards.get(id))));
+    const task={stop:false,user:owner(),season:state.season?.id};
+    auto=task;proposal=undefined;
+    openDialog(title,'<section class="tl-auto-box">'+button('auto-stop','자동 강화 중지')+
+      '<div id="tl-auto-status" role="status"></div></section>');
+    const node=q('#tl-auto-status');
+    const current=()=>task.user===owner()&&task.season===state.season?.id&&node.isConnected&&!q('#tl-overlay').hidden;
+    const cancelled=()=>task.stop||document.hidden||!current();
+    const progress=(run,done=false)=>{
+      const gains=Object.entries(run.gains).map(([k,v])=>escape(ratingLabels[k]||k)+' +'+v);
+      return '<h3>'+(done?'자동 강화 종료':run.level+'강 → '+(run.level+1)+'강 도전 · '+UPGRADE_CHANCE[run.level]+'%')+'</h3>'+
+        (done?'<strong>'+escape(run.reason)+'</strong><p>'+start.level+'강 → '+run.level+'강</p>':'')+
+        '<p>총 '+run.rows.length+'회 · 성공 '+run.success+'회 · 실패 '+(run.rows.length-run.success)+'회</p>'+
+        '<p>누적 실패 '+run.failures+'/'+autoLimit(start.tier)+'회 · '+points(run.spent)+' 사용</p>'+
+        '<p>사용 가능 '+points(run.available)+'</p>'+
+        (gains.length?'<p class="tl-quiet">'+gains.join(' · ')+'</p>':'')+
+        run.rows.map(r=>'<small>'+r.level+'강 → '+(r.level+1)+'강 '+(r.outcome==='success'?'성공':'실패')+'　−'+points(-r.delta)+'</small>').join('');
+    };
+    try{
+      const run=await runAutoUpgrade({id,start,read:()=>autoState(id),cancelled,
+        render:r=>{node.innerHTML=progress(r);},
+        attempt:async action=>{
+          const row=await store.economyAction(action);
+          if(row?.outcome&&owner()===task.user){receipts.set(row.id,row);histories.delete(id);}
+          return row;
+        },
+        wait:async run=>{
+          for(let i=0;i<30&&!cancelled();i++){
+            await new Promise(resolve=>setTimeout(resolve,i?100:350));
+            if(cancelled())return;
+            const s=autoState(id);
+            if(!s||s.level===run.level&&s.failures===run.failures&&s.available===run.available)return;
+          }
+        }
+      });
+      if(current())openDialog(title,'<section class="tl-auto-box">'+progress(run,true)+
+        (money()?.upgradePending?button('resume-upgrade','강화 결과 확인'):'')+
+        button('card','선수 상세 보기',id,true)+'</section>');
+    }finally{if(auto===task)auto=null;}
+  }
   async function cardDialog(id,focus='') {
     const account=owner();
     await loadDetails([id]);
@@ -404,6 +485,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
         (training?'<p class="tl-quiet">훈련을 완료하거나 취소하면 강화할 수 있습니다.</p>':'')+
         (remainingPoints<upgradeCost?'<p class="tl-quiet">강화에 필요한 포인트가 부족합니다.</p>':'')+
         (money().upgradePending?button('resume-upgrade','강화 결과 확인'):'')+
+        autoPanel(id)+
         (endangered?'<p class="tl-warning">다음 실패 시 카드가 소멸합니다.'+(prev?' 선발도 교체됩니다.':'')+'</p>':'')+'</div>':'<p>최대 강화에 도달했습니다.</p>')+'</div>'+
       (unavailable?'<p class="tl-quiet">'+unavailable+'</p>':'')+'<p class="tl-quiet" id="tl-invested">강화 이력을 확인합니다.</p>'+button('history','이 선수의 강화 이력',id));
     if(focus)q('#tl-dialog [data-action="money-'+focus+'"]:not(:disabled)')?.focus({preventScroll:true});
@@ -492,7 +574,10 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
   }
   function click(action,id) {
     if (!money()) return;
+    if(action==='auto-stop'){stopAuto();return;}
+    if(auto)return;
     switch (action) {
+      case 'auto-start':void perform(()=>startAuto(id));break;
       case 'sale': showSale(); break;
       case 'resume-sale': store.resumeDirectSale?.(); break;
       case 'review-remaining': void perform(reviewRemaining); break;
@@ -589,5 +674,5 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
       saleTotal();
     }
   }
-  return {draw,reset,click,input,allowedSales,showSale,budgetLabel,renewals,syncTrade,submit:()=>proposal && send({...proposal,amount:q('#tl-bid-amount').valueAsNumber})};
+  return {draw,reset,stopAuto,click,input,allowedSales,showSale,budgetLabel,renewals,syncTrade,submit:()=>proposal && send({...proposal,amount:q('#tl-bid-amount').valueAsNumber})};
 }

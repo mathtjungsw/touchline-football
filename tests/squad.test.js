@@ -257,3 +257,33 @@ test('detail loading deduplicates and waits for network, then retries twice',asy
   assert.ok(loads.failed());loads.retry();await Promise.resolve();
   assert.equal(calls,4);assert.equal(redraws,2);assert.ok(!loads.failed());
 });
+import {runAutoUpgrade,autoLimit,stopReason,maxSpend} from '../src/auto-upgrade.js';
+
+test('auto upgrades protect each tier, carry failures and stop at the quoted budget',async()=>{
+  const base={tier:'S',level:0,failures:0,available:500};
+  assert.equal(maxSpend(base),367);
+  for(const [tier,cap] of Object.entries({S:4,A:3,B:2,C:1})){
+    assert.equal(autoLimit(tier),cap);
+    assert.equal(maxSpend({...base,tier,failures:cap}),0);
+  }
+  async function play(initial,results){
+    let state={...base,...initial},i=0;
+    const run=await runAutoUpgrade({start:state,id:'a',read:()=>state,render:()=>{},wait:()=>{},cancelled:()=>false,
+      attempt:async action=>{
+        const {level,failures}=state,outcome=results[i++],delta=-[12,20,30,45,65][level];
+        if(!outcome)return 'pending';
+        state={...state,available:state.available+delta,level:level+(outcome==='success'),failures:failures+(outcome==='failure')};
+        return {id:String(i),level,failures,delta,available:state.available,outcome,card:action.key};
+      }});
+    assert.equal(i,results.length);
+    return run;
+  }
+  const r=await play({level:2,failures:3},['success','failure']);
+  assert.equal(r.spent,75);
+  assert.equal(r.failures,4);
+  assert.equal((await play({available:12},['success'])).spent,12);
+  assert.equal((await play({available:11},[])).spent,0);
+  assert.equal((await play({},[null])).reason,'pending');
+  assert.ok(stopReason({...base,level:5}));
+  assert.equal((await play({},[...Array(4).fill('success'),...Array(4).fill('failure')])).spent,367);
+});

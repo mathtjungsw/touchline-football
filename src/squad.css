@@ -103,3 +103,10 @@
 #touchline #tl-duplicate{flex:none;background:#412f18;color:#ffdd98;border-color:#a77838;font-size:13px;padding:6px 9px;white-space:normal;line-height:1.4}
 #touchline #tl-formation .tl-duplicate .tl-marker{outline:3px dashed #ffb33e;outline-offset:2px}
 #touchline #tl-duplicate-report{font-size:12px;line-height:1.5}
+
+#touchline .tl-auto-box{display:grid;gap:8px;border:1px solid #52724c;border-radius:12px;background:#17291f;color:#ecf6e7;padding:12px;margin:10px 0;line-height:1.5;overflow-wrap:anywhere}
+#touchline .tl-auto-box :is(h3,p){margin:0;font-size:14px}
+#touchline .tl-auto-box strong{color:#c3f795}
+#touchline .tl-auto-box small{display:block;font-size:12px}
+#touchline .tl-auto-box button{width:100%;min-height:44px}
+#touchline #tl-auto-status{display:grid;gap:5px}

@@ -328,7 +328,7 @@ test('random upgrades rebalance existing cards once and save exactly the selecte
     assert.equal(migrated.legacyLevel,0);
     assert.equal(Object.values(migrated.upgradeGains).reduce((count,value)=>count+value,0),3);
     assert.equal((await activateRandomUpgrades(admin)).alreadyActive,true);
-    const options={uid,seasonId,intent:{kind:'upgrade',id:crypto.randomUUID(),key,amount:1,failures:0,confirmed:false,roll:0},
+    const options={uid,seasonId,intent:{kind:'upgrade',auto:true,id:crypto.randomUUID(),key,amount:1,failures:0,confirmed:false,roll:0},
       cards,clock:Date.now,randomUpgrade:true};
     await assertFails(settleDeviceUpgrade(web,{...options,randomUpgrade:false}));
     const [first,repeated]=await Promise.all([settleDeviceUpgrade(web,options),settleDeviceUpgrade(web,options)]);
