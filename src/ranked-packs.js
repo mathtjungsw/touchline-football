@@ -1,7 +1,7 @@
 import {doc,serverTimestamp} from 'firebase/firestore';
 import {measured} from './firestore-usage.js';
 const {getDocFromServer,runTransaction}=measured('ranked-packs');
-import {applyPack} from './game.js';
+import {unpackCards} from './game.js';
 import {packCredit} from './squad-rewards.js';
 import {writeMatchProjection,withProjectionWallet} from './device-settlement.js';
 
@@ -17,15 +17,15 @@ export async function openRankedPack(db,{uid,id,draw,deviceGames,walletHint,isCu
       if(!profile || !isCurrent())throw Error('구단이 변경됐습니다.');
       if(profile.pendingPack)throw Error('열고 있는 팩을 먼저 확인해 주세요.');
       selection??=await draw();
-      const {owned,duplicates}=applyPack(profile.owned,selection);
+      const {owned,duplicates,fresh}=unpackCards(profile.owned,selection);
       const changed=deviceGames && owned.length!==profile.owned.length;
       const wallet=changed ? hint??(await tx.get(doc(db,'wallets',uid))).data() : null;
       if(!isCurrent())throw Error('구단이 변경됐습니다.');
-      if(changed)writeMatchProjection(db,tx,uid,owned,wallet);
+      const version=changed?writeMatchProjection(db,tx,uid,owned,wallet):null;
       tx.set(receipt,{cards:selection,at:serverTimestamp()});
       const {fields,bonus}=packCredit(profile,selection,duplicates);
       tx.update(club,{owned,...fields,lastRankedPack:id,receiptIds:[...profile.receiptIds,id]});
-      return {cards:selection,duplicates,...(bonus?{bonus}:{})};
+      return {cards:selection,duplicates,fresh,version,...(bonus?{bonus}:{})};
     }));
   }catch(error){
     if(error.code==='permission-denied'){

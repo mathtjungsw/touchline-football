@@ -14,7 +14,7 @@ import {addDoc,collection,connectFirestoreEmulator,doc,documentId,initializeFire
 import {measured,watchRecovery} from './firestore-usage.js';
 const {getDocFromServer,getDocsFromServer,onSnapshot,runTransaction,setDoc,updateDoc}=measured('online');
 import {
-  applyPack,carriedLineup,defaultLineup,expandedEngine,fixtureEngine,LEGACY_ENGINE_VERSION,lineupPolicy,matchState,nextMatchSlot,ONLINE_ROUNDS,planOnlineRound,POSITION_ENGINE_VERSION,roundKickoff,simulateMatch,validateLineup,packFor,ODDS,LEGACY_ODDS,
+  unpackCards,carriedLineup,defaultLineup,expandedEngine,fixtureEngine,LEGACY_ENGINE_VERSION,lineupPolicy,matchState,nextMatchSlot,ONLINE_ROUNDS,planOnlineRound,POSITION_ENGINE_VERSION,roundKickoff,simulateMatch,validateLineup,packFor,ODDS,LEGACY_ODDS,
 } from './game.js';
 import {LEGACY_FORMATIONS} from './formation.js';
 import {decemberPreparationAt,decemberUpgrade,needsDecemberUpgrade,regularResultUpdate,nextSeasonOpening,seasonCompletedAt,advancePlayoff,phaseDue,planRegularRound,previewRegularSchedule,playoffResult,regularGameResumeAt,regularSlot,roundDrawTime,seasonMembers} from './league.js';
@@ -1091,12 +1091,12 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       if(activeUid()!==uid)throw new Error('구단이 변경되었습니다.');
       if (snap.receiptIds.includes(id)) return {cards:pack.cards,alreadyRedeemed:true};
       if (snap.pendingPack!==deckId || (snap.pendingReward || snap.pendingPack)!==id) throw new Error('팩 개봉 상태가 바뀌었습니다.');
-      const {owned,duplicates} = applyPack(snap.owned,pack.cards);
-      if(config?.deviceGames && owned.length!==snap.owned.length) writeMatchProjection(db,tx,uid,owned,wallet??(await tx.get(doc(db,'wallets',uid))).data());
+      const {owned,duplicates,fresh} = unpackCards(snap.owned,pack.cards);
+      const version=config?.deviceGames && owned.length!==snap.owned.length && writeMatchProjection(db,tx,uid,owned,wallet??(await tx.get(doc(db,'wallets',uid))).data());
       const {fields,bonus}=packCredit(snap,pack.cards,duplicates,!id.startsWith('p-')&&!CHOICES.includes(id));
       tx.update(profileRef,{owned,...fields,pendingPack:'',receiptIds:[...snap.receiptIds,id],
         ...(earned?{pendingReward:'',rewardOpened:pack.sequence,...(snap.earnedThrough-pack.sequence<=4?{rewardStockLow:true}:{})}:{})});
-      return {cards:pack.cards,duplicates,bonus};
+      return {cards:pack.cards,duplicates,bonus,fresh,version};
     }));
   }
   return {
@@ -1187,11 +1187,17 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       }
       const path=doc(db,'economyRequests',activeUid());
       const direct=action.kind==='sell' && config?.browserSales===true;
-      const request={id:crypto.randomUUID(),kind:action.kind,key:action.key||'',keys:direct?saleOrder(action.keys||[]):action.keys||[],
+      const sale=action.packSale;
+      if(sale&&(!direct||!sale.version||sale.uid!==activeUid()))throw Error('자동 판매 보류');
+      const request={id:sale?.id||crypto.randomUUID(),kind:action.kind,key:action.key||'',keys:direct?saleOrder(action.keys||[]):action.keys||[],
         amount:action.amount||0,confirmed:!!action.confirmed,market:action.market||'',at:serverTimestamp(),status:'pending',
         ...(direct ? {route:'direct',processed:0,awarded:0,receipt:''} : {})};
       await timeout(runTransaction(db,async tx=>{
         if ((await tx.get(path)).data()?.status==='pending') throw new Error('처리 중인 거래가 있습니다.');
+        if(sale){
+          const current=await tx.get(doc(db,'matchBooks',sale.uid,'source','current'));
+          if(activeUid()!==sale.uid||current.data()?.version!==sale.version)throw Error('선수단 변경으로 자동 판매 보류');
+        }
         tx.set(path,request);
       }));
       if (direct) resumeDirectSale(request);

@@ -1,7 +1,7 @@
 import {gameSide} from './device-game.js';
 import {MatchCards,TEMP_IDS} from './reserves.js';
 import {
-  applyPack, carriedLineup, defaultLineup, ENGINE_VERSION, EXCHANGES_PER_POSITION, latestLineup, LIVE_MS, makeSeason, MILESTONES,
+  unpackCards, carriedLineup, defaultLineup, ENGINE_VERSION, EXCHANGES_PER_POSITION, latestLineup, LIVE_MS, makeSeason, MILESTONES,
   packFor, POSITIONS, randomFrom, seasonFinished, standings, simulateMatch, fixtureCards, validateLineup
 } from './game.js';
 import {isEarnedReward,matchRewardIds,unopenedRewards} from './earned-rewards.js';
@@ -244,6 +244,7 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
         const message=result.skills?result.message+' · '+result.skills.map(skill=>catalog.ratingLabelsKo[skill]+' +1').join(', ')+
           ' · 종합 '+result.beforeOverall+' → '+result.afterOverall:result.message;
         saved.economyRequest={status:'complete',message};
+        if(action.packSale)return [saved,{status:'complete',processed:action.keys.length,awarded:saved.wallet.ledger[0].delta}];
         return [saved,action.kind==='upgrade'?{...saved.wallet.ledger[0],message}:message];
       });
       publish();
@@ -367,13 +368,13 @@ export function createLocalStore(dataset, starters, {clock=Date.now,storage=glob
         }
         const selected = saved.pointPacks?.[id] || packFor(dataset,Math.random,option?.position);
         if (saved.pointPacks) delete saved.pointPacks[id];
-        const {owned,duplicates} = applyPack(club.owned,selected);
+        const {owned,duplicates,fresh} = unpackCards(club.owned,selected);
         club.owned = owned;
         const {fields,bonus}=packCredit(club,selected,duplicates,!option?.position);
         Object.assign(club,fields);
         if(option?.position)club.tickets-=4;
         club.receiptIds.push(id);
-        return [saved,{cards:selected,duplicates,...(bonus?{bonus}:{})}];
+        return [saved,{cards:selected,duplicates,fresh,...(bonus?{bonus}:{})}];
       });
       publish();
       return opened;

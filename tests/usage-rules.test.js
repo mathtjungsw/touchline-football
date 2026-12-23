@@ -44,6 +44,9 @@ test('계약 100명, 선물 15팩, 판매 60장 정상 경로의 직접 조회�
     for(let i=0;i<15;i+=5){
       const result=await openGiftPack(db,'u',job,i,()=>true,true,{id:job,opened:i,remaining:15-i},5,undefined,wallet);
       assert.equal(result.cards.length,15);
+      assert.deepEqual(result.fresh,Array(15).fill(true));
+      assert.ok(result.version);
+      assert.equal((await getDoc(doc(db,'matchBooks/u/source/current'))).data().version,result.version);
     }
     const profile=(await getDoc(doc(db,'clubs/u'))).data();
     assert.equal(profile.tickets,1);

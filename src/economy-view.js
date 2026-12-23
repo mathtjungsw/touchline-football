@@ -674,5 +674,5 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
       saleTotal();
     }
   }
-  return {draw,reset,stopAuto,click,input,allowedSales,showSale,budgetLabel,renewals,syncTrade,submit:()=>proposal && send({...proposal,amount:q('#tl-bid-amount').valueAsNumber})};
+  return {draw,reset,stopAuto,click,input,protections,allowedSales,showSale,budgetLabel,renewals,syncTrade,submit:()=>proposal && send({...proposal,amount:q('#tl-bid-amount').valueAsNumber})};
 }

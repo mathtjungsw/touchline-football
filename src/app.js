@@ -41,7 +41,8 @@ import {earnedStockWaiting,unopenedRewards} from './earned-rewards.js';
 import {QUIZ_TOPICS,quizDay,quizQuestion,quizRewardId} from './daily-quiz.js';
 import {TEMP_IDS} from './reserves.js';
 import {fixtureCards} from './game.js';
-import {condition,contractLineupFor} from './economy.js';
+import {packOptions as revealOptions,saleCandidates,saleLabel,updatePackSale} from './pack-options.js';
+import {SALE_PRICE,condition,contractLineupFor} from './economy.js';
 import {secondaryRoles,positionsOf,positionText,matchesPosition,legacyPositionFit,detailPosition,positionFit,positionScore,lineupRating,positionSkills,roleSkill,POSITION_DETAIL} from './player-positions.js';
 import {createEconomyView} from './economy-view.js';
 import {GRANT_NOTICE_PAGE_SIZE} from './card-grant-notices.js';
@@ -80,7 +81,7 @@ let matchDetails;
 let replayRequest,loadedReplay,workshopRequest=0;
 let grantNoticeSession;
 let rosterView='cards', compareIds=[], shownPack, revealTimer, rosterScoreRequest, bracketView='tree', browserClub;
-let openingPack,packOpenError='';
+let openingPack,unshownPack,packOpenError='';
 const quizFeedback=new Map();
 const label = card => card.nameKo;
 const short = card => card.nameKo.length<=8 ? card.nameKo : card.nameKo.split(' ').at(-1);
@@ -1344,11 +1345,63 @@ function renderDailyQuiz(unopened) {
 function openingSchedule(season) {
   return dateTime(season.openingDrawAt)+' 대진 추첨 · '+qTime.format(season.firstKickoff)+' 개막전';
 }
-let selectedPackSource='';
+let selectedPackSource='',options=revealOptions();
+const optionKey=()=> 'tl-pack-options:'+state.dataScope+':'+browserClub;
+function loadPackOptions(){
+  selectedPackSource='';
+  try{options=revealOptions(JSON.parse(localStorage.getItem(optionKey())));}catch{options=revealOptions();}
+}
+function packControls(){
+  const chosen=['B','C'].filter(k=>options[k]).join('·');
+  const box=q('#tl-pack-options');
+  box.innerHTML=['fast','B','C'].map(k=>'<label><input type="checkbox" data-pack-pref="'+k+'" '+
+    (options[k]?'checked ':'')+(openingPack?'disabled':'')+'>'+ (k==='fast'?'일반 공개 효과 끄기 · S 효과 유지':k+' 자동 판매 · '+SALE_PRICE[k]+'P')+'</label>').join('')+
+    (chosen?'<small>이번에 새로 얻는 '+chosen+' 카드만 판매합니다. 판매 후 복구할 수 없습니다.</small>':'');
+}
+root.addEventListener('change',event=>{
+  const key=event.target.dataset.packPref;
+  if(!['fast','B','C'].includes(key)||openingPack)return;
+  options={...options,[key]:event.target.checked};
+  try{localStorage.setItem(optionKey(),JSON.stringify(options));}catch{}
+  packControls();
+});
+function drawPackSummary(pack){
+  const target=q('#tl-pack-summary');
+  target.hidden=!pack||!!q('#tl-pack-result .tl-pack-back');
+  if(target.hidden)return;
+  const s=pack.cards.filter(id=>cards.get(id)?.tier==='S').length;
+  const sale=pack.sale;
+  const labels=[s?'★ S '+s+'장':'',pack.fresh?'신규 '+pack.fresh.filter(Boolean).length+'장':'',
+    pack.duplicates?'중복 '+pack.duplicates+'장':''];
+  if(sale)labels.push('판매 '+sale.processed+'/'+sale.keys.length+'장 · +'+sale.awarded+'P',
+    sale.status==='pending'?'판매 결과 확인 중':sale.status!=='complete'?'남은 판매 보류':'');
+  target.textContent=labels.filter(Boolean).join(' · ')||'개봉 결과';
+  qa('#tl-pack-result .tl-pack-slot').forEach((slot,i)=>{
+    const badge=slot.querySelector('.tl-pack-outcome');
+    if(badge)badge.textContent=saleLabel(pack,i);
+  });
+}
+async function sellOpenedPack(pack,prefs){
+  const blocked=economyView.protections();
+  for(const key of Object.keys(state.club.faListings||{}))blocked.set(key,true);
+  const keys=saleCandidates(pack,prefs,cards,blocked);
+  if(!keys.length)return;
+  const id=crypto.randomUUID();
+  const sale=pack.sale={id,keys,processed:0,awarded:0,status:'pending'};
+  try{
+    if(!state.economy||state.economy.request?.status==='pending')throw Error('busy');
+    const result=await store.economyAction({kind:'sell',keys,packSale:{uid:store.uid,id,version:pack.version}});
+    if(!store.online)Object.assign(sale,result);
+    else updatePackSale(pack,state.economy?.request);
+  }catch{
+    if(sale.status==='pending')sale.status='held';
+  }
+}
+
 function packSources(packs,earned,first){
   const groups=[['첫 로그인',first.map(p=>p.id)],['경기 보상',earned.matches],['퀴즈 보상',earned.quizzes],['시즌 지원',earned.support]];
   const sources=groups.filter(([,ids])=>ids.length).map(([label,ids])=>({key:label,label,id:ids[0],count:ids.length,action:'open-pack'}));
-  for(const gift of state.gifts||[])sources.push({key:'gift-'+gift.id,label:'운영자 선물',id:gift.id,count:gift.remaining,action:'open-gift',index:gift.opened,resume:gift.pending,batch:gift.batch,bulk:!gift.stockVersion && gift.remaining>=5});
+  for(const gift of state.gifts||[])sources.push({key:'gift-'+gift.id,label:(gift.pending?'이어서 · ':'')+'선물 '+(gift.at?.toMillis?dateTime(gift.at.toMillis()):gift.id.slice(-5)),id:gift.id,count:gift.remaining,action:'open-gift',index:gift.opened,resume:gift.pending,batch:gift.batch,bulk:!gift.stockVersion && gift.remaining>=5});
   const other=new Map();
   for(const p of packs.filter(p=>!p.firstLogin && !p.position)){
     const label=p.label||'보유 팩';
@@ -1404,19 +1457,26 @@ function renderPacks() {
     clearTimeout(revealTimer);
     q('#tl-pack-result').innerHTML=last ? last.cards.map(()=>'<div class="tl-pack-slot"><span class="tl-pack-back" aria-hidden="true">터치라인</span></div>').join(''):'';
     q('#tl-pack-credits').innerHTML='';
-    if (last) revealPackCards(matchMedia('(prefers-reduced-motion: reduce)').matches || last.resume);
+    if(last){
+      const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+      revealPackCards(reduce||last.resume||last.fast,last.fast&&!reduce&&!last.resume);
+    }
   }
+  packControls();
+  drawPackSummary(last);
   const sources=packSources(packs,earned,firstLoginPacks);
-  const pending=state.club.pendingPack?{key:'pending',id:state.club.pendingReward||state.club.pendingPack,label:'미완료 팩',action:'open-pack',resume:true}:sources.find(s=>s.resume);
-  const chosen=pending || sources.find(s=>s.key===selectedPackSource) || sources[0];
+  const pending=state.club.pendingPack?{key:'pending',id:state.club.pendingReward||state.club.pendingPack,label:'미완료 팩',action:'open-pack',resume:true}:null;
+  if(pending)sources.splice(0,sources.length,pending,...sources.filter(s=>s.action==='open-gift'));
+  const chosen=sources.find(s=>s.key===selectedPackSource)||pending||sources.find(s=>s.resume)||sources[0];
   const menu=q('#tl-pack-actions');
-  const choice=sources.length && !pending?'<label class="tl-select">팩 선택 <select id="tl-pack-source">'+sources.map(s=>
+  const choice=sources.length?'<label class="tl-select">팩 선택 <select id="tl-pack-source">'+sources.map(s=>
     '<option value="'+escape(s.key)+'"'+(s===chosen?' selected':'')+'>'+escape(s.label)+' · '+s.count+'개</option>').join('')+'</select></label>':'';
   const preparing=chosen && earnedStockWaiting(state.club,chosen.id);
   const open=chosen?'<button type="button" class="tl-btn tl-primary" data-action="'+chosen.action+'" data-id="'+escape(chosen.id)+
     '" data-waiting="'+!!preparing+'" data-index="'+(chosen.index??0)+'" data-resume="'+!!chosen.resume+'">'+(preparing?'보상 팩 준비 중':chosen.resume?(chosen.batch===5?'5개 이어 열기':'같은 팩 이어 열기'):'팩 1개 열기')+'</button>':'';
-  const bulk=!pending && chosen?.bulk?'<button class="tl-btn tl-primary" data-action="open-gift" data-count="5" data-index="'+chosen.index+'" data-id="'+escape(chosen.id)+'">선물 5개 열기</button>':'';
+  const bulk=chosen?.bulk && !chosen.resume?'<button class="tl-btn tl-primary" data-action="open-gift" data-count="5" data-index="'+chosen.index+'" data-id="'+escape(chosen.id)+'">선물 5개 열기</button>':'';
   menu.innerHTML=choice+open+bulk+(!pending?packs.filter(p=>p.position).map(p=>'<button type="button" class="tl-btn" data-action="open-pack" data-id="'+escape(p.id)+'">'+POSITION_NAMES[p.position]+' 팩 교환</button>').join(''):'');
+  if(unshownPack&&!openingPack)menu.insertAdjacentHTML('beforeend','<button class="tl-btn" data-action="pack-redraw">지급된 카드 다시 보기</button>');
   if(!pending && !openingPack && store.lastGiftBatch?.() && !last)
     menu.insertAdjacentHTML('beforeend','<button class="tl-btn" data-action="gift-recap">최근 선물 5개 결과 보기</button>');
   if(welcome.active&&!pending){
@@ -1425,15 +1485,16 @@ function renderPacks() {
   }
   q('#tl-pack-source')?.addEventListener('change',e=>{selectedPackSource=e.target.value;renderPacks();});
   const revealing=!!q('#tl-pack-result .tl-pack-back');
+  const selling=(options.B||options.C)&&state.economy?.request?.status==='pending';
   q('[data-action=skip-pack]').hidden=!revealing;
-  qa('[data-action=open-pack],[data-action=open-gift],[data-action=open-purchase]').forEach(button=>{ button.disabled=revealing || !!openingPack || button.dataset.waiting==='true'; });
-  q('#tl-pack-status').textContent=openingPack?'카드팩을 여는 중입니다.':preparing?'보상은 보관 중입니다. 팩 재고가 준비되면 열 수 있습니다.':packOpenError || (last ? revealing?'선수 카드를 공개하는 중입니다.':
-    last.alreadyRedeemed?'이미 지급된 카드팩입니다.':'새 선수 '+(last.cards.length-last.duplicates)+'명 · 교환권 '+last.duplicates+'장'+(last.bonus?' · 일반팩 10개 보너스 +1장':'') :
+  qa('[data-action=open-pack],[data-action=open-gift],[data-action=open-purchase]').forEach(button=>{ button.disabled=selling || revealing || !!openingPack || button.dataset.waiting==='true'; });
+  q('#tl-pack-status').textContent=openingPack?'카드팩을 여는 중입니다.':selling?'거래 완료 후 자동 판매를 이용할 수 있습니다.':preparing?'보상은 보관 중입니다. 팩 재고가 준비되면 열 수 있습니다.':packOpenError || (last ? revealing?'선수 카드를 공개하는 중입니다.':
+    last.alreadyRedeemed?'이미 지급된 카드팩입니다.':'신규 획득 '+(last.cards.length-last.duplicates)+'명 · 교환권 '+last.duplicates+'장'+(last.bonus?' · 일반팩 10개 보너스 +1장':'') :
     gift?'관리자가 보낸 미개봉 카드팩입니다.':welcome.active?'다섯 번째 팩의 포지션을 골라 주세요.':packs.length || sources.length || state.club.pendingPack?'':'받을 수 있는 팩이 없습니다.');
 }
 async function openInventoryPack(action,id,index,resume,count=1) {
   if(openingPack || state.busy)return;
-  const attempt={};
+  const attempt={prefs:{...options}};
   openingPack=attempt;
   packOpenError='';
   const gift=action==='open-gift';
@@ -1442,16 +1503,24 @@ async function openInventoryPack(action,id,index,resume,count=1) {
     const pack=await (gift?store.openGift(id,Number(index),count):store.openPack(id));
     await loadCardSummaries(pack.cards).catch(()=>{});
     if(openingPack===attempt) {
-      const unloaded=needsCardSummaries(pack.cards);
-      state.pack=unloaded?undefined:{...pack,resume};
-      if(unloaded)packOpenError='선수단에 지급했습니다. 카드 그림과 이름을 불러오려면 선수단을 다시 열어 주세요.';
+      const unloaded=needsCardSummaries(pack.cards)||pack.cards.some(id=>!cards.has(id));
+      unshownPack=unloaded?pack:undefined;
+      state.pack=unloaded?undefined:{...pack,resume,fast:attempt.prefs.fast};
+      if(!unloaded&&!pack.alreadyRedeemed&&(attempt.prefs.B||attempt.prefs.C)){
+        const result=state.pack;
+        const sale=sellOpenedPack(result,attempt.prefs);
+        if(state.page==='packs')renderPacks();
+        await sale;
+      }
+      if(unloaded)packOpenError='지급 완료 · 카드 정보를 다시 불러오세요. 자동 판매는 보류했습니다.';
     }
   } catch (error) {
     if(openingPack===attempt){
       if(error.code==='resource-exhausted' || /quota exceeded/i.test(error.message||'')){
         packOpenError='서버 요청이 제한됐습니다. 연결이 회복되면 보관함에서 같은 팩을 확인하세요.';
       }else{
-        packOpenError=error.code==='permission-denied'?'카드팩을 열지 못했습니다. 팩 보관함에서 다시 시도해 주세요.':error.message;
+        const label=gift?'선물 '+(Number(index)+1)+'번째 팩':isRankedPack(id)?'시즌 순위 보상':id.startsWith('shop-')?'포인트 구매 팩':'보상 팩';
+        packOpenError=label+' · '+(error.code==='permission-denied'?'개봉 상태를 확인하지 못했습니다. 보관함에서 같은 팩을 다시 확인해 주세요.':error.message);
       }
     }
   } finally {
@@ -1459,12 +1528,12 @@ async function openInventoryPack(action,id,index,resume,count=1) {
       openingPack=undefined;
       if(state.page==='packs'){
         renderPacks();
-        if(!packOpenError && state.pack && root.hasAttribute('data-phone'))q('#tl-pack-result').scrollIntoView({block:state.pack.cards.length>3?'start':'center'});
+        if(!packOpenError && state.pack && root.hasAttribute('data-phone'))q('#tl-pack-summary').hidden?q('#tl-pack-result').scrollIntoView({block:'start'}):q('#tl-pack-summary').scrollIntoView({block:'start'});
       }
     }
   }
 }
-function revealPackCards(all=false) {
+function revealPackCards(all=false,burst=false) {
   clearTimeout(revealTimer);
   const pack=shownPack;
   if (!pack) return;
@@ -1483,7 +1552,8 @@ function revealPackCards(all=false) {
     const card=ownCard(pack.cards[index+offset]);
     slot.innerHTML=card?cardTile(card,'pack-compare')+'<button type="button" class="tl-btn tl-pack-compare" data-action="pack-attributes" data-id="'+escape(card.id)+'">선수 세부능력</button>':'<p class="tl-empty">선수 정보를 불러오지 못했습니다.</p>';
     if (!all && card) slot.firstElementChild.classList.add('tl-pack-reveal');
-    if (special) {
+    if(pack.fresh)slot.insertAdjacentHTML('beforeend','<strong class="tl-pack-outcome">'+saleLabel(pack,index+offset)+'</strong>');
+    if (special || (burst&&card?.tier==='S')) {
       slot.classList.remove('tl-s-charge');
       slot.classList.add('tl-s-burst');
     }
@@ -2038,10 +2108,11 @@ function receive(update) {
     squad.mode='all';squad.selecting=false;squad.selected.clear();
     lastEconomyResult='';
     state.packTab='inventory';
+    loadPackOptions();
     quizFeedback.clear();
     openingPack=undefined;
     packOpenError='';
-    state.pack=undefined;
+    state.pack=unshownPack=undefined;
     shownPack=undefined;
     clearTimeout(revealTimer);
     if (!q('#tl-overlay').hidden && !q('.tl-release-notice')) closeDialog();
@@ -2074,6 +2145,7 @@ function receive(update) {
     if(workshop && workshop.slots.some(id=>id&&!state.club.owned.includes(id)))void refreshWorkshop().catch(()=>{});
   }
   const trade=state.economy?.request;
+  updatePackSale(state.pack,trade);
   economyView.syncTrade(trade);
   if (trade?.id && trade.status!=='pending' && trade.id!==lastEconomyResult && state.club) {
     lastEconomyResult=trade.id;
@@ -2468,6 +2540,19 @@ root.addEventListener('click',event=>{
       renderPacks();
       if (!correct) q('[data-action=answer-quiz][data-id="'+topic+'"][data-index="'+Number(index)+'"]')?.focus();
     }); break;
+    case 'pack-redraw':{
+      const saved=unshownPack;
+      if(saved)void perform(async()=>{
+        await loadCardSummaries(saved.cards);
+        if(saved!==unshownPack)return;
+        if(saved.cards.some(id=>!cards.get(id)?.nameKo))throw Error('지급된 카드 정보를 아직 불러올 수 없습니다.');
+        state.pack={...saved,resume:true};
+        unshownPack=undefined;
+        packOpenError='지급된 결과입니다. 자동 판매 없이 보유합니다.';
+        renderPacks();
+      });
+      break;
+    }
     case 'gift-recap':{
       const saved=store.lastGiftBatch?.();
       if(saved)void perform(async()=>{

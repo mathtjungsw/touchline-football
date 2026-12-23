@@ -307,3 +307,27 @@ test('auto upgrades protect each tier, carry failures and stop at the quoted bud
   assert.ok(stopReason({...base,level:5}));
   assert.equal((await play({},[...Array(4).fill('success'),...Array(4).fill('failure')])).spent,367);
 });
+
+import {saleCandidates,saleLabel,updatePackSale,packOptions as revealOptions} from '../src/pack-options.js';
+import {unpackCards} from '../src/game.js';
+
+test('빠른 공개와 등급별 판매는 독립적이며 기존 카드와 팩 내 중복을 보호한다',()=>{
+  const cards=new Map(['S','A','B','C','B1','C1'].map(id=>[id,{tier:id[0]}]));
+  const ids=['S','A','B','B','C','B1','C1'];
+  const pack={cards:ids,...unpackCards(['B1'],ids)};
+  assert.equal(pack.duplicates,2);
+  for(let i=0;i<8;i++){
+    const prefs=revealOptions({fast:!!(i&1),B:!!(i&2),C:!!(i&4)});
+    assert.deepEqual(saleCandidates(pack,prefs,cards,new Set(['C1'])),[...(prefs.B?['B']:[]),...(prefs.C?['C']:[])]);
+    assert.deepEqual(saleCandidates({...pack,alreadyRedeemed:true},prefs,cards,new Set()),[]);
+  }
+  pack.sale={id:'x',keys:['B','C'],processed:0,status:'pending'};
+  const saved={kind:'sell',id:'x',keys:['C','B'],processed:1,awarded:1,status:'partial'};
+  updatePackSale(pack,{...saved,id:'other'});
+  assert.equal(pack.sale.processed,0);
+  updatePackSale(pack,saved);
+  assert.equal(saleLabel(pack,4),'판매 완료');
+  assert.equal(saleLabel(pack,2),'판매 보류');
+  assert.equal(saleLabel(pack,3),'중복 · 교환권');
+  assert.equal(saleLabel(pack,5),'중복 · 교환권');
+});

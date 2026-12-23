@@ -1,7 +1,7 @@
 import {doc} from 'firebase/firestore';
 import {measured} from './firestore-usage.js';
 const {getDocFromServer,runTransaction,updateDoc}=measured('gift-packs');
-import {applyPack} from './game.js';
+import {unpackCards} from './game.js';
 import {packCredit} from './squad-rewards.js';
 
 import {writeMatchProjection,withProjectionWallet} from './device-settlement.js';
@@ -57,18 +57,18 @@ export async function openGiftPack(db,uid,job,index,isCurrent=()=>true,deviceGam
       const [giftSnap,profileSnap,...sealedSnaps]=await Promise.all([direct?null:tx.get(gift),tx.get(club),
         ...Array.from({length:n},(_,i)=>tx.get(i?doc(gift,'packs',String(index+i)):sealed))]);
       const data=direct?{...hint,pending:true}:giftSnap.data(), profile=profileSnap.data();
-      const deck=sealedSnaps.every(s=>s.exists())?{cards:sealedSnaps.flatMap(s=>s.data().cards)}:null;
-      if (!deck) throw new Error('팩 내용을 불러오지 못했습니다. 개봉을 다시 눌러 주세요.');
+      const deck=sealedSnaps.every(s=>s.exists()&&Array.isArray(s.data().cards)&&s.data().cards.length===3)?{cards:sealedSnaps.flatMap(s=>s.data().cards)}:null;
+      if (!deck) throw new Error('선물 팩 자료를 확인할 수 없습니다. 다른 선물을 선택하거나 이 팩을 다시 확인해 주세요.');
       if (!isCurrent()) throw new Error('구단이 변경되었습니다.');
       if (data?.opened>index) return {cards:deck.cards,alreadyRedeemed:true};
       if (!data?.pending || data.opened!==index || data.remaining<1) alreadyRedeemed();
-      const {owned,duplicates}=applyPack(profile.owned,deck.cards);
-      if(deviceGames && owned.length!==profile.owned.length) writeMatchProjection(db,tx,uid,owned,wallet??(await tx.get(doc(db,'wallets',uid))).data());
+      const {owned,duplicates,fresh}=unpackCards(profile.owned,deck.cards);
+      const version=deviceGames && owned.length!==profile.owned.length && writeMatchProjection(db,tx,uid,owned,wallet??(await tx.get(doc(db,'wallets',uid))).data());
       const {fields,bonus}=packCredit(profile,deck.cards,duplicates,true,n);
       tx.update(club,{owned,...fields,lastGift:{job,index}});
       if(data.stockVersion)tx.update(doc(club,'giftStock',data.stockVersion),{pendingJob:''});
       tx.update(gift,{pending:false,...(batch?{batch:1}:{}),opened:index+n,remaining:data.remaining-n});
-      const result={cards:deck.cards,duplicates,...(bonus?{bonus}:{})};
+      const result={cards:deck.cards,duplicates,fresh,version,...(bonus?{bonus}:{})};
       // A provisional local copy is only displayed after the club receipt matches.
       if(batch)remember({job,index,...result});
       return result;

@@ -194,9 +194,19 @@ export function packFor(cards, random = Math.random, position = '', odds = ODDS)
   });
 }
 
+export function unpackCards(owned,cards){
+  const prior=new Set(owned);
+  const fresh=cards.map(id=>{
+    if(prior.has(id))return false;
+    prior.add(id);
+    return true;
+  });
+  return {owned:[...prior],fresh,duplicates:fresh.filter(n=>!n).length};
+}
+
 export function applyPack(owned, cards) {
-  const next = [...new Set([...owned,...cards])];
-  return {owned:next, duplicates:cards.length - (next.length-owned.length)};
+  const next=unpackCards(owned,cards);
+  return {owned:next.owned,duplicates:next.duplicates};
 }
 
 const DAY = 86_400_000;

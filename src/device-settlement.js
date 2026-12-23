@@ -34,6 +34,7 @@ export function writeMatchProjection(db,tx,uid,owned,wallet,renewalId) {
   const version=doc(collection(book(db,uid),'versions'));
   tx.set(doc(book(db,uid),'source','current'),{version:version.id,at:serverTimestamp(),...(renewalId?{renewal:renewalId}:{})});
   tx.set(version,{owned,players:wallet?.players||{},seq:wallet?.gameSeq||0,at:serverTimestamp(),...(renewalId?{renewal:renewalId}:{})});
+  return version.id;
 }
 
 async function calculate(active,fixture,input,cards) {
