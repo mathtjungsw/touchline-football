@@ -28,9 +28,9 @@ export async function settleDirectSale(db,{uid,requestId,seasonId,cards,clock,lo
       if (pending.status!=='pending') return pending;
       startedAt=pending.processed;
       const [clubDoc,walletDoc,staffDoc,seasonDoc]=await Promise.all([
-        tx.get(clubRef),tx.get(walletRef),context?.staffDoc??tx.get(workshopRef),context?.seasonDoc??tx.get(seasonRef),
+        context?.club?null:tx.get(clubRef),tx.get(walletRef),context?.staffDoc??tx.get(workshopRef),context?.seasonDoc??tx.get(seasonRef),
       ]);
-      const club=clubDoc.data(), account=walletDoc.data()||blankWallet();
+      const club=context?.club?{...context.club}:clubDoc.data(), account=walletDoc.data()||blankWallet();
       const season=seasonDoc.data(), now=Math.floor(clock());
       if (!club || season?.closedAt || season?.engine!=='5') return null;
       const fixture=season.roundFixtures?.find(game=>!game.cancelled && game.kickoff<=now && (game.home===uid || game.away===uid));
@@ -82,7 +82,9 @@ export async function settleDirectSale(db,{uid,requestId,seasonId,cards,clock,lo
       tx.update(requestRef,result);
       // Only reuse after a successful commit. The rules recheck the current
       // season, training slots, ownership, price and the next receipt offset.
-      if(!complete && deviceGames && !compact)carry={pending:{...pending,...result},staffDoc,seasonDoc};
+      // Reuse the exact post-sale roster only within this request. The rules compare
+      // it against the current ownership set, starters, listings and protected cards.
+      if(!complete && deviceGames && !compact)carry={club,pending:{...pending,...result},staffDoc,seasonDoc};
       return {...pending,...result};
     }).catch(async error=>{
       carry=undefined;

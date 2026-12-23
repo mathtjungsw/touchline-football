@@ -32,7 +32,7 @@ import {saleOrder,settleDirectSale} from './direct-sales.js';
 import {archivedClub,archivedSeason,redeemSeasonAward,rollDeviceSeason} from './device-season.js';
 import {isRankedPack,rankedPackIds,seasonPrizes} from './season-prizes.js';
 import {openRankedPack} from './ranked-packs.js';
-import {collectGameCredits,settleDeviceGame,writeMatchProjection} from './device-settlement.js';
+import {collectGameCredits,settleDeviceGame,writeMatchProjection,withProjectionWallet} from './device-settlement.js';
 import {buyPointPack} from './point-packs.js';
 import {settleDeviceUpgrade,upgradeMessage} from './device-upgrades.js';
 import {previewRenewal,renewalRejected,settleDeviceRenewal,walletHasRenewal} from './device-renewals.js';
@@ -77,7 +77,14 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
   let boundSeasonId = '', teamStyles={}, cachedProfile=false;
   const seasonCache=new Map();
   let members = {}, rosterStop, enrollment, rosterReady = false;
-  let gifts=[],view='start',marketStop,giftStop;
+  let gifts=[],view='start',marketStop,giftStop,giftTimer;
+  // Only reuse server-confirmed listeners. A missing or changing season takes the full path.
+  function tradeState(uid,sid){
+    if(uid!==activeUid()||!profile||cachedProfile||!walletReady||!bookReady||!seasonConfirmed||
+       season?.id!==sid||config?.seasonId!==sid||!config.deviceGames||season.closedAt||
+       economyRequest?.status==='pending'||bookSeq>(economyWallet?.gameSeq||0))return;
+    return {season,seq:bookSeq,profile};
+  }
   function watchDetails(){
     const uid=activeUid();
     const market=uid && profile && !config?.dailyFA && config?.economySeason && (view==='economy' || Object.keys(economyWallet?.bids||{}).length || economyRequest?.kind==='bid' && economyRequest.status==='pending');
@@ -86,7 +93,11 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     else if(!marketStop)marketStop=onSnapshot(doc(db,'system','faMarket'),snap=>{
       if(activeUid()!==uid)return;economyMarket=snap.data();publish();
     },failed);
-    if(!inventory){giftStop?.();giftStop=undefined;}
+    if(inventory||!uid||!profile){clearTimeout(giftTimer);giftTimer=undefined;}
+    if(!uid||!profile){giftStop?.();giftStop=undefined;}
+    else if(!inventory){
+      if(giftStop&&!giftTimer)giftTimer=setTimeout(()=>{giftStop?.();giftStop=giftTimer=undefined;},20000);
+    }
     else if(!giftStop)giftStop=onSnapshot(query(collection(db,'clubs',uid,'gifts'),where('remaining','>',0)),snap=>{
       if(activeUid()!==uid)return;
       gifts=snap.docs.map(d=>({id:d.id,...d.data()})).sort((a,b)=>Number(b.pending)-Number(a.pending) ||
@@ -191,7 +202,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
         if(!isCurrent())throw renewalRejected('구단 또는 시즌이 바뀌었습니다. 계약을 다시 확인해 주세요.');
         if(!clockReady || performance.now()-syncAt>TIME_VALID_MS)await syncClock();
         if(!bookReady || bookSeq>(economyWallet?.gameSeq||0))await timeout(credits(true));
-        const commit=settleDeviceRenewal(db,{uid,seasonId,intent,cards,clock:now,isCurrent});
+        const commit=settleDeviceRenewal(db,{uid,seasonId,intent,cards,clock:now,isCurrent,live:tradeState(uid,seasonId)});
         const result=await confirmUpgrade(commit,async()=>{
           const saved=await timeout(getDocFromServer(doc(db,'wallets',uid,'ledger',intent.id)));
           return saved.data();
@@ -295,6 +306,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       publish();
       return Promise.reject(new Error(packStatus));
     }
+    const fresh=!id;
     if (!id) { id=crypto.randomUUID(); localStorage.setItem(key,id); }
     const work=(async()=>{
       try {
@@ -303,7 +315,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
         const odds=settings.catalogRelease?ODDS:LEGACY_ODDS;
         const random=()=>crypto.getRandomValues(new Uint32Array(1))[0]/0x1_0000_0000;
         const pack=await buyPointPack(db,uid,id,{
-          clock:now,
+          clock:now,fresh,
           draw:async()=>{
             const pool=await loadPackPool(settings);
             if(activeUid()!==uid)throw Error('구단이 변경됐습니다.');
@@ -398,7 +410,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
           await credits(true);
           await (randomUpgrade?loadDetails:loadSummaries)([intent.key]);
           if(!isCurrent())return;
-          const commit=settleDeviceUpgrade(db,{uid,seasonId,intent,cards,clock:now,randomUpgrade,steppedUpgrade,isCurrent});
+          const commit=settleDeviceUpgrade(db,{uid,seasonId,intent,cards,clock:now,randomUpgrade,steppedUpgrade,isCurrent,live:!restoring&&!intent.confirmed?tradeState(uid,seasonId):undefined});
           const result=await confirmUpgrade(commit,readReceipt,{
             isCurrent,canCheck:()=>!globalThis.document?.hidden && globalThis.navigator?.onLine!==false,
             onWaiting:()=>{if(isCurrent()){upgradeStatus='저장된 강화 결과를 확인 중입니다.';publish();}}
@@ -817,7 +829,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
     visitComplete=visitPending='';retryVisit=0;
     void fa.refresh(null);
     teamStyles={};seasonCache.clear();cachedProfile=false;
-    marketStop?.();giftStop?.();marketStop=giftStop=undefined;
+    clearTimeout(giftTimer);giftTimer=undefined;marketStop?.();giftStop?.();marketStop=giftStop=undefined;
     subscriptions.forEach(stop=>stop());
     subscriptions = [];
     unsubscribeSeason();
@@ -1074,18 +1086,18 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       throw error;
     }
     if (!pack) throw new Error('팩 내용을 불러오지 못했습니다. 개봉을 다시 눌러 주세요.');
-    return runTransaction(db,async tx=>{
+    return withProjectionWallet(walletReady?economyWallet:undefined,()=>activeUid()===uid,wallet=>runTransaction(db,async tx=>{
       const snap = (await tx.get(profileRef)).data();
       if(activeUid()!==uid)throw new Error('구단이 변경되었습니다.');
       if (snap.receiptIds.includes(id)) return {cards:pack.cards,alreadyRedeemed:true};
       if (snap.pendingPack!==deckId || (snap.pendingReward || snap.pendingPack)!==id) throw new Error('팩 개봉 상태가 바뀌었습니다.');
       const {owned,duplicates} = applyPack(snap.owned,pack.cards);
-      if(config?.deviceGames && owned.length!==snap.owned.length) writeMatchProjection(db,tx,uid,owned,(await tx.get(doc(db,'wallets',uid))).data());
+      if(config?.deviceGames && owned.length!==snap.owned.length) writeMatchProjection(db,tx,uid,owned,wallet??(await tx.get(doc(db,'wallets',uid))).data());
       const {fields,bonus}=packCredit(snap,pack.cards,duplicates,!id.startsWith('p-')&&!CHOICES.includes(id));
       tx.update(profileRef,{owned,...fields,pendingPack:'',receiptIds:[...snap.receiptIds,id],
         ...(earned?{pendingReward:'',rewardOpened:pack.sequence,...(snap.earnedThrough-pack.sequence<=4?{rewardStockLow:true}:{})}:{})});
       return {cards:pack.cards,duplicates,bonus};
-    });
+    }));
   }
   return {
     faReload(){fa.reload();syncFA();},
@@ -1477,7 +1489,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       if(config?.squadContractsAt && bookSeq>(economyWallet?.gameSeq||0))await timeout(credits(true));
       if(isRankedPack(id)){
         const uid=activeUid(),settings=config;
-        return timeout(openRankedPack(db,{uid,id,deviceGames:settings.deviceGames,isCurrent:()=>activeUid()===uid,
+        return timeout(openRankedPack(db,{uid,id,walletHint:walletReady?economyWallet:undefined,deviceGames:settings.deviceGames,isCurrent:()=>activeUid()===uid,
           draw:async()=>packFor(await loadPackPool(settings),()=>crypto.getRandomValues(new Uint32Array(1))[0]/0x1_0000_0000,
             '',settings.catalogRelease?ODDS:LEGACY_ODDS)}),PACK_OPEN_LIMIT);
       }
@@ -1494,7 +1506,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       if(config?.squadContractsAt && bookSeq>(economyWallet?.gameSeq||0))await timeout(credits(true));
       const uid=activeUid();
       return timeout(openGiftPack(db,uid,id,index,()=>activeUid()===uid,config?.deviceGames,gifts.find(g=>g.id===id),count,
-        result=>{if(activeUid()===uid)writeLocal(scope()+'/last-gift-batch',{...result,reset:profile.squadResetId||''});}),PACK_OPEN_LIMIT);
+        result=>{if(activeUid()===uid)writeLocal(scope()+'/last-gift-batch',{...result,reset:profile.squadResetId||''});},walletReady?economyWallet:undefined),PACK_OPEN_LIMIT);
     },
     replay:(sid,mid)=>recordFor(sid).replay(mid),
     async archive(id) {

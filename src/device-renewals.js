@@ -37,7 +37,7 @@ export function previewRenewal(wallet,intent,owned) {
   return total?{...wallet,balance:wallet.balance-total,players:{...wallet.players,...changes}}:wallet;
 }
 
-export function settleDeviceRenewal(db,{uid,seasonId,intent,cards,clock,isCurrent=()=>true}) {
+export function settleDeviceRenewal(db,{uid,seasonId,intent,cards,clock,isCurrent=()=>true,live}) {
   const walletRef=doc(db,'wallets',uid),clubRef=doc(db,'clubs',uid),seasonRef=doc(db,'seasons',seasonId);
   const receipt=doc(walletRef,'ledger',intent.id);
   const {key:card}=intent;
@@ -46,15 +46,15 @@ export function settleDeviceRenewal(db,{uid,seasonId,intent,cards,clock,isCurren
     if(saved.exists())return {receipt:saved.data()};
     if(!isCurrent())throw renewalRejected('구단 또는 시즌이 바뀌었습니다. 계약을 다시 확인해 주세요.');
     const [club,wallet,season,head,job,training]=await Promise.all([
-      tx.get(clubRef),tx.get(walletRef),tx.get(seasonRef),
-      tx.get(doc(db,'matchBooks',uid)),tx.get(doc(db,'economyRequests',uid)),
+      tx.get(clubRef),tx.get(walletRef),live?null:tx.get(seasonRef),
+      live?null:tx.get(doc(db,'matchBooks',uid)),live?null:tx.get(doc(db,'economyRequests',uid)),
       tx.get(doc(db,'workshops',uid,'players',card)),
     ]);
-    const profile=club.data(),account=wallet.data(),active=season.data();
+    const profile=club.data(),account=wallet.data(),active=live?.season??season.data();
     if(!profile || !active || active.closedAt || active.engine!=='5')throw renewalRejected('현재 시즌을 다시 확인해 주세요.');
     if((profile.squadResetId || '')!==intent.reset)throw renewalRejected('선수단이 바뀌었습니다. 계약을 다시 확인해 주세요.');
-    if(job.data()?.status==='pending')return {waiting:'처리 중인 거래가 끝나면 계약 연장을 저장합니다.'};
-    if((head.data()?.seq||0)>(account?.gameSeq||0))return {waiting:'경기 출전 기록을 반영한 뒤 계약 연장을 저장합니다.'};
+    if(job?.data()?.status==='pending')return {waiting:'처리 중인 거래가 끝나면 계약 연장을 저장합니다.'};
+    if((live?.seq??head?.data()?.seq??0)>(account?.gameSeq||0))return {waiting:'경기 출전 기록을 반영한 뒤 계약 연장을 저장합니다.'};
     const now=Math.floor(clock());
     const game=active.roundFixtures?.find(f=>!f.cancelled && f.kickoff<=now && (f.home===uid || f.away===uid));
     if(active.pending>0 && game && !(await tx.get(doc(seasonRef,'results',game.id))).exists())
@@ -91,6 +91,7 @@ export function settleDeviceRenewal(db,{uid,seasonId,intent,cards,clock,isCurren
     return {receipt:row};
   }).catch(async error=>{
     if(error.code!=='permission-denied')throw error;
+    if(live&&isCurrent())return settleDeviceRenewal(db,{uid,seasonId,intent,cards,clock,isCurrent});
     const saved=await getDocFromServer(receipt);
     if(saved.exists())return {receipt:saved.data()};
     throw error;

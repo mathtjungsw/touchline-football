@@ -44,7 +44,7 @@ test('the tenth regular reward and both playoff consolation packs open with no s
       for(const uid of ['a','g','outsider'])batch.set(doc(db,'clubs',uid),{owned:[cards[0]],tickets:0,receiptIds:[],pendingPack:'',rewardStockLow:true});
       await batch.commit();
     });
-    const open=(db,uid,id,selection=cards)=>openRankedPack(db,{uid,id,deviceGames:true,draw:async()=>selection});
+    const open=(db,uid,id,selection=cards)=>openRankedPack(db,{uid,id,deviceGames:true,walletHint:{players:{},gameSeq:0},draw:async()=>selection});
     await assertFails(open(a,'a','z-s1-p-1'));
     await assertFails(open(a,'a','z-s1-g-1'));
     await assertFails(open(outsider,'outsider','z-s1-r-1'));

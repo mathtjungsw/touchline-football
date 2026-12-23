@@ -69,7 +69,8 @@ test('기기 연장은 실제 가격, 입찰 보류액, 중복 차감, 계약 �
     await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),'wallets/club'),{balance:600}));
     assert.equal((await send(request(card.id,10,43))).receipt.last,43);
     const long={...request(threshold.id,11,contractQuote(contractCost(threshold),{},3).amount),rounds:3};
-    assert.equal((await send(long)).receipt.remaining,41);
+    assert.equal((await settleDeviceRenewal(db,{uid:'club',seasonId:'s2',intent:long,cards,clock:Date.now,
+      live:{season:{engine:'5',pending:0},seq:0}})).receipt.remaining,41);
     assert.equal((await send(long)).receipt.remaining,41);
     await assert.rejects(send({...request(threshold.id,41,contractCost(threshold)),rounds:2}),/비용/);
     const second=request(midfield.id,9,contractCost(midfield));

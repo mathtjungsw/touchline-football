@@ -7,14 +7,14 @@ function declined(message) {
   return Object.assign(new Error(message),{purchaseDeclined:true});
 }
 
-export async function buyPointPack(db,uid,id,{draw,clock=Date.now}) {
+export async function buyPointPack(db,uid,id,{draw,clock=Date.now,fresh=false}) {
   const wallet=doc(db,'wallets',uid), club=doc(db,'clubs',uid);
   const receipt=doc(wallet,'ledger',id);
   const pack='shop-'+id;
   let selected;
-  const commit=()=>runTransaction(db,async tx=>{
-    const saved=await tx.get(receipt);
-    if (saved.exists()) return saved.data().pack;
+  const commit=(skipReceipt=false)=>runTransaction(db,async tx=>{
+    const saved=skipReceipt?null:await tx.get(receipt);
+    if (saved?.exists()) return saved.data().pack;
     const [profile,account,inbox]=await Promise.all([tx.get(club),tx.get(wallet),tx.get(doc(db,'economyRequests',uid))]);
     if (inbox.data()?.status==='pending') throw declined('먼저 접수한 거래를 처리하고 있습니다.');
     const funds=account.data();
@@ -29,7 +29,7 @@ export async function buyPointPack(db,uid,id,{draw,clock=Date.now}) {
     tx.update(club,{lastShopId:id,pastPacks:[...owner.pastPacks,pack]});
     return pack;
   });
-  try {return await commit();}
+  try {return await commit(fresh);}
   catch (error) {
     if (error.code!=='permission-denied') throw error;
     const saved=await getDocFromServer(receipt);

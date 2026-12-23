@@ -257,6 +257,26 @@ test('detail loading deduplicates and waits for network, then retries twice',asy
   assert.ok(loads.failed());loads.retry();await Promise.resolve();
   assert.equal(calls,4);assert.equal(redraws,2);assert.ok(!loads.failed());
 });
+import {withProjectionWallet} from '../src/device-settlement.js';
+
+test('팩 개봉은 지갑 불일치 때만 한 번 재조회하고 한도 초과와 구단 변경 때는 중단한다',async()=>{
+  const hint={gameSeq:1},calls=[];
+  const commit=async wallet=>{
+    calls.push(wallet);
+    if(wallet)throw Object.assign(Error('changed'),{code:'permission-denied'});
+    return 'saved';
+  };
+  assert.equal(await withProjectionWallet(hint,()=>true,commit),'saved');
+  assert.deepEqual(calls,[hint,undefined]);
+  await assert.rejects(withProjectionWallet(hint,()=>false,commit),/changed/);
+  let attempts=0;
+  await assert.rejects(withProjectionWallet(hint,()=>true,async()=>{
+    attempts++;throw Object.assign(Error('quota'),{code:'resource-exhausted'});
+  }),/quota/);
+  assert.equal(attempts,1);
+  assert.equal(calls.length,3);
+});
+
 import {runAutoUpgrade,autoLimit,stopReason,maxSpend} from '../src/auto-upgrade.js';
 
 test('auto upgrades protect each tier, carry failures and stop at the quoted budget',async()=>{

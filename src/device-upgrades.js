@@ -17,34 +17,42 @@ export function upgradeMessage(r){
   return outcome+gains+' · '+(-r.delta)+'P 사용 · 잔액 '+r.available+'P';
 }
 
-export function settleDeviceUpgrade(db,{uid,seasonId,intent,cards,clock,randomUpgrade=false,steppedUpgrade=false,isCurrent=()=>true}){
+export function settleDeviceUpgrade(db,{uid,seasonId,intent,cards,clock,randomUpgrade=false,steppedUpgrade=false,isCurrent=()=>true,live}){
   const wallet=doc(db,'wallets',uid),club=doc(db,'clubs',uid),root=doc(db,'seasons',seasonId);
   const book=doc(db,'matchBooks',uid),staff=doc(db,'workshops',uid);
   const receipt=doc(wallet,'ledger',intent.id),card=intent.key;
   return runTransaction(db,async tx=>{
-    const saved=await tx.get(receipt);
-    if(saved.exists())return {receipt:saved.data()};
+    // A fresh UUID can only create a ledger entry once. Retries still read the receipt.
+    const saved=live?null:await tx.get(receipt);
+    if(saved?.exists())return {receipt:saved.data()};
     if(!isCurrent())throw rejected('구단이 변경됐습니다.');
     const [team,funds,season,head,workshop,job]=await Promise.all([
-      tx.get(club),tx.get(wallet),tx.get(root),tx.get(book),tx.get(staff),tx.get(doc(db,'economyRequests',uid)),
+      live?null:tx.get(club),tx.get(wallet),live?null:tx.get(root),live?null:tx.get(book),
+      live?null:tx.get(staff),live?null:tx.get(doc(db,'economyRequests',uid)),
     ]);
-    const account=funds.data()||blankWallet(),profile=team.data(),active=season.data();
+    const account=funds.data()||blankWallet(),profile=live?{...live.profile}:team.data(),active=live?.season??season.data();
     const now=Math.floor(clock());
     if(!profile || active?.engine!=='5' || active.closedAt)throw rejected('현재 시즌을 다시 확인해 주세요.');
-    if(job.data()?.status==='pending')return {waiting:'처리 중인 거래가 끝나면 같은 강화를 이어갑니다.'};
+    if(job?.data()?.status==='pending')return {waiting:'처리 중인 거래가 끝나면 같은 강화를 이어갑니다.'};
     const game=active.roundFixtures?.find(f=>!f.cancelled && f.kickoff<=now && (f.home===uid || f.away===uid));
     if(active.pending>0 && game && !(await tx.get(doc(root,'results',game.id))).exists())
       return {waiting:'경기 정산이 끝나면 같은 강화를 이어갑니다.'};
-    if((head.data()?.seq||0)>(account.gameSeq||0))return {waiting:'출전 기록을 반영한 뒤 강화를 이어갑니다.'};
+    if((live?.seq??head?.data()?.seq??0)>(account.gameSeq||0))return {waiting:'출전 기록을 반영한 뒤 강화를 이어갑니다.'};
     const before=condition(account,card);
-    if(before.level!==intent.amount || before.failures!==intent.failures)throw rejected('선수의 강화 상태가 바뀌었습니다. 다시 확인해 주세요.');
+    if(before.level!==intent.amount || before.failures!==intent.failures){
+      if(live){
+        const prior=await tx.get(receipt);
+        if(prior.exists())return {receipt:prior.data()};
+      }
+      throw rejected('선수의 강화 상태가 바뀌었습니다. 다시 확인해 주세요.');
+    }
     const historyRef=doc(staff,'players',card);
     let history=randomUpgrade?await tx.get(historyRef):null;
     let outcome,result;
     try {
       result=applyEconomyRequest({
         request:intent,club:profile,wallet:account,cards,now,
-        random:()=>intent.roll,protectedIds:workshop.data()?.slots||[],
+        random:()=>intent.roll,protectedIds:workshop?.data()?.slots||[],
         randomUpgrade,steppedUpgrade,growth:growthAt(completedHistory(history?.data()),now),
         weights:dataset.overallWeights,profileWeights:dataset.overallProfileWeights,
       });
@@ -71,6 +79,9 @@ export function settleDeviceUpgrade(db,{uid,seasonId,intent,cards,clock,randomUp
     return {receipt:row};
   }).catch(async error=>{
     if(error.code!=='permission-denied')throw error;
+    // Rules check ownership, training, pending transactions, match sequence and projection.
+    // A stale hint cannot commit. Retry once with full reads and the same receipt and roll.
+    if(live&&isCurrent())return settleDeviceUpgrade(db,{uid,seasonId,intent,cards,clock,randomUpgrade,steppedUpgrade,isCurrent});
     const saved=await getDocFromServer(receipt);
     if(saved.exists())return {receipt:saved.data()};
     throw Object.assign(rejected('이 강화는 서버에서 거절됐습니다. 저장된 결과가 없어 포인트를 차감하지 않았습니다. 선수 상태를 확인한 뒤 다시 시도해 주세요.'),{code:error.code});

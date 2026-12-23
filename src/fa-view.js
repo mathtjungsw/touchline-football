@@ -45,7 +45,9 @@ export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadC
      '<div class="fa-quote" aria-live="polite">'+quote(r)+'</div>'+
      (early||preview||closed?'':btn('bid',own(r.card)?'보유 중':mine?'증액하기':'입찰하기','',true,own(r.card)))+'</article>';
  }
-  async function load(){
+  let historyUntil=0;
+ async function load(force=false){
+   if(!force&&tab==='mine'&&history&&performance.now()<historyUntil)return;
    if(loading)return;
    const user=scope,mode=tab;loading=true;
    try{
@@ -54,7 +56,10 @@ export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadC
     await loadCardSummaries(data.map(d=>d.card));
     if(mode!=='mine')await hydrate(data);
     if(user!==scope)return;
-    if(mode==='mine')history=data;else offers=data;
+    if(mode==='mine'){
+      history=data;
+      historyUntil=data.some(s=>s.day&&!s.result)?0:performance.now()+30000;
+    }else offers=data;
    }catch{alert='거래 정보를 불러오지 못했습니다. 새로고침해 주세요.';}
    finally{loading=false;render();}
  }
@@ -140,7 +145,7 @@ export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadC
    if(['today','mine','sales','refresh'].includes(a)){
      if(a!=='refresh')tab=a;
      alert='';page=0;render();
-     if(tab!=='today')await load();else store.faReload?.();
+     if(tab!=='today')await load(a==='refresh');else if(a==='refresh')store.faReload?.();
      return;
    }
    if(a==='next'||a==='prev'){page+=a==='next'?1:-1;stock();return;}
@@ -192,6 +197,7 @@ export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadC
      const action=confirm;confirm=null;closeDialog();
      checkUI(action?.user===store.uid,'구단 정보를 다시 확인하세요.');
      alert=await store.faAction(action);
+     historyUntil=0;
      system(alert,undefined,undefined,false);
      if(action.op==='list')tab='mine';
      if(tab!=='today'&&state.page==='economy')await load();

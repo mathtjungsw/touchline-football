@@ -42,7 +42,7 @@ test('계약 100명, 선물 15팩, 판매 60장 정상 경로의 직접 조회�
     const gift=doc(db,path);
     await assertFails(updateDoc(gift,{pending:true,batch:10}));
     for(let i=0;i<15;i+=5){
-      const result=await openGiftPack(db,'u',job,i,()=>true,true,{id:job,opened:i,remaining:15-i},5);
+      const result=await openGiftPack(db,'u',job,i,()=>true,true,{id:job,opened:i,remaining:15-i},5,undefined,wallet);
       assert.equal(result.cards.length,15);
     }
     const profile=(await getDoc(doc(db,'clubs/u'))).data();
@@ -54,7 +54,7 @@ test('계약 100명, 선물 15팩, 판매 60장 정상 경로의 직접 조회�
     const stats=usageReport();
     for(const k of ['contracts-and-rewards','gift-packs','direct-sales'])console.log(k,stats[k]);
     assert.equal(stats['contracts-and-rewards'].reads,3);
-    assert.equal(stats['gift-packs'].reads,21);
-    assert.equal(stats['direct-sales'].reads,33);
+    assert.equal(stats['gift-packs'].reads,18);
+    assert.equal(stats['direct-sales'].reads,24);
   }finally{await env.cleanup();}
 });

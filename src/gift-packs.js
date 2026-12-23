@@ -4,9 +4,9 @@ const {getDocFromServer,runTransaction,updateDoc}=measured('gift-packs');
 import {applyPack} from './game.js';
 import {packCredit} from './squad-rewards.js';
 
-import {writeMatchProjection} from './device-settlement.js';
+import {writeMatchProjection,withProjectionWallet} from './device-settlement.js';
 
-export async function openGiftPack(db,uid,job,index,isCurrent=()=>true,deviceGames=false,hint,count=1,remember=()=>{}) {
+export async function openGiftPack(db,uid,job,index,isCurrent=()=>true,deviceGames=false,hint,count=1,remember=()=>{},walletHint) {
   const club=doc(db,'clubs',uid), gift=doc(club,'gifts',job);
   let sealed=doc(gift,'packs',String(index));
   const alreadyRedeemed=()=>{ throw new Error('이미 개봉한 선물 팩입니다.'); };
@@ -52,8 +52,7 @@ export async function openGiftPack(db,uid,job,index,isCurrent=()=>true,deviceGam
     return true;
   });
   if(!reserved)throw Error('선물 팩 재고를 준비하고 있습니다. 수량은 보관되며 다음 보충 후 열 수 있습니다.');
-  try {
-    return await runTransaction(db,async tx=>{
+  const redeem=wallet=>runTransaction(db,async tx=>{
       const n=batch?5:1;
       const [giftSnap,profileSnap,...sealedSnaps]=await Promise.all([direct?null:tx.get(gift),tx.get(club),
         ...Array.from({length:n},(_,i)=>tx.get(i?doc(gift,'packs',String(index+i)):sealed))]);
@@ -64,7 +63,7 @@ export async function openGiftPack(db,uid,job,index,isCurrent=()=>true,deviceGam
       if (data?.opened>index) return {cards:deck.cards,alreadyRedeemed:true};
       if (!data?.pending || data.opened!==index || data.remaining<1) alreadyRedeemed();
       const {owned,duplicates}=applyPack(profile.owned,deck.cards);
-      if(deviceGames && owned.length!==profile.owned.length) writeMatchProjection(db,tx,uid,owned,(await tx.get(doc(db,'wallets',uid))).data());
+      if(deviceGames && owned.length!==profile.owned.length) writeMatchProjection(db,tx,uid,owned,wallet??(await tx.get(doc(db,'wallets',uid))).data());
       const {fields,bonus}=packCredit(profile,deck.cards,duplicates,true,n);
       tx.update(club,{owned,...fields,lastGift:{job,index}});
       if(data.stockVersion)tx.update(doc(club,'giftStock',data.stockVersion),{pendingJob:''});
@@ -74,6 +73,8 @@ export async function openGiftPack(db,uid,job,index,isCurrent=()=>true,deviceGam
       if(batch)remember({job,index,...result});
       return result;
     });
+  try {
+    return await withProjectionWallet(walletHint,isCurrent,redeem);
   } catch (error) {
     if (error.code==='permission-denied' && (await getDocFromServer(gift)).data()?.opened>index) alreadyRedeemed();
     throw error;

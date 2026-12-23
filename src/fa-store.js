@@ -116,6 +116,7 @@ export async function transactFA(db,u,a,now=Date.now){
 export function faClient(db,uid,clock,notify,ready){
   let key='',stop,prev,reset=0,seen='',busy=false,until=0;
   let view={},settling=false,again=0,finished=0;
+  let preview;
   const fetch=async ref=>(await getDocFromServer(ref)).data();
   async function refresh(config,club,wallet,page,bookSeq){
     const user=uid(),now=clock(),day=faDay(now),live=page==='economy',hold=dailyHold(wallet);
@@ -137,7 +138,16 @@ export function faClient(db,uid,clock,notify,ready){
           if(live||hold?.day===day)stop=onSnapshot(ref,s=>handle('today',s.data()),err);
           else fetch(ref).then(r=>handle('today',r),err);
         }
-        if(day+1>=first && now>=faOpen(day))fetch(roundRef(db,day+1)).then(r=>handle('tomorrow',r),err);
+        if(day+1>=first && now>=faOpen(day)){
+          if(preview?.user!==user||preview.day!==day||preview.until<=now){
+            preview={day,user,until:now+300000,promise:fetch(roundRef(db,day+1))};
+          }
+          const item=preview;
+          item.promise.then(r=>{if(!r&&preview===item)preview=null;handle('tomorrow',r);},e=>{
+            if(preview===item)preview=null;
+            err(e);
+          });
+        }
         if(hold&&hold.day!==day)prev=onSnapshot(roundRef(db,hold.day),s=>handle('previous',s.data()),err);
       }
     }
@@ -165,7 +175,7 @@ export function faClient(db,uid,clock,notify,ready){
       if(hold&&auction&&(auction.closed||!validHold(auction,hold)||(auction.day<sealedFrom&&now>=auction.closes))){
         until=now+3000;await transactFA(db,user,{op:'release'},clock);
       }
-      if(signature!==seen||view.own?.some(s=>s.until<=now)){
+      if(signature!==seen||view.own?.some(s=>s.status==='open'&&s.until<=now)){
         const rows=await Promise.all(ids.map(async id=>({id,...await fetch(transfer(db,id))})));
         if(user!==uid())return;
         seen=signature;view.own=rows;notify();
@@ -174,7 +184,7 @@ export function faClient(db,uid,clock,notify,ready){
       }
     }catch{until=now+30000;seen='';}finally{busy=false;}
   }
-  return {refresh,reload(){key='';},get view(){return view;},async offer(id){
+  return {refresh,reload(){key='';preview=null;},get view(){return view;},async offer(id){
     const sale=await fetch(transfer(db,id));
     if(!sale||sale.status!=='open'||sale.until<=clock())return null;
     const remaining=left(sale,(await fetch(head(db,sale.seller)))?.seq||0);

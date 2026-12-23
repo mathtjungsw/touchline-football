@@ -18,6 +18,7 @@ import {activateRandomUpgrades,tickEconomy} from '../tools/economy.mjs';
 import {blankWallet,walletEntry} from '../src/economy.js';
 import {settleDirectSale} from '../src/direct-sales.js';
 import {buyPointPack} from '../src/point-packs.js';
+import {usageReport} from '../src/firestore-usage.js';
 import {settleDeviceUpgrade} from '../src/device-upgrades.js';
 import {compactMatchResult,runPreparedMatch} from '../src/browser-match.js';
 import {availableCards,catalogRelease,dataset,expandedCardSeasons} from '../src/catalog.js';
@@ -227,7 +228,7 @@ test('point packs are created on purchase and old packs can still be opened',asy
     await seed(db=>updateDoc(doc(db,'wallets',uid),{balance:630}));
     for(let i=0;i<15;i++){
       const request=crypto.randomUUID();
-      assert.equal(await buyPointPack(a,uid,request,draw),'shop-'+request);
+      assert.equal(await buyPointPack(a,uid,request,{...draw,fresh:true}),'shop-'+request);
     }
     assert.equal((await getDoc(wallet)).get('balance'),30);
     assert.equal((await getDoc(profile)).get('pastPacks').length,18);
@@ -354,7 +355,13 @@ test('random upgrades rebalance existing cards once and save exactly the selecte
     await assertFails(settleDeviceUpgrade(web,{...stale,steppedUpgrade:false}));
     assert.equal((await wallet.get()).get('balance'),200);
     assert.equal((await settleDeviceUpgrade(web,stale)).receipt.skills.length,5);
-    assert.equal((await settleDeviceUpgrade(web,configured(3))).receipt.skills.length,6);
+    const live={profile:{owned},season:{engine:'5',pending:0},seq:1};
+    const fast={...configured(3),live};
+    const baseline=usageReport()['device-upgrades'].reads;
+    const boosted=await settleDeviceUpgrade(web,fast);
+    assert.equal(boosted.receipt.skills.length,6);
+    assert.equal(usageReport()['device-upgrades'].reads-baseline,2);
+    assert.equal((await settleDeviceUpgrade(web,fast)).receipt.id,boosted.receipt.id);
     const last=configured(4);
     const [highest,recovered]=await Promise.all([settleDeviceUpgrade(web,last),settleDeviceUpgrade(web,last)]);
     assert.equal(highest.receipt.skills.length,7);

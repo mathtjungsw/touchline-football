@@ -3,14 +3,14 @@ import {measured} from './firestore-usage.js';
 const {getDocFromServer,runTransaction}=measured('ranked-packs');
 import {applyPack} from './game.js';
 import {packCredit} from './squad-rewards.js';
-import {writeMatchProjection} from './device-settlement.js';
+import {writeMatchProjection,withProjectionWallet} from './device-settlement.js';
 
-export async function openRankedPack(db,{uid,id,draw,deviceGames,isCurrent=()=>true}){
+export async function openRankedPack(db,{uid,id,draw,deviceGames,walletHint,isCurrent=()=>true}){
   const club=doc(db,'clubs',uid),receipt=doc(club,'seasonPacks',id);
   let selection;
   const redeemed=snap=>({cards:snap.get('cards'),alreadyRedeemed:true});
   try{
-    return await runTransaction(db,async tx=>{
+    return await withProjectionWallet(walletHint,isCurrent,hint=>runTransaction(db,async tx=>{
       const saved=await tx.get(receipt);
       if(saved.exists())return redeemed(saved);
       const profile=(await tx.get(club)).data();
@@ -18,14 +18,15 @@ export async function openRankedPack(db,{uid,id,draw,deviceGames,isCurrent=()=>t
       if(profile.pendingPack)throw Error('열고 있는 팩을 먼저 확인해 주세요.');
       selection??=await draw();
       const {owned,duplicates}=applyPack(profile.owned,selection);
-      const wallet=deviceGames && owned.length!==profile.owned.length ? await tx.get(doc(db,'wallets',uid)) : null;
+      const changed=deviceGames && owned.length!==profile.owned.length;
+      const wallet=changed ? hint??(await tx.get(doc(db,'wallets',uid))).data() : null;
       if(!isCurrent())throw Error('구단이 변경됐습니다.');
-      if(wallet)writeMatchProjection(db,tx,uid,owned,wallet.data());
+      if(changed)writeMatchProjection(db,tx,uid,owned,wallet);
       tx.set(receipt,{cards:selection,at:serverTimestamp()});
       const {fields,bonus}=packCredit(profile,selection,duplicates);
       tx.update(club,{owned,...fields,lastRankedPack:id,receiptIds:[...profile.receiptIds,id]});
       return {cards:selection,duplicates,...(bonus?{bonus}:{})};
-    });
+    }));
   }catch(error){
     if(error.code==='permission-denied'){
       const saved=await getDocFromServer(receipt);

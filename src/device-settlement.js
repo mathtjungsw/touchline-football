@@ -20,6 +20,16 @@ import {kitFor} from './club-kits.js';
 const LEASE_MS=5000;
 const book=(db,uid)=>doc(db,'matchBooks',uid);
 const ledger=(db,uid,seq)=>doc(book(db,uid),'games',String(seq));
+// Rules verify the projection against the post-commit wallet. Re-read once on a
+// conflict without reserving a second pack or changing the selected cards.
+export async function withProjectionWallet(hint,isCurrent,commit){
+  try{return await commit(hint);}
+  catch(error){
+    if(!hint||error.code!=='permission-denied'||!isCurrent())throw error;
+    return commit();
+  }
+}
+
 export function writeMatchProjection(db,tx,uid,owned,wallet,renewalId) {
   const version=doc(collection(book(db,uid),'versions'));
   tx.set(doc(book(db,uid),'source','current'),{version:version.id,at:serverTimestamp(),...(renewalId?{renewal:renewalId}:{})});
