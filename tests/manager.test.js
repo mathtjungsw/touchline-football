@@ -166,7 +166,7 @@ test('시즌 카드 전부와 임시 선수의 허용 칸 판정 및 필터',()=
   const cards=new MatchCards(dataset.cards.map(c=>[c.id,c]));
   const all=[...cards.values(),...TEMP_IDS.map(k=>cards.get(k))];
   const slots=GRID.map((_,i)=>gridSlot(i));
-  assert.equal(all.length,15711);
+  assert.equal(all.length,17671);
   for(const card of all){
     const {main,other,origin}=positionsOf(card);
     assert.ok(origin&&main.length,card.id);

@@ -1,4 +1,4 @@
-"""Build the 2013–18 season cards from attributed club squads and match records."""
+"""Build the 2013–19 season cards from attributed club squads and match records."""
 
 import argparse
 from collections import Counter, defaultdict
@@ -79,7 +79,7 @@ def season_teams(connection, match_db, season, old_names):
         ):
             if code := LEAGUE_IDS.get(league):
                 teams_in_matches[code].update((home, away))
-    match_names = dict(match_db.execute("select team_api_id,team_long_name from Team"))
+    match_names = dict(match_db.execute("select team_api_id,team_long_name from Team")) if year<=2015 else {}
     teams = {}
     for page in selected:
         league, title = page["competition"], page["club"]
@@ -166,7 +166,7 @@ def pick_squads(stints, teams, start, end):
 
 
 def build(source, match_path, output, offline_names):
-    old = [json.loads((output/f"players-{year}-{(year+1)%100:02}.json").read_text(encoding="utf8")) for year in range(2010,2013)]
+    old = [json.loads((output/f"players-{year}-{(year+1)%100:02}.json").read_text(encoding="utf8")) for year in range(2010,int(SEASONS[0][:4]))]
     old_names = {club_key(c["name"]): c["nameKo"] for season in old for c in season["clubs"]}
     names = {c["sourceQid"]: c["nameKo"] for season in old for c in season["cards"] if c.get("sourceQid")} | KOREAN_NAMES
     photos = {c["sourceQid"]: c["photo"] for season in old for c in season["cards"] if c.get("sourceQid") and c.get("photo")}
@@ -265,6 +265,9 @@ def build(source, match_path, output, offline_names):
                     c["tier"]="S" if i<len(ranked)*.05 else "A" if i<len(ranked)*.20 else "B" if i<len(ranked)*.55 else "C"
                     apply_card_adjustment(c)
                     if c.get("country")=="KR": c["tier"]="S"
+            if season=="2018-19":
+                from edition_2018 import enrich
+                enrich(cards,teams,old,output)
             clubs=[{k:v for k,v in club.items() if k in ("id","name","nameKo","league","source_revid","source_lang")} for club in teams.values()]
             assert len(cards)==len({c["id"] for c in cards})==1960
             data={"schemaVersion":old[0]["schemaVersion"],"cardSetId":"euro-"+season,"season":season,"leagues":old[0]["leagues"],
@@ -279,5 +282,7 @@ if __name__ == "__main__":
     for name in ("source","matches","output"):
         parser.add_argument(name,type=Path)
     parser.add_argument("--offline-names",action="store_true")
+    parser.add_argument("--next",action="store_true",help="Build only 2018-19")
     args=parser.parse_args()
+    if args.next: SEASONS=("2018-19",)
     build(args.source,args.matches,args.output,args.offline_names)

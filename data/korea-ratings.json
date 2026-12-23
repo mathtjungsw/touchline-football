@@ -43,5 +43,11 @@
   "euro-2017-18-q16182353": {"name":"이승우","overall":86,"skills":{"ballControl":18,"finishing":17,"aerialPlay":17,"decisions":16,"composure":18,"positioning":17,"acceleration":18,"speed":16,"strength":16}},
   "euro-2017-18-q313083": {"name":"기성용","overall":88,"skills":{"ballControl":16,"passing":19,"tackling":16,"vision":19,"decisions":19,"composure":19,"workRate":16,"positioning":16,"stamina":16}},
   "euro-2017-18-q439722": {"name":"손흥민","overall":94,"skills":{"ballControl":19,"finishing":19,"aerialPlay":18,"decisions":18,"composure":19,"positioning":19,"acceleration":19,"speed":19,"strength":18}},
-  "euro-2017-18-q211691": {"name":"석현준","overall":85,"skills":{"ballControl":16,"finishing":19,"aerialPlay":19,"decisions":16,"composure":16,"positioning":16,"acceleration":16,"speed":16,"strength":18}}
+  "euro-2017-18-q211691": {"name":"석현준","overall":85,"skills":{"ballControl":16,"finishing":19,"aerialPlay":19,"decisions":16,"composure":16,"positioning":16,"acceleration":16,"speed":16,"strength":18}},
+  "euro-2018-19-q766423": {"name":"권창훈","overall":87,"skills":{"ballControl":18,"passing":16,"crossing":19,"vision":18,"acceleration":18,"speed":16,"stamina":17}},
+  "euro-2018-19-q348543": {"name":"구자철","overall":88,"skills":{"ballControl":17,"passing":17,"crossing":19,"vision":17,"acceleration":18,"speed":17,"stamina":17}},
+  "euro-2018-19-q371788": {"name":"지동원","overall":86,"skills":{"ballControl":17,"finishing":19,"aerialPlay":15,"decisions":15,"composure":15,"positioning":19,"acceleration":18,"speed":17,"strength":16}},
+  "euro-2018-19-q313083": {"name":"기성용","overall":89,"skills":{"ballControl":16,"passing":20,"tackling":17,"vision":19,"decisions":17,"composure":16,"workRate":17,"positioning":18,"stamina":18}},
+  "euro-2018-19-q211691": {"name":"석현준","overall":85,"skills":{"ballControl":17,"finishing":17,"aerialPlay":15,"decisions":15,"composure":17,"positioning":18,"acceleration":18,"speed":16,"strength":17}},
+  "euro-2018-19-q439722": {"name":"손흥민","overall":94,"skills":{"ballControl":18,"finishing":20,"aerialPlay":17,"decisions":16,"composure":19,"positioning":20,"acceleration":19,"speed":17,"strength":19}}
 }

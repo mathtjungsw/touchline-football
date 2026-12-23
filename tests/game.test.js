@@ -365,7 +365,7 @@ test('the five seasons use 98 real clubs with twenty unique cards in the agreed 
 test('expanded seasons have separate sets of 20 cards per club and join draws only after activation',()=>{
   const next=cardSeasons.find(season=>season.season==='2011-12');
   const latest=cardSeasons.find(season=>season.season==='2012-13');
-  assert.equal(catalog.cards.length,15680);
+  assert.equal(catalog.cards.length,17640);
   assert.equal(new Set(catalog.cards.map(card=>card.id)).size,catalog.cards.length);
   assert.equal(new Set(catalog.clubs.map(club=>club.id)).size,catalog.clubs.length);
   for (const season of cardSeasons.slice(1)) {
@@ -407,13 +407,33 @@ test('expanded seasons have separate sets of 20 cards per club and join draws on
   assert(packFor(enabled,()=>.999,'GK').every(id=>latest.cards.some(card=>card.id===id && card.position==='GK')));
 });
 
-test('한국 선수 45장만 S급으로 올리고 이전 경기와 성장 원본을 보존한다',()=>{
+test('2018-19 카드 활성화 전후 명단과 모든 포지션별 등급 추첨',()=>{
+  const years=cardSeasons.map(d=>d.season);
+  const prev=availableCards({cardSeasons:years.slice(0,-1)});
+  const all=availableCards({cardSeasons:years});
+  assert.equal(prev.length,15680);
+  assert.ok(prev.every((c,i)=>c===all[i]));
+  for(const pos of ['','GK','DF','MF','FW']){
+    for(const [tier,roll] of [['S',0],['A',.05],['B',.2],['C',.6]]){
+      let i=0;
+      const ids=packFor(all,()=>i++%2?.999999:roll,pos);
+      for(const id of ids){
+        const card=all.find(c=>c.id===id);
+        assert.equal(card.season,'2018-19');
+        assert.equal(card.tier,tier);
+        if(pos)assert.equal(card.position,pos);
+      }
+    }
+  }
+});
+
+test('한국 선수 51장만 S급으로 올리고 이전 경기와 성장 원본을 보존한다',()=>{
   const cards=new Map(catalog.cards.map(c=>[c.id,c]));
   const old=fixtureCards(cards,KOREA_RATINGS_AT-1),current=fixtureCards(cards,KOREA_RATINGS_AT);
   const korea=catalog.cards.filter(c=>c.scouting?.country==='KR');
-  assert.equal(korea.length,45);
+  assert.equal(korea.length,51);
   assert.equal(new Set(korea.map(c=>c.nameKo)).size,15);
-  assert.equal(korea.filter(c=>c.overall>=90).length,11);
+  assert.equal(korea.filter(c=>c.overall>=90).length,12);
   for(const card of catalog.cards){
     const prior=old.get(card.id);
     if(card.scouting?.country!=='KR'){assert.equal(prior,card);continue;}

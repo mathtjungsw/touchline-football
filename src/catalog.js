@@ -8,11 +8,13 @@ import season2014 from '../data/players-2014-15.json' with {type:'json'};
 import season2015 from '../data/players-2015-16.json' with {type:'json'};
 import season2016 from '../data/players-2016-17.json' with {type:'json'};
 import season2017 from '../data/players-2017-18.json' with {type:'json'};
+import season2018 from '../data/players-2018-19.json' with {type:'json'};
 import positions from '../data/positions-v2.json' with {type:'json'};
 import scouting from '../data/scouting.json' with {type:'json'};
 
 export const originalSeason=original.season;
-export const cardSeasons=[original,season2011,season2012,season2013,season2014,season2015,season2016,season2017];
+export const cardSeasons=[original,season2011,season2012,season2013,season2014,season2015,season2016,season2017,season2018];
+// Stable registry namespace used by existing gifts and live rules. cardSeasons controls availability.
 export const expandedCardSeasons=cardSeasons.map(season=>season.season);
 export const catalogRelease='cards-2017-18';
 for (const season of cardSeasons) {

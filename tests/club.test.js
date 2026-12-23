@@ -27,8 +27,8 @@ const build=()=>{
 
 test('도감 전체와 현역, 과거 보유, 중복·FA 재획득 및 별도 기기에서의 획득을 구분한다',()=>{
   const index=collectionIndex(),ids=[...cards.keys()];
-  assert.equal(index.rows.length,15680);assert.equal(index.totals.korea,45);
-  assert.equal(index.teams.size,8*98);
+  assert.equal(index.rows.length,17640);assert.equal(index.totals.korea,51);
+  assert.equal(index.teams.size,9*98);
   const firstTeam=index.rows.filter(r=>r.group===index.rows[0].group).map(r=>r.id);
   assert.equal(firstTeam.length,20);
   const p1=acquiredProgress({owned:firstTeam},[ids.at(-1)]),p2=acquiredProgress({owned:[ids.at(-2)]});
@@ -37,7 +37,7 @@ test('도감 전체와 현역, 과거 보유, 중복·FA 재획득 및 별도 �
   assert.deepEqual(knownCards(profile),new Set([...firstTeam,ids.at(-1),ids.at(-2)]));
   assert.deepEqual(acquiredProgress(profile,[firstTeam[1]]),merged);
   assert.deepEqual(merged.awards.sort(),['elite','korea']);
-  assert.ok(p1.seen.length<=2616);
+  assert.ok(p1.seen.length<=2940);
   assert.ok(collectionProgress(profile).awards.includes('rim'));
   const all=collectionProgress({owned:ids});
   assert.equal(all.total,ids.length);

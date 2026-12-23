@@ -1925,14 +1925,14 @@ function showReleaseNotice() {
       </div><div class="tl-release-actions"><button type="button" class="tl-btn tl-primary" data-action="close">확인</button></div>`);
     return;
   }
-  const key='touchline-release:2017-18-cards:practice';
+  const key='touchline-release:2018-19-cards:practice';
   try {
     if (localStorage.getItem(key)==='1') return;
     localStorage.setItem(key,'1');
   } catch { /* A blocked browser store still allows one notice per page load. */ }
   openDialog('업데이트 안내',`<div class="tl-release-notice">
     <img src="./pack-shop.webp" alt="" width="840" height="560" decoding="async">
-    <p><span>2013–14~2017–18 선수 카드 출시</span> <span>유럽 5개 리그 선수 9,800장 추가</span></p>
+    <p><span>2018–19 선수 카드 출시</span> <span>유럽 5개 리그 선수 1,960장 추가</span></p>
     </div><div class="tl-release-actions">
       <button type="button" class="tl-btn" data-action="close">확인</button>
       <button type="button" class="tl-btn tl-primary" data-action="release-packs"${state.club?'':' hidden'}>카드팩 보기</button>
