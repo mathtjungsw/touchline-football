@@ -1556,7 +1556,8 @@ service cloud.firestore {
         validExpiryClub(uid,resource.data,request.resource.data,expiryProof(uid));
       function validCollection(p){
         return p is map && p.keys().hasOnly(['seen','awards','goals','v']) && p.v==1 &&
-          p.seen is string && p.seen.size()<=4096 && p.seen.matches('[A-Za-z0-9+/]*={0,2}') &&
+          p.seen is string && p.seen.size()<=8192 &&
+          (resource==null || p.seen.size()>=resource.data.get('progress',{}).get('seen','').size()) && p.seen.matches('[A-Za-z0-9+/]*={0,2}') &&
           p.awards is list && p.awards.size()<=7 && p.awards.hasOnly(['rim','laurel','korea','keeper','elite','counter','defense']) &&
           p.goals is map && p.goals.size()<=100;
       }

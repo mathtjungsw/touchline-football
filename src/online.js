@@ -20,7 +20,7 @@ import {LEGACY_FORMATIONS} from './formation.js';
 import {decemberPreparationAt,decemberUpgrade,needsDecemberUpgrade,regularResultUpdate,nextSeasonOpening,seasonCompletedAt,advancePlayoff,phaseDue,planRegularRound,previewRegularSchedule,playoffResult,regularGameResumeAt,regularSlot,roundDrawTime,seasonMembers} from './league.js';
 import { emulatorProject, firebaseConfig } from './firebase-settings.js';
 import {catalogRelease} from './catalog.js';
-import {loadPackPool} from './card-data.js';
+import {loadPackPool,syncEditions} from './card-data.js';
 import {onlineWorkshop} from './workshop-store.js';
 import {contractEnd,contractLineup,quoteRenewal} from './contracts.js';
 import {openGiftPack} from './gift-packs.js';
@@ -908,7 +908,7 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       ready();
     },failed));
     subscriptions.push(onSnapshot(configRef,snap=>{
-      config = snap.data();watchDetails();
+      config = snap.data();syncEditions(config);watchDetails();
       watchEconomy();
       syncSeasonSubscription();
       if (!config) error = '아직 서버에 리그 설정이 없습니다.';

@@ -2,9 +2,10 @@ import {cardSeasons} from './catalog.js';
 
 // v1 assigns each card one bit, sorted inside immutable season blocks. Append new
 // seasons after the existing blocks; never reorder old IDs in a published index.
-let offsets;
+let offsets,editionCount;
 function index(){
-  if(!offsets){
+  if(!offsets || editionCount!==cardSeasons.length){
+    editionCount=cardSeasons.length;
     offsets=new Map();
     for(const edition of cardSeasons){
       for(const id of edition.cards.map(c=>c.id).sort())offsets.set(id,offsets.size);
@@ -13,7 +14,7 @@ function index(){
   return offsets;
 }
 function unpack(value){
-  if(!value||typeof value!=='string'||value.length>4096)return new Uint8Array();
+  if(!value||typeof value!=='string'||value.length>8192)return new Uint8Array();
   try{return Uint8Array.from(atob(value),ch=>ch.charCodeAt(0));}catch{return new Uint8Array();}
 }
 function pack(bytes){
@@ -50,7 +51,7 @@ export function acquiredProgress(profile,ids=[]){
 }
 let catalog;
 export function collectionIndex(){
-  if(catalog)return catalog;
+  if(catalog?.years.size===cardSeasons.length)return catalog;
   const rows=[],teams=new Map(),totals={korea:0,keeper:0,elite:0},years=new Map(),byId=new Map();
   for(const edition of cardSeasons){
     years.set(edition.season,edition.cards.length);

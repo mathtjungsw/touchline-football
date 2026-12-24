@@ -98,8 +98,8 @@ def season_teams(connection, match_db, season, old_names):
         fingerprint = sha256(f"{league}:{title}".encode()).hexdigest()[:10]
         teams[key] = {**page, "id": f"club-{season}-{fingerprint}", "name": title, "nameKo": name_ko,
                       "league": league, "matchName": match_names.get(key, title)}
-    assert len(teams) == 98 and Counter(x["league"] for x in teams.values()) == {
-        "ENG-PL": 20, "DEU-BL": 18, "ITA-SA": 20, "FRA-L1": 20, "ESP-LL": 20,
+    assert len(teams) == (96 if year>=2023 else 98) and Counter(x["league"] for x in teams.values()) == {
+        "ENG-PL": 20, "DEU-BL": 18, "ITA-SA": 20, "FRA-L1": 18 if year>=2023 else 20, "ESP-LL": 20,
     }
     return teams
 
@@ -265,14 +265,15 @@ def build(source, match_path, output, offline_names):
                     c["tier"]="S" if i<len(ranked)*.05 else "A" if i<len(ranked)*.20 else "B" if i<len(ranked)*.55 else "C"
                     apply_card_adjustment(c)
                     if c.get("country")=="KR": c["tier"]="S"
-            if season=="2018-19":
+            if year>=2018:
                 from edition_2018 import enrich
                 enrich(cards,teams,old,output)
             clubs=[{k:v for k,v in club.items() if k in ("id","name","nameKo","league","source_revid","source_lang")} for club in teams.values()]
-            assert len(cards)==len({c["id"] for c in cards})==1960
+            assert len(cards)==len({c["id"] for c in cards})==len(teams)*20
             data={"schemaVersion":old[0]["schemaVersion"],"cardSetId":"euro-"+season,"season":season,"leagues":old[0]["leagues"],
                   "clubs":clubs,"cards":cards}
             (output/f"players-{season}.json").write_text(json.dumps(data,ensure_ascii=False,separators=(",",":"))+"\n",encoding="utf8")
+            old.append(data)
             names |= {p["sourceQid"]:p["nameKo"] for p in cards if "sourceQid" in p}
             print(season,len(cards),Counter(c["league"] for c in cards),sum(c.get("country")=="KR" for c in cards),flush=True)
 
@@ -283,6 +284,8 @@ if __name__ == "__main__":
         parser.add_argument(name,type=Path)
     parser.add_argument("--offline-names",action="store_true")
     parser.add_argument("--next",action="store_true",help="Build only 2018-19")
+    parser.add_argument("--series",action="store_true")
     args=parser.parse_args()
+    if args.series: SEASONS=tuple(f"{y}-{y-1999}" for y in range(2019,2026))
     if args.next: SEASONS=("2018-19",)
     build(args.source,args.matches,args.output,args.offline_names)

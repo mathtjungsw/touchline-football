@@ -1,9 +1,10 @@
+import {allCards} from '../src/catalog.js';
 import {FieldValue} from 'firebase-admin/firestore';
 import {blankWallet,matchPoints,walletEntry} from '../src/economy.js';
 import {applyRecordedWear,expiryCandidates,expireCards,EXPIRY_CHUNK} from '../src/squad-contracts.js';
 import {dataset} from '../src/catalog.js';
 
-const cards=new Map(dataset.cards.map(card=>[card.id,card]));
+const cards=new Map(allCards.map(card=>[card.id,card]));
 
 export function versionFor(tx,db,uid,owned,wallet) {
   const root=db.collection('matchBooks').doc(uid),version=root.collection('versions').doc();

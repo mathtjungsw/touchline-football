@@ -3,7 +3,7 @@ import {fileURLToPath} from 'node:url';
 import {createHash} from 'node:crypto';
 import {basename} from 'node:path';
 import {build} from 'esbuild';
-import {cardSeasons,originalSeason} from '../src/catalog.js';
+import {allCardSeasons as cardSeasons,originalSeason} from '../src/catalog.js';
 
 const root = new URL('..',import.meta.url);
 const markup = await readFile(new URL('index.html',root),'utf8');
@@ -117,4 +117,12 @@ await Promise.all([
     }
   }),
 ]);
+const series={};
+for(const [{data,detailVersion,leagues}] of packDetails.slice(9)){
+  const files=['draw.json',...Object.keys(leagues).flatMap(k=>[k+'.json',k+'-summary.json'])];
+  series[data.season]={version:detailVersion,hashes:{}};
+  for(const file of files)series[data.season].hashes[file]=createHash('sha256')
+    .update(await readFile(new URL('dist/cards/'+detailVersion+'/'+file,root))).digest('hex');
+}
+await writeFile(new URL('dist/series.json',root),JSON.stringify(series));
 console.log('dist/index.html · '+Math.round(Buffer.byteLength(html)/1024)+' KB');

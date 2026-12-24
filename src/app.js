@@ -2073,7 +2073,15 @@ async function settle() {
   }
 }
 let latestUpdate, summaryRequest, summaryRetry;
+let loadedCards=dataset.cards.length;
 function receive(update) {
+  if(loadedCards!==dataset.cards.length){
+    for(const club of dataset.clubs)clubs.set(club.id,club.nameKo);
+    const select=q('#tl-roster-season');
+    for(const season of new Set(dataset.cards.slice(loadedCards).map(cardSeason)))
+      select.add(new Option(seasonLabel(season),season),1);
+    loadedCards=dataset.cards.length;
+  }
   latestUpdate=update;
   const ids=[...(update.club?.owned||[]),...(update.submitted?.ids||[])];
   if(needsCardSummaries(ids)){

@@ -1,8 +1,14 @@
 import {MatchCards} from './reserves.js';
-import {cardSeason,cardSeasons,catalogRelease,dataset} from './catalog.js';
+import {cardSeason,activateEditions,allCardSeasons as cardSeasons,catalogRelease,dataset} from './catalog.js';
 
 export {dataset};
 export const cards=new MatchCards(dataset.cards.map(card=>[card.id,card]));
+
+export function syncEditions(config){
+  for(const edition of activateEditions(config?.cardSeasons)){
+    for(const card of edition.cards)cards.set(card.id,card);
+  }
+}
 
 const requests=new Map();
 const drawPools=new Map();
@@ -71,6 +77,7 @@ export async function loadCardSummaries(ids) {
 
 export function loadPackPool(config) {
   const enabled=config?.cardSeasons || [cardSeasons[0].season];
+  if(enabled.some(year=>!seasons.has(year)))return Promise.reject(Error("새 시즌을 받으려면 터치라인 로고를 눌러 새로고침해 주세요."));
   const current=config?.catalogRelease===catalogRelease;
   const key=JSON.stringify([enabled,current]);
   if(!drawPools.has(key)){

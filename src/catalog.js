@@ -9,19 +9,33 @@ import season2015 from '../data/players-2015-16.json' with {type:'json'};
 import season2016 from '../data/players-2016-17.json' with {type:'json'};
 import season2017 from '../data/players-2017-18.json' with {type:'json'};
 import season2018 from '../data/players-2018-19.json' with {type:'json'};
+import season2019 from '../data/players-2019-20.json' with {type:'json'};
+import season2020 from '../data/players-2020-21.json' with {type:'json'};
+import season2021 from '../data/players-2021-22.json' with {type:'json'};
+import season2022 from '../data/players-2022-23.json' with {type:'json'};
+import season2023 from '../data/players-2023-24.json' with {type:'json'};
+import season2024 from '../data/players-2024-25.json' with {type:'json'};
+import season2025 from '../data/players-2025-26.json' with {type:'json'};
 import positions from '../data/positions-v2.json' with {type:'json'};
 import scouting from '../data/scouting.json' with {type:'json'};
 
 export const originalSeason=original.season;
 export const cardSeasons=[original,season2011,season2012,season2013,season2014,season2015,season2016,season2017,season2018];
+export const allCardSeasons=[...cardSeasons,season2019,season2020,season2021,season2022,season2023,season2024,season2025];
 // Stable registry namespace used by existing gifts and live rules. cardSeasons controls availability.
 export const expandedCardSeasons=cardSeasons.map(season=>season.season);
 export const catalogRelease='cards-2017-18';
-for (const season of cardSeasons) {
+const feet=new Map();
+for (const season of allCardSeasons) {
   for (const card of season.cards) {
     if (!card.nameKo) continue;
     if(positions[card.id])card.positions=positions[card.id];
     card.scouting={...scouting[card.id],...card.scouting};
+    if(card.sourceQid&&card.scouting.foot)feet.set(card.sourceQid,card.scouting.foot);
+    if(season.season>='2019-20'&&!card.scouting.foot){
+      const known=feet.get(card.sourceQid);
+      card.scouting.foot=known||(/^(LB|LWB|LM|LW)[,|]/.test(card.positions)?'왼발':'오른발')+' (추정)';
+    }
     if (card.country==='KR' || card.scouting.country==='KR') {
       card.scouting.country='KR';
       if(!Object.hasOwn(card,'legacyTrait')){
@@ -46,9 +60,22 @@ export const dataset={...original,
   cards:cardSeasons.flatMap(season=>season.cards),
 };
 
-if(dataset.cards.every(c=>c.nameKo))indexPeople(dataset.cards);
+export const allCards=allCardSeasons.flatMap(s=>s.cards);
+if(allCards.every(c=>c.nameKo))indexPeople(allCards);
+
+export function activateEditions(enabled=[]){
+  const added=[];
+  for(const edition of allCardSeasons.slice(cardSeasons.length)){
+    if(!enabled.includes(edition.season))break;
+    cardSeasons.push(edition);
+    dataset.cards.push(...edition.cards);
+    dataset.clubs.push(...edition.clubs);
+    added.push(edition);
+  }
+  return added;
+}
 
 export function availableCards(config) {
   const enabled=config?.cardSeasons || [originalSeason];
-  return cardSeasons.filter(season=>enabled.includes(season.season)).flatMap(season=>season.cards);
+  return allCardSeasons.filter(season=>enabled.includes(season.season)).flatMap(season=>season.cards);
 }

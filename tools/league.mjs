@@ -1,3 +1,4 @@
+import {allCards} from '../src/catalog.js';
 import {maintainParticipants} from './attendance.mjs';
 import {nextMembers,retainedLineups,tracking} from '../src/attendance.js';
 import { randomBytes, randomFillSync } from 'node:crypto';
@@ -32,7 +33,7 @@ if (!projectId || (emulator && !projectId.startsWith('demo-')) || (!emulator && 
 }
 if (emulator) process.env.FIRESTORE_EMULATOR_HOST ||= '127.0.0.1:8280';
 else if (process.env.FIRESTORE_EMULATOR_HOST) throw new Error('운영 프로젝트 지정과 에뮬레이터 설정을 함께 사용하지 마세요.');
-const cards = new Map(dataset.cards.map(card => [card.id,card]));
+const cards = new Map(allCards.map(card => [card.id,card]));
 const originalCards = availableCards();
 const app = initializeApp(emulator ? {projectId} : {projectId,credential:applicationDefault()});
 const db = getFirestore(app);
@@ -487,7 +488,7 @@ const expansionPack='euro-2010-11';
 const tiersRef=db.doc('system/cardTiers');
 function selectedCardSeason() {
   const data=cardSeasons.find(season=>season.season===(args['card-season'] || originalSeason));
-  if (!data || data.cards.length!==1960 || cards.size!==dataset.cards.length) {
+  if (!data || data.cards.length!==1960 || cards.size!==allCards.length) {
     throw new Error('카드 시즌 또는 5개 리그 카드 자료를 확인해 주세요.');
   }
   return data;

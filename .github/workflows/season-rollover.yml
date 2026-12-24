@@ -4,14 +4,18 @@ on:
   schedule:
     - cron: '3-58/5 * * * *'
     - cron: '0 6 * * *'
+    - cron: '30 7 * * *'
   workflow_dispatch:
     inputs:
+      series_check:
+        type: boolean
+        default: false
       auction_only:
         type: boolean
         default: false
 
 concurrency:
-  group: touchline-season-rollover
+  group: ${{ (github.event.schedule == '30 7 * * *' || inputs.series_check) && 'touchline-card-series' || 'touchline-season-rollover' }}
   cancel-in-progress: false
 
 permissions:
@@ -19,7 +23,7 @@ permissions:
 
 jobs:
   season:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && github.event.schedule != '30 7 * * *' && !inputs.series_check
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -46,3 +50,52 @@ jobs:
         if: github.event_name != 'workflow_dispatch' && github.event.schedule != '0 6 * * *' || github.event_name == 'workflow_dispatch' && inputs.auction_only != true
       - if: steps.auction.outcome == 'failure'
         run: exit 1
+
+  series:
+    if: github.ref == 'refs/heads/main' && (github.event.schedule == '30 7 * * *' || inputs.series_check)
+    outputs:
+      finished: ${{ steps.release.outputs.finished }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - id: status
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/cards-2025-26-complete" --jq 'length' > "$RUNNER_TEMP/count"
+          echo "count=$(cat "$RUNNER_TEMP/count")" >> "$GITHUB_OUTPUT"
+
+      - if: steps.status.outputs.count == '0'
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - if: steps.status.outputs.count == '0'
+        uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
+        with:
+          node-version: 24
+          cache: npm
+      - if: steps.status.outputs.count == '0'
+        run: npm ci --ignore-scripts && npm run build
+      - if: steps.status.outputs.count == '0'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          project_id: gen-lang-client-0634266978
+          workload_identity_provider: projects/818894313514/locations/global/workloadIdentityPools/touchline-season-runner/providers/github
+          service_account: touchline-season@tinywebdbstart-264506.iam.gserviceaccount.com
+      - id: release
+        if: steps.status.outputs.count == '0'
+        run: node tools/run-series.mjs ${{ inputs.series_check && '--check' || '' }}
+
+  mark-complete:
+    needs: series
+    if: needs.series.outputs.finished == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/cards-2025-26-complete -f sha="$GITHUB_SHA"

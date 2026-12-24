@@ -1,3 +1,4 @@
+import {allCards} from '../src/catalog.js';
 import {gameSide} from '../src/device-game.js';
 import {MatchCards,TEMP_IDS} from '../src/reserves.js';
 import {finalizeDailyFA} from './daily-fa.mjs';
@@ -14,9 +15,9 @@ import {applyEconomyRequest,blankWallet,condition,matchReplacements,madeMarket,m
 
 import {regularResultUpdate} from '../src/league.js';
 
-const cards=new MatchCards(dataset.cards.map(card=>[card.id,card]));
+const cards=new MatchCards(allCards.map(card=>[card.id,card]));
 
-const oldCards=new Map(dataset.cards.map(card=>[card.id,card.legacyTier ?
+const oldCards=new Map(allCards.map(card=>[card.id,card.legacyTier ?
   {...card,tier:card.legacyTier,scouting:{...card.scouting,trait:card.legacyTrait}} : card]));
 const initialRandom=()=>randomBytes(16).toString('hex');
 const projectWallet=(db,uid)=>db.doc('wallets/'+uid);

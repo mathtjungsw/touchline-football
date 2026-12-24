@@ -20,15 +20,21 @@ ROLES = {'손흥민':'LW,ST|RW','권창훈':'RM,CAM|LM','구자철':'CM,CAM|CDM'
          '루카 모드리치':'CM|CAM,CDM','버질 판데이크':'CB|','제이든 산초':'RM,LM|CAM','라힘 스털링':'LW,RW|ST'}
 TARGET = {'손흥민':94,'기성용':89,'구자철':88,'권창훈':87,'지동원':86,'석현준':85}
 
+SERIES_NAMES = dict(Q14320553='황의조',Q16174734='이강인',Q18551518='황희찬',Q36346274='정우영',
+    Q16234741='이재성',Q28699707='김민재',Q61905360='홍현석',Q77862076='권혁규')
+LABELS = {'데클란 리케':'데클란 라이스','콜레 팔메르':'콜 파머','유데 벨링함':'주드 벨링엄','요베 벨링함':'조브 벨링엄','에를링 할란트':'엘링 홀란','야말 무지알라':'자말 무시알라','올리에 바트킨스':'올리 왓킨스','1. 프크 하이덴하임':'하이덴하임','1. 프크 우니온 베를린':'우니온 베를린','브렌트포르드 프.크.':'브렌트퍼드','레 아브레 아크':'르아브르','레에드스 우니테드 프.크.':'리즈 유나이티드','노팅그함 포레스트 프.크.':'노팅엄 포리스트','파리스 프크':'파리 FC','피사 스크':'피사','르크 렌스':'랑스','우.스. 크레모네세':'크레모네세'}
 def enrich(cards,teams,old,output):
     for t in teams.values():
         t['nameKo']=CLUBS.get(t['name'],t['nameKo'])
+        t['nameKo']=LABELS.get(t['nameKo'],t['nameKo'])
     prev={c['sourceQid']:c for c in old[-1]['cards'] if c.get('sourceQid')}
     positions=json.loads((output/'positions-v2.json').read_text('utf8'))
     ratings=output/'korea-ratings.json'
     table=json.loads(ratings.read_text('utf8'))
+    positions.update({c['id']:c['positions'] for c in old[-1]['cards'] if c.get('positions')})
     for c in cards:
         name=c['nameKo']=NAMES.get(c['nameKo'],c['nameKo'])
+        name=c['nameKo']=SERIES_NAMES.get(c.get('sourceQid'),LABELS.get(name,name))
         prior=prev.get(c.get('sourceQid'),{})
         pos=c['position']
         if name in ROLES:
@@ -46,7 +52,7 @@ def enrich(cards,teams,old,output):
         attrs=c['attributes'].copy()
         def overall():
             return int(5*sum(attrs[k]*w for k,w in weights.items())/sum(weights.values())+.5)
-        while overall()<TARGET[name]:
+        while overall()<TARGET.get(name,86):
             key=min((k for k in weights if attrs[k]<20),key=lambda k:(attrs[k]-c['attributes'][k],-weights[k]))
             attrs[key]+=1
         table[c['id']]=dict(name=name,overall=overall(),skills={k:v for k,v in attrs.items() if v!=c['attributes'][k]})
