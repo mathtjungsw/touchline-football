@@ -42,15 +42,22 @@ export function settleDeviceRenewal(db,{uid,seasonId,intent,cards,clock,isCurren
   const receipt=doc(walletRef,'ledger',intent.id);
   const {key:card}=intent;
   return runTransaction(db,async tx=>{
-    const saved=await tx.get(receipt);
-    if(saved.exists())return {receipt:saved.data()};
+    // A confirmed owner snapshot plus a create-only receipt allows the normal
+    // path to omit two reads. Recovery and stale snapshots take the full path.
+    const fast=live?.profile && !walletHasRenewal(live.wallet,intent.id);
+    const saved=fast?null:await tx.get(receipt);
+    if(saved?.exists())return {receipt:saved.data()};
     if(!isCurrent())throw renewalRejected('구단 또는 시즌이 바뀌었습니다. 계약을 다시 확인해 주세요.');
     const [club,wallet,season,head,job,training]=await Promise.all([
-      tx.get(clubRef),tx.get(walletRef),live?null:tx.get(seasonRef),
+      fast?null:tx.get(clubRef),tx.get(walletRef),live?null:tx.get(seasonRef),
       live?null:tx.get(doc(db,'matchBooks',uid)),live?null:tx.get(doc(db,'economyRequests',uid)),
-      tx.get(doc(db,'workshops',uid,'players',card)),
+      live&&Object.hasOwn(live,'training')?{data:()=>live.training}:tx.get(doc(db,'workshops',uid,'players',card)),
     ]);
-    const profile=club.data(),account=wallet.data(),active=live?.season??season.data();
+    const profile=fast?live.profile:club.data(),account=wallet.data(),active=live?.season??season.data();
+    if(fast&&walletHasRenewal(account,intent.id)){
+      const prior=await tx.get(receipt);
+      if(prior.exists())return {receipt:prior.data()};
+    }
     if(!profile || !active || active.closedAt || active.engine!=='5')throw renewalRejected('현재 시즌을 다시 확인해 주세요.');
     if((profile.squadResetId || '')!==intent.reset)throw renewalRejected('선수단이 바뀌었습니다. 계약을 다시 확인해 주세요.');
     if(job?.data()?.status==='pending')return {waiting:'처리 중인 거래가 끝나면 계약 연장을 저장합니다.'};

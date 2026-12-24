@@ -140,7 +140,8 @@ test('FA 마감 후 접속 기기가 동시 정산해도 최고가 한 구단에
       await setDoc(doc(db,'matchBooks/b/source/current'),{version:'duplicate'});
       await setDoc(doc(db,'matchBooks/b/versions/duplicate'),{owned,players:{},seq:0});
     });
-    await seed(db=>updateDoc(doc(db,lot),{closes:Date.now()-500}));
+    // Both the simulated client clock and the emulator clock must be past closing.
+    await seed(db=>updateDoc(doc(db,lot),{closes:Math.min(faClose(d),Date.now()-500)}));
     if(n===1){
       await seed(db=>setDoc(doc(db,'faDays/'+(d+1)),{day:d+1,show:now-5000,closes:faClose(d+1)}));
       const client=faClient(c,()=> 'c',()=>faClose(d)+1000,()=>{});

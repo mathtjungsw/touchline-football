@@ -103,14 +103,15 @@ async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLi
   const teams=[fixture.home,fixture.away];
   const prepared=await Promise.all(teams.map(async id=>{
     const sideKey=active.id+'/'+fixture.id+'/'+id;
+    const cachedSeq=cache?.heads?.get(id);
     const [fixed,head]=await Promise.all([cache?.inputs.get(sideKey) || Promise.all([findLineup(id),
       getDocsFromServer(query(collection(book(db,id),'versions'),where('at','<',Timestamp.fromMillis(fixture.kickoff)),orderBy('at','desc'),limit(1)))])
       .then(([lineup,versions])=>{
         const row=versions.docs[0],fixed={lineup,version:row?.id||'starter',snapshot:row?.data()||{owned:starters,players:{},seq:0}};
         cache?.inputs.set(sideKey,fixed);return fixed;
-      }),getDocFromServer(book(db,id))]);
+      }),cachedSeq===undefined?getDocFromServer(book(db,id)):null]);
     const {lineup,snapshot,version}=fixed;
-    const seq=head.data()?.seq||0;
+    const seq=cachedSeq??(head.data()?.seq||0);
     const key=cache && cache.scope+'/contracts/'+id, prior=key && readLocal(key);
     const reuse=prior?.version===version && prior.seq>=snapshot.seq && prior.seq<=seq;
     const start=reuse?prior.seq:snapshot.seq;
@@ -142,11 +143,11 @@ async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLi
   const kits=teamStyles && kitFor(teamStyles,fixture.home,fixture.away);
   if(kits)calculated.kits=kits;
   await extend();
-  return runTransaction(db,async tx=>{
+  const committed=await runTransaction(db,async tx=>{
     const tabs=fixture.playoff || active.tableFormat===2?[]:teams.map(id=>doc(root,'table',id));
     const [saved,current,held,home,away,...table]=await Promise.all([tx.get(ref),tx.get(root),tx.get(lock),
       ...teams.map(id=>tx.get(book(db,id))),...tabs.map(t=>tx.get(t))]);
-    if(saved.exists())return true;
+    if(saved.exists())return 'existing';
     const s=current.data(),l=held.data(),at=Math.floor(now());
     if(!owns() || s.closedAt || !s.byMatch[fixture.id] || l?.tab!==tab || l.generation!==lease.generation || l.until<=at)return false;
     if([home,away].some((b,i)=>(b.data()?.seq||0)!==prepared[i].seq))return false;
@@ -171,6 +172,13 @@ async function finishDeviceGame({db,active,fixture,tab,now,cards,starters,findLi
     tx.update(root,{...update,...regularResultUpdate(s,fixture),pending:s.pending-1,lastSavedMatch:fixture.id,scoreIds:[...(s.scoreIds||[]),fixture.id]});
     return true;
   });
+  // Only the just-committed sequence may replace the preparatory server read.
+  // The transaction above still compares both heads. Discard hints on conflict.
+  if(cache?.heads)teams.forEach((id,i)=>{
+    if(committed===true)cache.heads.set(id,prepared[i].seq+(fixture.cup?0:1));
+    else cache.heads.delete(id);
+  });
+  return !!committed;
 }
 
 const creditIO=measured('contracts-and-rewards');

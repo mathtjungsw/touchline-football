@@ -1,3 +1,4 @@
+import {walletEntry,SALE_PRICE} from './economy.js';
 import {doc} from 'firebase/firestore';
 import {measured} from './firestore-usage.js';
 const {getDocFromServer,runTransaction,updateDoc}=measured('gift-packs');
@@ -6,7 +7,25 @@ import {packCredit} from './squad-rewards.js';
 
 import {writeMatchProjection,withProjectionWallet} from './device-settlement.js';
 
-export async function openGiftPack(db,uid,job,index,isCurrent=()=>true,deviceGames=false,hint,count=1,remember=()=>{},walletHint) {
+// Three-card packs: Firestore compares the partition with the sealed cards
+// and catalog tiers. If the wallet does not yet exist, keep the legacy path.
+export async function settleOpenedCards(db,tx,uid,id,profile,draw,owned,prefs,wallet){
+  const base={kept:owned,wallet};
+  if(!prefs?.tiers||(!prefs.B&&!prefs.C))return base;
+  const prior=new Set([...profile.owned,...(profile.favorites||[]),...Object.keys(profile.faListings||{}),...(prefs.blocked||[])]);
+  const keys=Array.from(new Set(draw)).filter(k=>!prior.has(k)&&['B','C'].includes(prefs.tiers.get(k))&&prefs[prefs.tiers.get(k)]);
+  if(!keys.length)return base;
+  const ref=doc(db,'wallets',uid),account=(await tx.get(ref)).data();
+  if(!account||keys.some(k=>account.players?.[k]))return base;
+  const awarded=keys.reduce((sum,k)=>sum+SALE_PRICE[prefs.tiers.get(k)],0);
+  const row=walletEntry(account,'draw-'+id,Date.now(),'drawSale','카드팩 자동 판매 '+keys.length+'장',awarded);
+  row.keys=keys;
+  tx.update(ref,{balance:account.balance,ledger:account.ledger.slice(0,20)});
+  return {kept:owned.filter(k=>!keys.includes(k)),wallet:account,
+    sale:{id:row.id,keys,processed:keys.length,awarded,status:'complete'}};
+}
+
+export async function openGiftPack(db,uid,job,index,isCurrent=()=>true,deviceGames=false,hint,count=1,remember=()=>{},walletHint,prefs) {
   const club=doc(db,'clubs',uid), gift=doc(club,'gifts',job);
   let sealed=doc(gift,'packs',String(index));
   const alreadyRedeemed=()=>{ throw new Error('이미 개봉한 선물 팩입니다.'); };
@@ -63,12 +82,32 @@ export async function openGiftPack(db,uid,job,index,isCurrent=()=>true,deviceGam
       if (data?.opened>index) return {cards:deck.cards,alreadyRedeemed:true};
       if (!data?.pending || data.opened!==index || data.remaining<1) alreadyRedeemed();
       const {owned,duplicates,fresh}=unpackCards(profile.owned,deck.cards);
-      const version=deviceGames && owned.length!==profile.owned.length && writeMatchProjection(db,tx,uid,owned,wallet??(await tx.get(doc(db,'wallets',uid))).data());
+      const lastGift={job,index};
+      let sale,kept=owned;
+      // Only server-prepared sealed packs carry authoritative tier lists.
+      if(deviceGames && direct && (prefs?.B||prefs?.C) && sealedSnaps.every(s=>Array.isArray(s.data().B)&&Array.isArray(s.data().C))){
+        const prior=new Set([...profile.owned,...(profile.favorites||[]),...Object.keys(profile.faListings||{}),...(prefs.blocked||[])]);
+        const eligible=t=>prefs[t]?Array.from(new Set(sealedSnaps.flatMap(s=>s.data()[t]))).filter(id=>!prior.has(id)):[];
+        const B=eligible('B'),C=eligible('C'),keys=B.concat(C);
+        if(keys.length){
+          const ref=doc(db,'wallets',uid),account=(await tx.get(ref)).data();
+          if(account && keys.every(k=>!account.players?.[k])){
+            const id='gift-'+job+'-'+index,awarded=B.length*SALE_PRICE.B+C.length*SALE_PRICE.C;
+            sale={id,keys,processed:keys.length,awarded,status:'complete'};
+            kept=owned.filter(k=>!keys.includes(k));
+            Object.assign(lastGift,{B,C});
+            walletEntry(account,id,Date.now(),'packSale','카드팩 자동 판매 '+keys.length+'장',awarded);
+            tx.update(ref,{balance:account.balance,ledger:account.ledger.slice(0,20)});
+            wallet=account;
+          }
+        }
+      }
+      const version=deviceGames && kept.length!==profile.owned.length && writeMatchProjection(db,tx,uid,kept,wallet??(await tx.get(doc(db,'wallets',uid))).data());
       const {fields,bonus}=packCredit(profile,deck.cards,duplicates,true,n);
-      tx.update(club,{owned,...fields,lastGift:{job,index}});
+      tx.update(club,{owned:kept,...fields,lastGift});
       if(data.stockVersion)tx.update(doc(club,'giftStock',data.stockVersion),{pendingJob:''});
       tx.update(gift,{pending:false,...(batch?{batch:1}:{}),opened:index+n,remaining:data.remaining-n});
-      const result={cards:deck.cards,duplicates,fresh,version,...(bonus?{bonus}:{})};
+      const result={cards:deck.cards,duplicates,fresh,version,...(sale?{sale}:{}),...(bonus?{bonus}:{})};
       // A provisional local copy is only displayed after the club receipt matches.
       if(batch)remember({job,index,...result});
       return result;

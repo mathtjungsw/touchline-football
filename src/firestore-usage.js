@@ -1,8 +1,15 @@
 import * as sdk from 'firebase/firestore';
 
 // Local observations only. Rule reads, SDK retries and billing are not inferred.
+const times=new Map();
 const counters=new Map(),fallback=new Map(),probes=new Map();
-export function usageReport(){return Object.fromEntries([...counters].map(([k,v])=>[k,{...v}]));}
+export function usageReport(){
+  return Object.fromEntries([...counters].map(([k,v])=>{
+    const samples=[...(times.get(k)||[])].sort((a,b)=>a-b);
+    const quantile=q=>samples[Math.ceil(q*samples.length)-1]??0;
+    return [k,{...v,samples:samples.length,p50ms:quantile(.5),p95ms:quantile(.95)}];
+  }));
+}
 if(typeof window!=='undefined')window.touchlineUsage=usageReport;
 export const limited=e=>e?.code==='resource-exhausted'||/quota exceeded/i.test(e?.message||'');
 const paused=()=>Object.assign(Error('서버 한도 확인 대기 중입니다. 잠시 후 다시 시도해 주세요.'),{code:'resource-exhausted'});
@@ -69,12 +76,17 @@ async function gate(db){
 export function measured(area){
   const stats={reads:0,queries:0,returned:0,writes:0,transactions:0,retries:0,starts:0,updates:0,errors:0,elapsedMs:0};
   counters.set(area,stats);
+  const durations=[];times.set(area,durations);
   const request=async(db,fn)=>{
     await gate(db);
     const start=performance.now();
     try{return await fn();}
     catch(e){record(db,e);stats.errors++;throw e;}
-    finally{stats.elapsedMs+=Math.round(performance.now()-start);}
+    finally{
+      const duration=Math.round(performance.now()-start);
+      stats.elapsedMs+=duration;durations.push(duration);
+      if(durations.length>200)durations.shift();
+    }
   };
   return {
     getDocFromServer:ref=>request(ref.firestore,()=>{stats.reads++;return sdk.getDocFromServer(ref);}),

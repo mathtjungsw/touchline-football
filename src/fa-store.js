@@ -1,4 +1,5 @@
 import {doc,collection,query,where,orderBy,limit,startAfter,serverTimestamp,increment,arrayRemove,deleteField,FieldPath} from 'firebase/firestore';
+import {readLocal,writeLocal} from './match-sync.js';
 import {measured} from './firestore-usage.js';
 import {writeMatchProjection} from './device-settlement.js';
 import {spendable,condition} from './economy.js';
@@ -113,13 +114,17 @@ export async function transactFA(db,u,a,now=Date.now){
   });
 }
 
-export function faClient(db,uid,clock,notify,ready){
+export function faClient(db,uid,clock,notify,ready,historyScope){
   let key='',stop,prev,reset=0,seen='',busy=false,until=0;
   let view={},settling=false,again=0,finished=0;
-  let preview;
+  let preview,listingPage,historyCache;
   const fetch=async ref=>(await getDocFromServer(ref)).data();
   async function refresh(config,club,wallet,page,bookSeq){
     const user=uid(),now=clock(),day=faDay(now),live=page==='economy',hold=dailyHold(wallet);
+    if(page==='hidden'&&!hold){
+      if(key){reset++;key='';stop?.();prev?.();stop=prev=null;}
+      return;
+    }
     const next=config?.dailyFA && user && club?[user,day,now>=faOpen(day),live,hold?.day||0].join('/'):'';
     if(next!==key){
       const gen=++reset;key=next;stop?.();prev?.();stop=prev=null;
@@ -139,8 +144,8 @@ export function faClient(db,uid,clock,notify,ready){
           else fetch(ref).then(r=>handle('today',r),err);
         }
         if(day+1>=first && now>=faOpen(day)){
-          if(preview?.user!==user||preview.day!==day||preview.until<=now){
-            preview={day,user,until:now+300000,promise:fetch(roundRef(db,day+1))};
+          if(preview?.user!==user||preview.day!==day||preview.first!==first){
+            preview={day,user,first,promise:fetch(roundRef(db,day+1))};
           }
           const item=preview;
           item.promise.then(r=>{if(!r&&preview===item)preview=null;handle('tomorrow',r);},e=>{
@@ -184,27 +189,52 @@ export function faClient(db,uid,clock,notify,ready){
       }
     }catch{until=now+30000;seen='';}finally{busy=false;}
   }
-  return {refresh,reload(){key='';preview=null;},get view(){return view;},async offer(id){
+  return {refresh,reload(){key='';preview=historyCache=null;},get view(){return view;},async offer(id){
     const sale=await fetch(transfer(db,id));
     if(!sale||sale.status!=='open'||sale.until<=clock())return null;
     const remaining=left(sale,(await fetch(head(db,sale.seller)))?.seq||0);
     return remaining>0?{...sale,id,remaining}:null;
-  },async listings(){
-    const rows=[],seqs=new Map();let cursor;
-    for(let i=0;i<6;i++){
+  },async listings(more=false){
+    const user=uid(),rows=[];
+    if(!more||listingPage?.user!==user)listingPage={user,seqs:new Map()};
+    const state=listingPage,{seqs,cursor}=state;
+    {
       const page=await getDocsFromServer(query(collection(db,'faSales'),where('status','==','open'),...(cursor?[startAfter(cursor)]:[]),limit(10)));
       for(const d of page.docs){
         const s=d.data();if(s.until<=clock())continue;
-        if(!seqs.has(s.seller))seqs.set(s.seller,fetch(head(db,s.seller)).then(b=>b?.seq||0));
+        if(!seqs.has(s.seller)||clock()-seqs.get(s.seller).at>15000)
+          seqs.set(s.seller,{at:clock(),value:fetch(head(db,s.seller)).then(b=>b?.seq||0)});
         rows.push({id:d.id,...s});
       }
-      if(page.size<10)break;cursor=page.docs.at(-1);
+      state.cursor=page.size===10?page.docs.at(-1):null;
     }
-    return Promise.all(rows.map(async s=>({...s,remaining:left(s,await seqs.get(s.seller))}))).then(items=>items.filter(s=>s.remaining>0));
-  },async history(){
-    const u=uid();
+    const items=await Promise.all(rows.map(async s=>({...s,remaining:left(s,await seqs.get(s.seller).value)})));
+    return {items:items.filter(s=>s.remaining>0),more:!!state.cursor};
+  },async history(force=false){
+    const u=uid(),now=clock(),day=faDay(now);
+    const path=historyScope?.()+'/fa-history-v2';
+    const key=[path,u,day,now>=faClose(day),view.today?.closed?.seconds,view.today?.result].join('/');
+    if(historyScope&&!historyCache){
+      const cached=readLocal(path);
+      if(cached?.user===u&&cached.until<=now+120000&&Array.isArray(cached.items)&&Array.isArray(cached.rounds)){
+        historyCache={...cached,items:cached.items.map(row=>row.day?row:{...row,ended:{toMillis:()=>row.ended}})};
+      }
+    }
+    if(!force&&historyCache?.key===key&&historyCache.until>now)return historyCache.items;
+    const previous=!force&&historyCache?.user===u&&historyCache.key.startsWith(path+'/')?historyCache.rounds:[];
+    const last=previous.find(r=>r.closed&&r.result);
+    const since=last?.show;
+
     const docs=await Promise.all(['buyer','seller'].map(k=>getDocsFromServer(query(collection(db,'faSales'),where(k,'==',u),limit(30)))));
-    const rounds=await getDocsFromServer(query(collection(db,'faDays'),where('show','<=',clock()-2000),orderBy('show','desc'),limit(10)));
-    return [...docs.flatMap(q=>q.docs.map(d=>d.data()).filter(s=>s.ended)),...rounds.docs.map(d=>d.data()).filter(d=>d.closes<=clock())].sort((a,b)=>(b.closes||b.ended.toMillis())-(a.closes||a.ended.toMillis()));
+    const rounds=await getDocsFromServer(query(collection(db,'faDays'),where('show','<=',now-2000),
+      ...(since?[where('show','>',since)]:[]),orderBy('show','desc'),limit(10)));
+    const completed=[...rounds.docs.map(d=>d.data()),...previous.filter(r=>r.show<=since)].slice(0,10).filter(d=>d.closes<=now);
+    const items=[...docs.flatMap(q=>q.docs.map(d=>d.data()).filter(s=>s.ended)),...completed].sort((a,b)=>(b.closes||b.ended.toMillis())-(a.closes||a.ended.toMillis()));
+    if(u===uid()){
+      historyCache={user:u,rounds:completed,key,items,until:now+(completed.some(r=>!r.result)?0:120000)};
+      if(historyScope&&path===historyScope()+'/fa-history-v2')writeLocal(path,{...historyCache,
+        items:items.map(row=>row.day?row:{card:row.card,ended:row.ended.toMillis(),buyer:row.buyer,status:row.status,amount:row.amount})});
+    }
+    return items;
   }};
 }

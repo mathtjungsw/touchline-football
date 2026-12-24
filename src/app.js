@@ -1500,13 +1500,14 @@ async function openInventoryPack(action,id,index,resume,count=1) {
   const gift=action==='open-gift';
   renderPacks();
   try {
-    const pack=await (gift?store.openGift(id,Number(index),count):store.openPack(id));
+    const opts={...attempt.prefs,blocked:new Set([...economyView.protections().keys(),...Object.keys(state.club.faListings||{})])};
+    const pack=await (gift?store.openGift(id,Number(index),count,opts):store.openPack(id,opts));
     await loadCardSummaries(pack.cards).catch(()=>{});
     if(openingPack===attempt) {
       const unloaded=needsCardSummaries(pack.cards)||pack.cards.some(id=>!cards.has(id));
       unshownPack=unloaded?pack:undefined;
       state.pack=unloaded?undefined:{...pack,resume,fast:attempt.prefs.fast};
-      if(!unloaded&&!pack.alreadyRedeemed&&(attempt.prefs.B||attempt.prefs.C)){
+      if(!unloaded&&!pack.sale&&!pack.alreadyRedeemed&&(attempt.prefs.B||attempt.prefs.C)){
         const result=state.pack;
         const sale=sellOpenedPack(result,attempt.prefs);
         if(state.page==='packs')renderPacks();

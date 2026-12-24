@@ -45,13 +45,14 @@ export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadC
      '<div class="fa-quote" aria-live="polite">'+quote(r)+'</div>'+
      (early||preview||closed?'':btn('bid',own(r.card)?'보유 중':mine?'증액하기':'입찰하기','',true,own(r.card)))+'</article>';
  }
-  let historyUntil=0;
- async function load(force=false){
+  let historyUntil=0,hasMore=false;
+ async function load(force=false,append=false){
    if(!force&&tab==='mine'&&history&&performance.now()<historyUntil)return;
    if(loading)return;
    const user=scope,mode=tab;loading=true;
    try{
-    const data=await (mode==='mine'?store.faHistory():store.faListings());
+    const reply=await (mode==='mine'?store.faHistory(force):store.faListings(append));
+    const data=Array.isArray(reply)?reply:reply.items;
     if(user!==scope)return;
     await loadCardSummaries(data.map(d=>d.card));
     if(mode!=='mine')await hydrate(data);
@@ -59,7 +60,10 @@ export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadC
     if(mode==='mine'){
       history=data;
       historyUntil=data.some(s=>s.day&&!s.result)?0:performance.now()+30000;
-    }else offers=data;
+    }else{
+      hasMore=!!reply.more;
+      offers=append?[...new Map([...(offers||[]),...data].map(s=>[s.id,s])).values()]:data;
+    }
    }catch{alert='거래 정보를 불러오지 못했습니다. 새로고침해 주세요.';}
    finally{loading=false;render();}
  }
@@ -71,6 +75,7 @@ export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadC
       (!tier||tier==='전체 등급'||tier===c.tier) && (!ceiling||s.amount<=Number(ceiling));
    }).sort((a,b)=>sort==='낮은 가격'?a.amount-b.amount:sort==='높은 가격'?b.amount-a.amount:sort==='종합순'?b.rating-a.rating:b.until-a.until);
    target.innerHTML=rows.slice(page*10,page*10+10).map(s=>offer(s)).join('')||'<p class="tl-quiet">'+(loading?'매물을 확인하고 있습니다.':'조건에 맞는 매물이 없습니다.')+'</p>';
+   if(hasMore)target.innerHTML+='<p class="tl-quiet">불러온 매물에서 검색·정렬합니다.</p>'+btn('more',loading?'조회 중':'매물 10건 더 보기','',false,loading);
    if(page||rows.length>10)target.innerHTML+='<div class="tl-chips">'+btn('prev','이전','',false,!page)+(page+1)+' / '+Math.ceil(rows.length/10)+btn('next','다음','',false,rows.length<=(page+1)*10)+'</div>';
    watchPortraits(target);
  }
@@ -80,7 +85,7 @@ export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadC
  }
  function render(){
    const f=state.fa,strip=q('#tl-fa-preview');
-   if(scope!==state.dataScope){scope=state.dataScope;offers=history=undefined;tab='today';alert='';confirm=null;}
+   if(scope!==state.dataScope){scope=state.dataScope;offers=history=undefined;hasMore=false;tab='today';alert='';confirm=null;}
    strip.hidden=!f?.tomorrow||!state.club;
    if(!f||!state.club||!state.economy)return;
    refreshListingContract();
@@ -148,6 +153,7 @@ export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadC
      if(tab!=='today')await load(a==='refresh');else if(a==='refresh')store.faReload?.();
      return;
    }
+   if(a==='more'){await load(true,true);return;}
    if(a==='next'||a==='prev'){page+=a==='next'?1:-1;stock();return;}
    if(a==='back'){confirm=null;closeDialog();return;}
    if(a==='bid'){
@@ -200,7 +206,7 @@ export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadC
      historyUntil=0;
      system(alert,undefined,undefined,false);
      if(action.op==='list')tab='mine';
-     if(tab!=='today'&&state.page==='economy')await load();
+     if(tab!=='today'&&state.page==='economy')await load(true);
      render();
    }
  }

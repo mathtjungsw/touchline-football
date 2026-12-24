@@ -38,7 +38,10 @@ export async function launchFA(db,now=Date.now()){
 // runner compete for the same immutable high bid and close receipt.
 export async function finalizeDailyFA(db,config,now){
   const today=faDay(now),day=now>=faClose(today)?today:today-1;
-  if(day>=sealedFrom)return settleDue(db,now);
+  if(day>=sealedFrom){
+    if(Number(process.env.TL_SETTLED_DAY)===day)return;
+    return settleDue(db,now);
+  }
   if(day<config.dailyFA.first)return;
   const ref=db.doc('faDays/'+day);
   await db.runTransaction(async tx=>{

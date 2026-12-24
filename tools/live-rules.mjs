@@ -35,6 +35,12 @@ cut('      let first=r.token==b.token;', '    function boxRef(id)', `      retur
     }
 `);
 cut(' : newBid(id,resource.data,request.resource.data) ||', '\n    }', ' : newBid(id,resource.data,request.resource.data));');
+// v2 and v3 share the same cells. The current editor upgrades v2 to v3
+// before submission. Keep archived layouts readable, never accept v2 writes.
+cut('    function gridMoves(f)', '    function gridRoles(r,c)');
+cut("        l.get('grid',1)==2 ? l.cells", "        (!('cells' in l)", "        l.get('grid',1)!=2 &&\n");
+cut('    function legacyInstructions(i)', '    function replayRoles(r)');
+cut('            (strict ? legacyInstructions', '\n', '            l.instructions.size()<=6));');
 // Compact private function symbols only. Leave field names, paths and methods intact.
 const names=new Map();
 for(const [,name] of rules.matchAll(/function (\w{5,})\(/g)){

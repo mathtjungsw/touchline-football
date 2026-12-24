@@ -114,10 +114,14 @@ export async function release(db,{now=Date.now,verify=verifyAssets,check=false}=
     const add=(path,data)=>pending.push([path,data]);
     assert.ok(targets.length>0&&targets.length<=15);
     add('cardGrantJobs/'+id,{...common,details,targets,announce:true,catalogRelease});
+    const tiers=new Map(deck.map(c=>[c.id,c.tier]));
     for(const uid of targets){
       const gift='clubs/'+uid+'/gifts/'+id;
       add(gift,{quantity:30,prepared:30,opened:0,remaining:30,pending:false,at});
-      for(let index=0;index<30;index++)add(gift+'/packs/'+index,{index,cards:packFor(deck,random,'',ODDS)});
+      for(let index=0;index<30;index++){
+        const cards=packFor(deck,random,'',ODDS);
+        add(gift+'/packs/'+index,{index,cards,B:cards.filter(k=>tiers.get(k)==='B'),C:cards.filter(k=>tiers.get(k)==='C')});
+      }
       add('cardGrants/'+id+'_'+uid,{...common,job:id,uid});
     }
     if(targets.length>8)add('cardGrantChecks/'+id,{at});

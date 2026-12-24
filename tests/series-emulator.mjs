@@ -42,6 +42,8 @@ try{
   for(const gift of gifts.docs){
     const packs=await gift.ref.collection('packs').get();
     assert.equal(packs.size,30);
+    for(const pack of packs.docs)for(const tier of ['B','C'])
+      assert.deepEqual(pack.get(tier),pack.get('cards').filter(id=>cards.get(id).tier===tier));
     assert.ok(packs.docs.every(p=>p.get('cards').length===3&&p.get('cards').every(id=>cards.has(id))));
   }
   const full=acquiredProgress({progress,owned:[...cards.keys()]});

@@ -1038,6 +1038,49 @@ service cloud.firestore {
           request.resource.data.level==resource.data.level+1 && request.resource.data.times==resource.data.times.concat([resource.data.at]));
     }
     match /wallets/{uid} {
+      function sealedTier(u,k,i,t){
+        return get(giftPack(u,k.job,string(k.index+i))).data[t];
+      }
+      function giftTier(u,k,n,t){
+        let first=sealedTier(u,k,0,t);
+        return n==1 ? first : first.concat(sealedTier(u,k,1,t)).concat(sealedTier(u,k,2,t))
+          .concat(sealedTier(u,k,3,t)).concat(sealedTier(u,k,4,t));
+      }
+      function giftPayment(u,w,c){
+        let old=get(club(u)).data;
+        let k=getAfter(club(u)).data.lastGift;
+        let g=get(gift(u,k.job)).data;
+        let sold=k.B.concat(k.C);
+        let amount=k.B.size()*3+k.C.size();
+        let row=c.ledger[0];
+        return old.get('lastGift',{})!=k && g.pending && g.opened==k.index &&
+          sold.size()>0 && sold.toSet().size()==sold.size() && !sold.hasAny(old.owned) &&
+          !sold.hasAny(old.get('favorites',[])) && !sold.hasAny(w.get('players',{}).keys()) &&
+          k.B.hasOnly(giftTier(u,k,g.get('batch',1),'B')) && k.C.hasOnly(giftTier(u,k,g.get('batch',1),'C')) &&
+          row.id=='gift-'+k.job+'-'+string(k.index) && row.delta==amount && c.balance==w.balance+amount &&
+          c.ledger==[row].concat((w.ledger.size()>19?w.ledger[0:19]:w.ledger));
+      }
+      function drawPrice(id){
+        let t=releaseTier('cards-2017-18',id);
+        return t=='B'?3:(t=='C'?1:0);
+      }
+      function drawPayment(u,w,c){
+        let old=get(club(u)).data;
+        let next=getAfter(club(u)).data;
+        let ranked=old.pendingPack=='';
+        let id=ranked?next.lastRankedPack:old.pendingPack;
+        let draw=ranked?getAfter(rankedReceipt(u,id)).data.cards:deck(old.invite,id).cards;
+        let row=c.ledger[0];
+        let keys=row.keys;
+        let n=keys.size();
+        let amount=drawPrice(keys[0])+(n>1?drawPrice(keys[1]):0)+(n>2?drawPrice(keys[2]):0);
+        return next.pendingPack=='' && next.receiptIds.size()==old.receiptIds.size()+1 &&
+          (!ranked || (id!=old.get('lastRankedPack','') && getAfter(rankedReceipt(u,id)).data.at==request.time)) &&
+          keys is list && n>0 && n<=3 && keys.toSet().size()==n && keys.hasOnly(draw) &&
+          !keys.hasAny(old.owned) && !keys.hasAny(next.owned) && !keys.hasAny(w.players.keys()) &&
+          !keys.hasAny(old.get('favorites',[])) && row.id=='draw-'+id && row.delta==amount && amount>0 &&
+          c.balance==w.balance+amount && c.ledger==[row].concat(w.ledger.size()>19?w.ledger[0:19]:w.ledger);
+      }
       allow update: if signed() && changes(['balance','bids']) && resource.data.get('bids',{}).get('1',{}).get('day',0)>=20810 && request.resource.data.get('bids',null)=={} && awarded(uid);
       match /stadium/{sid}{
         allow get: if own(uid);
@@ -1073,6 +1116,12 @@ service cloud.firestore {
       allow update: if own(uid) && request.resource.data.ledger[0].kind=='sell' && changes(['balance','players','ledger']) &&
         validSaleWallet(uid,resource.data,request.resource.data,saleProof(uid));
       allow create,update: if request.resource.data.ledger.size()>0 && request.resource.data.ledger[0].kind in ['stand','stadium'] && own(uid) && stadiumWallet(uid,request.resource.data,resource==null?emptyWallet():resource.data);
+      allow update: if request.resource.data.ledger.size()>0 &&
+        request.resource.data.ledger[0].kind in ['packSale','drawSale'] &&
+        own(uid) && changes(['balance','ledger']) &&
+        (request.resource.data.ledger[0].kind=='drawSale'
+          ? drawPayment(uid,resource.data,request.resource.data)
+          : giftPayment(uid,resource.data,request.resource.data));
       match /ledger/{id} {
         allow create: if own(uid) && request.resource.data.kind=='expiry' && validExpiryEntry(uid,id,request.resource.data);
         allow create: if own(uid) && request.resource.data.kind=='season' && id.matches('s[0-9]{1,7}') && request.resource.data.id==id &&
@@ -1581,12 +1630,21 @@ service cloud.firestore {
           c.get('openedStandard',0)==before+(counted ? 1 : 0) &&
           c.tickets==old.tickets+3-(owned.size()-old.owned.size())+(counted && before%10==9?1:0);
       }
+      function paidDraw(c,owned,id){
+        let next=getAfter(wallet(uid)).data;
+        let row=next.ledger[0];
+        return row.kind=='drawSale' && row.id=='draw-'+id && next.balance>get(wallet(uid)).data.balance &&
+          c.owned.toSet()==owned.difference(row.keys.toSet());
+      }
+      function keptDraw(c,owned,id){
+        return c.owned.size()==c.owned.toSet().size() && (c.owned.toSet()==owned || paidDraw(c,owned,id));
+      }
       function redeemRanked(old,c) {
         let id=c.lastRankedPack;
         let receipt=getAfter(rankedReceipt(uid,id)).data;
         let owned=old.owned.toSet().union(receipt.cards.toSet());
         return old.pendingPack=='' && !(id in old.receiptIds) && receipt.at==request.time &&
-          c.receiptIds==old.receiptIds.concat([id]) && c.owned.toSet()==owned && c.owned.size()==owned.size() &&
+          c.receiptIds==old.receiptIds.concat([id]) && keptDraw(c,owned,id) &&
           validCredits(old,c,owned,true);
       }
       match /seasonPacks/{id} {
@@ -1609,6 +1667,12 @@ service cloud.firestore {
           .concat(get(giftPack(uid,k.job,string(i+3))).data.cards)
           .concat(get(giftPack(uid,k.job,string(i+4))).data.cards);
       }
+      function giftKept(k,owned){
+        let payment=getAfter(wallet(uid)).data.ledger[0];
+        return payment.kind=='packSale' && payment.id=='gift-'+k.job+'-'+string(k.index) &&
+          get(wallet(uid)).data.balance<getAfter(wallet(uid)).data.balance
+          ? owned.difference(k.B.concat(k.C).toSet()) : [].toSet();
+      }
       function redeemGift(old,c) {
         let key = c.lastGift;
         let prior = get(gift(uid,key.job)).data;
@@ -1618,10 +1682,12 @@ service cloud.firestore {
         let owned=old.owned.toSet().union(cards.toSet());
         let n=batch?5:1;
         let before=old.get('openedStandard',0);
-        return changes(['owned','tickets','lastGift','openedStandard','progress']) && key.keys().hasOnly(['job','index']) &&
+        let kept='B' in key ? giftKept(key,owned) : owned;
+        return changes(['owned','tickets','lastGift','openedStandard','progress']) && key.keys().hasOnly(['job','index','B','C']) &&
+          kept.size()>=old.owned.size() &&
           prior.pending==true && prior.remaining>0 && prior.opened==key.index &&
           next.pending==false && next.opened==prior.opened+n && next.remaining==prior.remaining-n &&
-          c.owned.toSet()==owned && c.owned.size()==owned.size() &&
+          c.owned.toSet()==kept && c.owned.size()==kept.size() &&
           (batch ? validCollection(c.progress) && c.openedStandard==before+5 &&
             c.tickets==old.tickets+15-(owned.size()-old.owned.size())+(before%10>=5?1:0) : validCredits(old,c,owned,true));
       }
@@ -1679,7 +1745,7 @@ service cloud.firestore {
         let owned = old.owned.toSet().union(pack.cards.toSet());
         return pack.kind!='earned' && old.pendingPack!='' && c.pendingPack=='' && !(old.pendingPack in old.receiptIds) &&
           changes(['owned','receiptIds','pendingPack','tickets','openedStandard','progress']) && c.receiptIds==old.receiptIds.concat([old.pendingPack]) &&
-          c.owned.toSet()==owned && c.owned.size()==owned.size() && validCredits(old,c,owned,!(pack.kind in ['position','first-choice']));
+          keptDraw(c,owned,old.pendingPack) && validCredits(old,c,owned,!(pack.kind in ['position','first-choice']));
       }
       function eligibleMatchReward(claim,from) {
         let parts = claim.split('-');
@@ -1714,7 +1780,7 @@ service cloud.firestore {
         return pack.kind=='earned' && pack.sequence==old.get('rewardOpened',0)+1 &&
           c.rewardOpened==pack.sequence && c.pendingPack=='' && c.pendingReward=='' && !(claim in old.receiptIds) &&
           changes(['owned','tickets','pendingPack','pendingReward','receiptIds','rewardOpened','rewardStockLow','openedStandard','progress']) && (!c.diff(old).affectedKeys().hasAny(['rewardStockLow']) || (c.rewardStockLow==true && old.get('earnedThrough',0)-c.rewardOpened<=4)) &&
-          c.receiptIds==old.receiptIds.concat([claim]) && c.owned.toSet()==owned && c.owned.size()==owned.size() &&
+          c.receiptIds==old.receiptIds.concat([claim]) && keptDraw(c,owned,old.pendingPack) &&
           validCredits(old,c,owned,true);
       }
       function earnQuiz(old,c) {

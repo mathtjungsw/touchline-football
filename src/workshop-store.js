@@ -31,15 +31,27 @@ export function onlineWorkshop(db,uid,clock,cards,owned,byGames=()=>false,bookSe
   const activeLoads=new Map();
   async function profilesFor(owner,details,key){
     const version=details.changedAt?.toMillis?.();
-    const identity=JSON.stringify([version,details.slots,owned().slice().sort()]);
+    const identity=JSON.stringify([version,details.slots]),ids=new Set(owned());
     const cached=key && readLocal(key);
     if(version && cached?.identity===identity && Date.now()>=cached.at && Date.now()-cached.at<180000){
-      try{return JSON.parse(cached.json,(_,v)=>v && Number.isInteger(v.seconds) && Number.isInteger(v.nanoseconds)?
-        new Timestamp(v.seconds,v.nanoseconds):v);}catch{}
+      try{
+        const prior=JSON.parse(cached.json,(_,v)=>v && Number.isInteger(v.seconds) && Number.isInteger(v.nanoseconds)?
+          new Timestamp(v.seconds,v.nanoseconds):v);
+        // New, untrained cards need no read. A sold card may have returned
+        // through the transfer market, so never reuse a departed profile.
+        const added=[...ids].filter(id=>!cached.ids.includes(id));
+        const keep=Object.fromEntries(Object.entries(prior).filter(([id])=>ids.has(id)));
+        for(let i=0;i<added.length;i+=30){
+          const rows=await getDocsFromServer(query(players(owner),where(documentId(),'in',added.slice(i,i+30))));
+          for(const row of rows.docs)keep[row.id]=row.data();
+        }
+        if(uid()===owner)writeLocal(key,{...cached,ids:[...ids],json:JSON.stringify(keep)});
+        return keep;
+      }catch(error){if(error.code)throw error;}
     }
     const records=(await getDocsFromServer(players(owner))).docs;
     const profiles=Object.fromEntries(records.map(row=>[row.id,row.data()]));
-    if(version && key && uid()===owner)writeLocal(key,{at:Date.now(),identity,json:JSON.stringify(profiles)});
+    if(version && key && uid()===owner)writeLocal(key,{at:Date.now(),identity,ids:[...ids],json:JSON.stringify(profiles)});
     return profiles;
   }
   async function progress(details) {

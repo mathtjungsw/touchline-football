@@ -293,8 +293,12 @@ async function autoStartSeason() {
   } finally {
     const current=rolled?(await system.get()).data():config.data();
     if(!current?.catalogMaintenance){
-      if(current?.deviceGames)await prepareDeviceExchanges(current);
-      if(current?.attendanceFrom)await maintainParticipants(db,current);
+      const ready=[current.seasonId,current.deviceGames||false,current.attendanceFrom||0,current.deviceFirstSeason||0,current.catalogRelease||''].join('/');
+      if(current.preparedTasks!==ready){
+        if(current.deviceGames)await prepareDeviceExchanges(current);
+        if(current.attendanceFrom)await maintainParticipants(db,current);
+        await system.update({preparedTasks:ready});
+      }
       if(current && !await finishMatchdayRollout(db,system,current,random)){
         if(current.rewardsFrom)await refillEarnedPacks(db,system,current,random)
           .catch(error=>console.warn('보상 팩 보충 실패:',error.message));

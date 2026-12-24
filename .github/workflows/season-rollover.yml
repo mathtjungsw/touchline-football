@@ -47,6 +47,8 @@ jobs:
         id: auction
         continue-on-error: true
       - run: node tools/league.mjs auto-start --project=gen-lang-client-0634266978
+        env:
+          TL_SETTLED_DAY: ${{ steps.auction.outputs.settled }}
         if: github.event_name != 'workflow_dispatch' && github.event.schedule != '0 6 * * *' || github.event_name == 'workflow_dispatch' && inputs.auction_only != true
       - if: steps.auction.outcome == 'failure'
         run: exit 1

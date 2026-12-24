@@ -1,3 +1,4 @@
+import {UPGRADE_CHANCE} from './economy.js';
 import {collection,doc,serverTimestamp} from 'firebase/firestore';
 import {measured} from './firestore-usage.js';
 const {getDocFromServer,runTransaction}=measured('device-upgrades');
@@ -47,7 +48,9 @@ export function settleDeviceUpgrade(db,{uid,seasonId,intent,cards,clock,randomUp
       throw rejected('선수의 강화 상태가 바뀌었습니다. 다시 확인해 주세요.');
     }
     const historyRef=doc(staff,'players',card);
-    let history=randomUpgrade?await tx.get(historyRef):null;
+    // Failed attempts grant no skills. Only a successful roll needs training
+    // history to select skills. Destruction reads the record below.
+    let history=randomUpgrade && intent.roll*100<UPGRADE_CHANCE[before.level]?await tx.get(historyRef):null;
     let outcome,result;
     try {
       result=applyEconomyRequest({
