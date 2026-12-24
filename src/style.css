@@ -872,3 +872,16 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 #touchline #tl-pack-options small{color:#ffdb97;line-height:1.45}
 #touchline #tl-pack-summary{color:#cff797;font-weight:800;font-size:14px;scroll-margin-top:130px}
 #touchline .tl-pack-outcome{font-size:12px;color:#bbed99;margin:4px 0}
+
+#tl-xmas{margin:8px 0 16px;padding:20px;text-align:center;border:1px solid #e4c578;border-radius:16px;background:radial-gradient(ellipse at top right,#8c263b,transparent 65%),linear-gradient(130deg,#10493b,#101d1b);color:#fff}
+#tl-xmas small,.tl-xpick strong{color:#ffe197;font-weight:800}
+#tl-xmas h2{margin:8px 0 4px}
+#tl-xmas p{font-size:14px;margin:0 0 14px}
+#tl-xmas button,.tl-xpick button{background:#ffe197;color:#302205}
+.tl-xpick{border:1px solid #96743b;background:linear-gradient(120deg,#403421,#14241d);padding:12px;margin:10px 0;border-radius:14px}
+.tl-xpick>div{display:grid;grid-template-columns:56px 1fr auto;gap:10px;align-items:center;font-size:13px}
+.tl-xpick b{font-size:16px}
+.tl-xpick .tl-card-art{width:56px;height:65px;overflow:hidden;border-radius:7px}
+.tl-xpick details{display:grid;margin-top:8px}
+.tl-xpick summary{cursor:pointer;font-size:14px;padding:6px 0}
+.tl-xpick details>span{display:block}

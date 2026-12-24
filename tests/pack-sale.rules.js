@@ -9,7 +9,7 @@ import {newOnlineSeason} from '../src/league.js';
 import {collectGameCredits} from '../src/device-settlement.js';
 import {usageReport} from '../src/firestore-usage.js';
 import {packCredit} from '../src/squad-rewards.js';
-import {openGiftPack,settleOpenedCards} from '../src/gift-packs.js';
+import {openGiftPack,settleOpenedCards,claimChristmas} from '../src/gift-packs.js';
 
 test('기념 5팩 개봉 및 12장 자동판매 단일 정산',async()=>{
   const env=await initializeTestEnvironment({projectId:'demo-touchline-autosale',firestore:{
@@ -71,5 +71,26 @@ test('기념 5팩 개봉 및 12장 자동판매 단일 정산',async()=>{
     await assertFails(open('B'));
     await open('C');
     assert.equal((await getDoc(w)).data().balance,account.balance+5);
+    const picks=dataset.cards.filter(c=>c.tier==='S'&&!owned.includes(c.id)).slice(-3).map(c=>c.id);
+    const box='TLChristmas2026Gift1';
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const admin=ctx.firestore(),b=writeBatch(admin);
+      b.set(doc(admin,'clubs/u/gifts/'+box),{quantity:1,prepared:1,remaining:1,opened:0,pending:true,picks});
+      await b.commit();
+    });
+    const before=(await getDoc(owner)).data();
+    const forged=writeBatch(db);
+    forged.update(owner,{owned:before.owned.concat(draw[0]),lastGift:{job:box,index:0,pick:draw[0]}});
+    forged.update(doc(db,'clubs/u/gifts/'+box),{remaining:0,opened:1,pending:false});
+    await assertFails(forged.commit());
+    const results=await Promise.allSettled(picks.slice(0,2).map(k=>claimChristmas(db,'u',box,k)));
+    if(!results.some(r=>r.status==='fulfilled'))throw results[0].reason;
+    assert.equal(results.filter(r=>r.status==='fulfilled').length,1);
+    const after=(await getDoc(owner)).data();
+    assert.equal(after.owned.length,before.owned.length+1);
+    assert.equal(after.openedStandard,before.openedStandard);
+    assert.equal(after.tickets,before.tickets);
+    assert.equal(after.owned.at(-1),after.lastGift.pick);
+    await assert.rejects(claimChristmas(db,'u',box,picks[2]));
   }finally{await env.cleanup();}
 });

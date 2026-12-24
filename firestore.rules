@@ -1678,17 +1678,19 @@ service cloud.firestore {
         let prior = get(gift(uid,key.job)).data;
         let next = getAfter(gift(uid,key.job)).data;
         let batch=prior.get('batch',1)==5;
-        let cards=batch ? fiveCards(uid,key) : (prior.get('stockVersion','')!='' ? get(stockPack(uid,prior.stockVersion,string(prior.sequence))).data.cards : get(giftPack(uid,key.job,string(key.index))).data.cards);
+        let cards='picks' in prior ? [key.pick] : batch ? fiveCards(uid,key) : (prior.get('stockVersion','')!='' ? get(stockPack(uid,prior.stockVersion,string(prior.sequence))).data.cards : get(giftPack(uid,key.job,string(key.index))).data.cards);
         let owned=old.owned.toSet().union(cards.toSet());
         let n=batch?5:1;
         let before=old.get('openedStandard',0);
         let kept='B' in key ? giftKept(key,owned) : owned;
-        return changes(['owned','tickets','lastGift','openedStandard','progress']) && key.keys().hasOnly(['job','index','B','C']) &&
+        return changes(['owned','tickets','lastGift','openedStandard','progress']) && ('picks' in prior ? key.keys().hasOnly(['job','index','pick']) && key.pick in prior.picks : key.keys().hasOnly(['job','index','B','C'])) &&
           kept.size()>=old.owned.size() &&
           prior.pending==true && prior.remaining>0 && prior.opened==key.index &&
           next.pending==false && next.opened==prior.opened+n && next.remaining==prior.remaining-n &&
           c.owned.toSet()==kept && c.owned.size()==kept.size() &&
-          (batch ? validCollection(c.progress) && c.openedStandard==before+5 &&
+          ('picks' in prior ? c.owned.size()==old.owned.size()+1 && c.tickets==old.tickets &&
+            c.get('openedStandard',0)==before && validCollection(c.progress) :
+          batch ? validCollection(c.progress) && c.openedStandard==before+5 &&
             c.tickets==old.tickets+15-(owned.size()-old.owned.size())+(before%10>=5?1:0) : validCredits(old,c,owned,true));
       }
       function renew(old,c) {

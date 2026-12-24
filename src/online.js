@@ -23,7 +23,7 @@ import {catalogRelease} from './catalog.js';
 import {loadPackPool,syncEditions} from './card-data.js';
 import {onlineWorkshop} from './workshop-store.js';
 import {contractEnd,contractLineup,quoteRenewal} from './contracts.js';
-import {openGiftPack,settleOpenedCards} from './gift-packs.js';
+import {openGiftPack,settleOpenedCards,claimChristmas} from './gift-packs.js';
 import {earnedStockWaiting,isEarnedReward,rewardDeckId} from './earned-rewards.js';
 import {acknowledgeGrantNotices,readGrantNotices} from './card-grant-notices.js';
 import {quizDay,quizQuestion,quizRewardId} from './daily-quiz.js';
@@ -1566,6 +1566,12 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       const receipt=profile?.lastGift;
       return saved && receipt?.job===saved.job && receipt.index===saved.index &&
         saved.reset===(profile.squadResetId||'') && Array.isArray(saved.cards) && saved.cards.length===15 ? saved:null;
+    },
+    async christmas(job,pick){
+      const uid=activeUid();
+      if(!uid||config?.packsPaused)throw Error('카드팩을 열 수 없습니다.');
+      await credits(true);
+      return timeout(claimChristmas(db,uid,job,pick,()=>activeUid()===uid),PACK_OPEN_LIMIT);
     },
     async openGift(id,index,count=1,prefs) {
       if(config?.packsPaused)throw Error('카드팩 개봉이 일시 중지되었습니다.');

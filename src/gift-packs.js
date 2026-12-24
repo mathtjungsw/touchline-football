@@ -25,6 +25,23 @@ export async function settleOpenedCards(db,tx,uid,id,profile,draw,owned,prefs,wa
     sale:{id:row.id,keys,processed:keys.length,awarded,status:'complete'}};
 }
 
+export function claimChristmas(db,uid,job,pick,current=()=>true){
+  const club=doc(db,'clubs',uid),gift=doc(club,'gifts',job);
+  return runTransaction(db,async tx=>{
+    const [box,team,funds]=await Promise.all([tx.get(gift),tx.get(club),tx.get(doc(db,'wallets',uid))]);
+    const data=box.data(),profile=team.data();
+    if(!current())throw Error('구단이 변경되었습니다.');
+    if(data?.remaining!==1||data.opened!==0||!data.picks?.includes(pick))throw Error('이미 선택했거나 받을 수 없는 카드입니다.');
+    if(profile.owned.includes(pick))throw Error('이미 보유한 카드입니다. 다른 선수를 선택해 주세요.');
+    const owned=[...profile.owned,pick];
+    const {fields}=packCredit(profile,[pick],0,false);
+    writeMatchProjection(db,tx,uid,owned,funds.data());
+    tx.update(club,{owned,...fields,lastGift:{job,index:0,pick}});
+    tx.update(gift,{opened:1,remaining:0,pending:false});
+    return {cards:[pick],fresh:[true],duplicates:0,christmas:true};
+  });
+}
+
 export async function openGiftPack(db,uid,job,index,isCurrent=()=>true,deviceGames=false,hint,count=1,remember=()=>{},walletHint,prefs) {
   const club=doc(db,'clubs',uid), gift=doc(club,'gifts',job);
   let sealed=doc(gift,'packs',String(index));
