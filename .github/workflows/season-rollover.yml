@@ -4,7 +4,6 @@ on:
   schedule:
     - cron: '3-58/5 * * * *'
     - cron: '0 6 * * *'
-    - cron: '30 7 * * *'
   workflow_dispatch:
     inputs:
       series_check:
@@ -15,7 +14,7 @@ on:
         default: false
 
 concurrency:
-  group: ${{ (github.event.schedule == '30 7 * * *' || inputs.series_check) && 'touchline-card-series' || 'touchline-season-rollover' }}
+  group: ${{ inputs.series_check && 'touchline-card-series' || 'touchline-season-rollover' }}
   cancel-in-progress: false
 
 permissions:
@@ -23,7 +22,7 @@ permissions:
 
 jobs:
   season:
-    if: github.ref == 'refs/heads/main' && github.event.schedule != '30 7 * * *' && !inputs.series_check
+    if: github.ref == 'refs/heads/main' && !inputs.series_check
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -54,9 +53,7 @@ jobs:
         run: exit 1
 
   series:
-    if: github.ref == 'refs/heads/main' && (github.event.schedule == '30 7 * * *' || inputs.series_check)
-    outputs:
-      finished: ${{ steps.release.outputs.finished }}
+    if: github.ref == 'refs/heads/main' && inputs.series_check
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -89,15 +86,4 @@ jobs:
           service_account: touchline-season@tinywebdbstart-264506.iam.gserviceaccount.com
       - id: release
         if: steps.status.outputs.count == '0'
-        run: node tools/run-series.mjs ${{ inputs.series_check && '--check' || '' }}
-
-  mark-complete:
-    needs: series
-    if: needs.series.outputs.finished == 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/cards-2025-26-complete -f sha="$GITHUB_SHA"
+        run: node tools/run-series.mjs --check

@@ -286,5 +286,5 @@ npm run test:rules
 ## 2019–20 ~ 2025–26 순차 출시
 
 [명단 출처](data/PLAYER_CARDS_2019-26.md) · 온라인 공개 목록은 system/league의 cardSeasons를 따른다. 기존 추첨 팩과 이미 편성한 FA는 유지한다.
-GitHub Actions season-rollover.yml의 UTC 07:30 예약이 한국 시각 16:30~16:54에만 신규 등록을 시작한다. 미등록 묶음을 검증하고 하루 한 시즌까지 공개하며 공지와 구단별 일반 30팩을 함께 확정한다. 시즌별 지급 기록과 날짜 기록은 재사용하지 않는다. 모든 시즌의 지급 검증이 끝나면 cards-2025-26-complete 태그로 추가 DB 접근을 막는다.
+Codex 대화 예약으로 한국 시각 매일 16:30에 npm run build 후 node tools/run-series.mjs --local-release 실행. Windows에서 FBTOOLS는 로그인된 firebase-tools의 lib 폴더다. 16:30~16:54에만 등록하며 하루 한 시즌까지 검증 후 공개하고 구단별 30팩과 공지를 함께 지급한다. 한도 초과 시 다음 날 이어서 처리한다. 2025-26 검증 완료 후 예약을 중지한다. GitHub의 series_check는 수동 읽기 전용이다.
 수동 점검은 series_check=true로 실행한다. 배포된 자료와 등록 상태를 읽기만 한다. 로컬에서는 8280 포트 Firestore 에뮬레이터를 실행한 뒤 node tests/series-emulator.mjs로 중단·재개 및 중복 방지를 점검한다.
