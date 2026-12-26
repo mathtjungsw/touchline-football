@@ -834,7 +834,7 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 #touchline .fa-filters :is(select,input),#touchline :is(#fa-pick,#fa-amount){min-width:0;width:100%;font-size:16px;max-width:100%;padding:10px;background:#1c3028;color:#fff;border:1px solid #52715f;border-radius:7px}
 #touchline #tl-dialog:has([data-action=fa]) .tl-btn{margin:8px 5px 0 0}
 #touchline[data-phone] #tl-formation:not(.tl-grid-edit){flex:1 1 0;min-height:0;margin:0;container-type:size;overflow:hidden;--tl-marker-max:clamp(21px,8cqh,33px)}
-#touchline[data-phone] #tl-formation:not(.tl-grid-edit) .tl-token{transform:translate(-50%,-50%);gap:0;min-height:0;--tl-marker-size:min(clamp(21px,8cqh,33px),var(--tl-token-width))}
+#touchline[data-phone] #tl-formation:not(.tl-grid-edit) .tl-token{transform:translate(-50%,-50%);gap:0;min-height:0;--tl-marker-size:min(clamp(16px,8cqh,33px),var(--tl-token-width))}
 #touchline[data-phone] #tl-formation:not(.tl-grid-edit) .tl-token-details{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:0 3px}
 #touchline[data-phone] #tl-formation:not(.tl-grid-edit) .tl-token-label{width:100%;font-size:clamp(10px,3.4cqh,13px)}
 #touchline[data-phone] #tl-formation:not(.tl-grid-edit) .tl-marker{font-size:clamp(11px,4cqh,15px)}
@@ -921,3 +921,32 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 #touchline .tl-reserve-choice{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}
 #touchline .tl-reserve-choice .tl-btn{padding:6px;font-size:13px}
 #touchline .cmp-top button:not(:disabled) small::after{content:" · 변경";color:var(--accent)}
+
+/* The round marker, not the combined label box, anchors each grid cell. */
+#touchline #tl-formation #tl-players .tl-token{
+  width:var(--tl-marker-size);height:var(--tl-marker-size);min-height:0;min-width:0;
+  transform:translate(-50%,-50%);overflow:visible;display:block
+}
+#touchline #tl-formation #tl-players .tl-marker{position:absolute;inset:0}
+#touchline #tl-formation #tl-players .tl-token-details{
+  position:absolute;left:50%;top:calc(100% + 2px);max-width:none;width:max-content;
+  display:flex;align-items:center;justify-content:center;gap:0 3px;flex-wrap:wrap;padding:1px 2px 2px
+}
+#touchline #tl-formation #tl-players .tl-token-label{width:100%;min-width:0}
+#touchline #tl-formation #tl-players .tl-token-meta{flex-wrap:nowrap}
+#touchline #tl-formation #tl-players .tl-contract-badge{bottom:auto;transform:none;pointer-events:none}
+#touchline #tl-formation #tl-players [data-mode=narrow] .tl-token-meta,
+#touchline #tl-formation #tl-players [data-mode=role] .tl-token-meta{display:none}
+#touchline #tl-formation #tl-players [data-mode=role] .tl-token-label{position:absolute;visibility:hidden}
+#touchline #tl-formation.tl-grid-edit #tl-players .tl-token-details{transform:translateX(-50%);pointer-events:none}
+#touchline #tl-lineup-saved>span{display:block;white-space:nowrap;font-variant-numeric:tabular-nums}
+#touchline[data-phone] .tl-pitch-foot:has(#tl-lineup-saved){max-height:none;overflow:visible;flex-wrap:wrap;gap:3px 6px}
+#touchline[data-phone] .tl-pitch-foot #tl-lineup-saved{flex:1 1 auto;width:max-content;max-width:100%;word-break:keep-all}
+#touchline[data-phone] .tl-pitch-foot #tl-lineup-status:not(:empty){flex:1 1 120px;word-break:keep-all}
+
+#touchline #tl-formation:not(.tl-grid-edit) #tl-players .tl-token::before{
+  content:"";position:absolute;inset:-3px;border-radius:50%
+}
+#touchline #tl-formation #tl-players .tl-marker{z-index:1}
+#touchline #tl-formation #tl-players .tl-token-details{z-index:0}
+#touchline #tl-formation #tl-players .tl-contract-badge{z-index:2}

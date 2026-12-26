@@ -1,3 +1,4 @@
+import {arrangeLabels} from './pitch-labels.js';
 import {compareView} from './comparison.js';
 import {duplicateSlots,person} from './player-identity.js';
 import {rosterMemory} from './roster-memory.js';
@@ -386,27 +387,40 @@ function upgradeTotals(card){
   return raised.length?'<span class="tl-upgrade-totals"><strong>누적 강화</strong><span>'+
     raised.map(([key,gain])=>'<span>'+escape(dataset.ratingLabelsKo[key])+' +'+gain+'</span>').join('')+'</span></span>':'';
 }
+let pitchFrame;
+function schedulePitch(){
+  if(!pitchFrame)pitchFrame=requestAnimationFrame(()=>{pitchFrame=0;fitLineup();});
+}
 function fitLineup(){
   const pitch=q('#tl-formation');
-  if(!root.hasAttribute('data-phone')||pitch.classList.contains('tl-grid-edit')||!pitch.clientHeight)return;
-  const used=[];
-  for(const node of pitch.querySelectorAll('.tl-token')){
-    node.style.translate='';
-    const w=node.offsetWidth,h=node.offsetHeight;
-    const x=node.offsetLeft-w/2,y=node.offsetTop-h/2;
-    let best=null;
-    for(const dy of [0,-1,1,-2,2])for(const dx of [0,-1,1,-2,2]){
-      const l=Math.max(1,Math.min(pitch.clientWidth-w-1,x+dx*w/2));
-      const t=Math.max(1,Math.min(pitch.clientHeight-h-1,y+dy*h/2));
-      const overlap=used.reduce((v,r)=>v+Math.max(0,Math.min(l+w,r.l+r.w)-Math.max(l,r.l))*Math.max(0,Math.min(t+h,r.t+r.h)-Math.max(t,r.t)),0);
-      const score=overlap*50+Math.hypot(l-x,t-y);
-      if(!best||score<best.score)best={l,t,w,h,score};
-    }
-    used.push(best);node.style.translate=(best.l-x)+'px '+(best.t-y)+'px';
-  }
+  if(pitch.classList.contains('tl-grid-edit')||!pitch.clientHeight)return;
+  const width=pitch.clientWidth,height=pitch.clientHeight;
+  const players=qa('#tl-players .tl-token').map(node=>{
+    const label=node.querySelector('.tl-token-details'),tag=node.querySelector('.tl-contract-badge');
+    const name=label.querySelector('.tl-token-label');
+    return {node,label,tag,selected:node.getAttribute('aria-pressed')==='true',
+      x:parseFloat(node.style.left)*width/100,y:parseFloat(node.style.top)*height/100,
+      r:node.querySelector('.tl-marker').offsetWidth/2+1,
+      width:Math.max(58,Math.min(106,name.scrollWidth+10)),height:Math.ceil(parseFloat(getComputedStyle(name).lineHeight))+16,
+      badge:tag?[tag.offsetWidth,tag.offsetHeight]:null};
+  });
+  const layout=arrangeLabels(players,width,height);
+  players.forEach((p,i)=>{
+    const {label,badge}=layout[i];
+    const place=(el,b)=>{
+      el.style.left='calc(50% + '+(b.x-p.x)+'px)';
+      el.style.top='calc(50% + '+(b.y-p.y)+'px)';
+    };
+    place(p.label,label);
+    p.label.style.width=label.w+'px';
+    p.label.dataset.mode=label.mode;
+    if(badge)place(p.tag,badge);
+  });
 }
-const pitchObserver=new ResizeObserver(()=>requestAnimationFrame(fitLineup));
+const pitchObserver=new ResizeObserver(schedulePitch);
 pitchObserver.observe(q('#tl-formation'));
+document.fonts?.ready.then(schedulePitch);
+window.addEventListener('resize',schedulePitch);
 
 function formationHeight(spots,withBadges=false) {
   const rows=[...new Set(spots.map(slot=>slot.y))].sort((a,b)=>a-b);
@@ -515,7 +529,8 @@ function renderLineup() {
   const {draft,club} = state;
   if (!draft || !club) return;
   ensureDetails();
-  const diff=changes(state.submitted||baseLineup,draft,directionOn());
+  const comparedDraft=state.editingPositions&&gridSession&&!gridSession.history.length?gridSession.lineup:draft;
+  const diff=changes(state.submitted||baseLineup,comparedDraft,directionOn());
   state.dirty=!!(diff.players||diff.edits);
   if(!state.dirty)externalChange=false;
   const next=nextOwn();
@@ -595,7 +610,7 @@ function renderLineup() {
   const awaiting=!growthReady()||needsCardDetails(draft.ids);
   q('#tl-rating-status').textContent=awaiting?(infoLoads.failed()?'선수 정보 확인 필요':'능력치 갱신 중'):'';
   q('[data-action=retry-ratings]').hidden=!infoLoads.failed();
-  fitLineup();
+  schedulePitch();
   const channel=q('#tl-formation').dataset.channel;
   qa('#tl-players .tl-token').forEach((token,i)=>{
     const x=formSlots[i].x;
@@ -666,13 +681,19 @@ function renderLineup() {
     (state.economy && draft.ids.some(id=>id && progress(id).remaining===0)) || (!state.dirty && !!state.submitted);
   submit.disabled ||= !!state.cachedProfile;
   submit.textContent=pairs.length?'중복 선수 교체 필요':state.saving?'저장 중':state.cachedProfile?'확인 중':!state.dirty && state.submitted?'제출 완료':'라인업 제출';
-  const applied=state.inherited ? '이전 시즌 제출 유지' : state.submitted ? '마지막 제출 유지' : '';
   const saved=q('#tl-lineup-saved');
   const counts=[diff.players?'선수 '+diff.players+'자리':'',diff.edits?'전술 '+diff.edits+'건':''].filter(Boolean).join(' · ');
   const cutoff=next?dateTime(next.kickoff):'다음 배정 경기';
   saved.textContent=state.saving?'서버 저장 확인 중':state.cachedProfile?'이전 자료 · 서버 확인 중':
     state.dirty?(externalChange?'다른 기기에서 변경 · ':'')+counts+' · 제출 필요'+(next?' · '+qTime.format(next.kickoff)+' 전':''):
-    (applied||'기본 선발')+(state.submitted&&Number.isFinite(state.submittedAt)?' ('+dateTime(state.submittedAt)+')':'')+' · '+cutoff+' 적용 예정';
+    '';
+  if(!state.saving&&!state.cachedProfile&&!state.dirty){
+    const line=document.createElement('span'),upcoming=document.createElement('span');
+    line.textContent=(state.inherited?'이전 시즌 제출 유지':state.submitted?'마지막 제출':'기본 선발')+
+      (state.submitted&&Number.isFinite(state.submittedAt)?' '+dateTime(state.submittedAt):'');
+    upcoming.textContent='적용 예정 '+cutoff;
+    saved.replaceChildren(line,upcoming);
+  }
   saved.classList.toggle('tl-save-needed',state.dirty);
   q('[data-action=undo-edit]').hidden=!editSnapshot||state.saving;
   q('[data-action=reset-draft]').hidden=!state.dirty||state.saving;
@@ -809,7 +830,7 @@ function changeDraft(lineup,message='라인업을 변경했습니다.',unchanged
   }
   renderLineup();
   const keepsSubmission=state.submitted && !state.dirty;
-  q('#tl-lineup-status').textContent=keepsSubmission?'마지막으로 제출한 라인업을 유지합니다.':
+  q('#tl-lineup-status').textContent=keepsSubmission?'':
     changed?message:unchangedMessage;
 }
 let forecastIds=[];
@@ -2373,6 +2394,7 @@ root.addEventListener('click',event=>{
     case 'submit': void perform(async()=>{
       const draft=state.draft;
       if (!validateLineup(draft,state.club.owned,cards)) throw new Error('선발 11명과 골키퍼를 확인해 주세요.');
+      q('#tl-lineup-status').textContent='';
       state.saving=true; renderLineup();
       try {
         const fixture=nextOwn();
@@ -2383,7 +2405,10 @@ root.addEventListener('click',event=>{
         state.submitted=draft;
         state.inherited=false;
         state.dirty=!same(state.draft,draft);
-        q('#tl-lineup-status').textContent='라인업을 제출했습니다. 마감 전까지 수정할 수 있어요.';
+        q('#tl-lineup-status').textContent=state.dirty?'추가 변경 사항을 제출해 주세요.':'';
+      } catch(error){
+        q('#tl-lineup-status').textContent='제출 확인 실패 · 연결을 확인한 뒤 다시 제출해 주세요.';
+        throw error;
       } finally { state.saving=false; renderLineup(); }
     }); break;
     case 'compare-bench':comparePlayers(id,false,null,true);break;
