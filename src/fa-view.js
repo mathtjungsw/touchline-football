@@ -8,7 +8,7 @@ export function listingCard(base,s,dataset){
   const gains=growthAt(Object.fromEntries(Object.entries(s.training?.stamps||{}).map(([k,v])=>[k,Object.values(v)])));
   return improveCard(base,gains,dataset.overallWeights,dataset.overallProfileWeights,cardEnhancement(s.player));
 }
-export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadCardDetails,ownCard,escape:e,show,openDialog,closeDialog,portrait,seasonLabel,dateTime,watchPortraits,locks,draw,system,dataset}){
+export function marketView({comparePlayers,q,state,store,cards,cardBack,loadCardSummaries,loadCardDetails,ownCard,escape:e,show,openDialog,closeDialog,portrait,seasonLabel,dateTime,watchPortraits,locks,draw,system,dataset}){
  let phaseKey='';
  let tab='today',scope,offers,history,loading=false,pending=false,alert='',filter='',role='',tier='',sort='new',ceiling='',page=0,confirm,selected,seenNote;
  const btn=(action,label,id='',primary=false,disabled=false)=>'<button type="button" data-action="fa" data-fa="'+action+'" data-id="'+e(id)+'" class="tl-btn'+(primary?' tl-primary':'')+'" '+(disabled?'disabled':'')+'>'+e(label)+'</button>';
@@ -267,7 +267,8 @@ export function marketView({q,state,store,cards,cardBack,loadCardSummaries,loadC
      openDialog('선수 상세','<section class="fa-profile">'+header(id,card.overall,sale?.player.level)+
        '<p>기본 종합 '+base.overall+' · 현재 종합 '+card.overall+'</p>'+status+
        '<label>포지션별 적용 종합 <select id="fa-fit">'+fit+'</select></label><output id="fa-fit-value"></output>'+
-       cardBack(card,false,true)+'</section>');
+       '<button type="button" class="tl-btn" id="fa-compare">내 선수와 비교</button>'+cardBack(card,false,true)+'</section>');
+     q('#fa-compare').onclick=()=>comparePlayers(id,true,{card,sale,ended:()=>sale?sale.until<=now()||sale.status!=='open':now()>=r.closes});
      const field=q('#fa-fit');
      field.onchange=()=>{q('#fa-fit-value').textContent=lineupRating(card,{detail:field.value,pos:card.position}).text;};
      field.onchange();watchPortraits(q('#tl-dialog'));tick();

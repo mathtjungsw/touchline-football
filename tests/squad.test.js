@@ -331,3 +331,21 @@ test('빠른 공개와 등급별 판매는 독립적이며 기존 카드와 팩 
   assert.equal(saleLabel(pack,3),'중복 · 교환권');
   assert.equal(saleLabel(pack,5),'중복 · 교환권');
 });
+
+import {axes,advice,quote,advantage} from '../src/comparison.js';
+import {lineupRating as comparisonRating} from '../src/player-positions.js';
+test('comparison uses actual slot, keeper scales, opposite advantages and next renewal cost',()=>{
+ const a={...dataset.cards.find(c=>c.position==='FW'),overall:90,positions:'LW|RW|R1'};
+ const b={...a,overall:89,positions:'ST||R1'};
+ const g=dataset.cards.find(c=>c.position==='GK');
+ assert.equal(comparisonRating(a,{detail:'RW'}).value,86);
+ assert.equal(comparisonRating(g,{detail:'RW'}).value,null);
+ assert.equal(axes(g)[0][1],g.attributes.reflexes);
+ assert.equal(axes(a).length,6);
+ assert.equal(advantage(12,15,true),3);
+ assert.equal(advantage(null,15),0);
+ assert.equal(quote(a,{}),contractCost(a));
+ assert.equal(quote(a,{renewalCount:1,renewalBasePrice:25,lastRenewalPrice:25}),30);
+ assert.match(advice([a,b],{detail:'LW'},'측면',dataset.ratingLabelsKo),/높습니다/);
+ assert.match(advice([a,g],{detail:'LW'},'측면',dataset.ratingLabelsKo),/보류/);
+});

@@ -885,3 +885,39 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 .tl-xpick details{display:grid;margin-top:8px}
 .tl-xpick summary{cursor:pointer;font-size:14px;padding:6px 0}
 .tl-xpick details>span{display:block}
+
+/* Player comparison */
+#touchline #tl-dialog:has(#tl-comparison){width:min(100%,560px);padding:12px;display:block;overflow:auto}
+#touchline #tl-comparison{font-size:14px;line-height:1.45;overflow-wrap:anywhere;min-width:0}
+#tl-comparison .cmp-pin,#tl-comparison .cmp-search{position:sticky;top:-12px;background:var(--surface);z-index:3;padding:8px 0}
+#tl-comparison .cmp-top,#tl-comparison .cmp-search{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+#touchline #tl-comparison :is(button,select,input[type=search]){min-width:0;max-width:100%;font:inherit;color:inherit;border:1px solid var(--line);border-radius:9px;background:var(--surface);min-height:42px;padding:6px}
+#tl-comparison small{display:block;font-size:12px}
+#tl-comparison .cmp-top button{display:grid;justify-items:center;align-content:start;white-space:normal}
+#touchline #tl-comparison .cmp-top button:disabled{opacity:1;cursor:default}
+#touchline #tl-comparison .cmp-top button:first-child{border-color:#bdf677}
+#touchline #tl-comparison .cmp-top button:last-child{border-color:#80d7ff}
+#tl-comparison .cmp-top b{font-size:20px;color:#bdf677}
+#tl-comparison .cmp-top button:last-child b{color:#80d7ff}
+#touchline #tl-comparison .tl-card-art{width:44px;height:44px;margin:0;border-radius:8px}
+#touchline #tl-comparison .compact .tl-card-art{display:none}
+#tl-comparison .cmp-pin select{width:100%;margin:7px 0}
+#tl-comparison .cmp-tabs{display:flex;gap:4px}
+#tl-comparison .cmp-tabs button{flex:1}
+#touchline #tl-comparison [aria-pressed=true]{color:#122015;background:#bdf677;font-weight:bold}
+#tl-comparison .cmp-search input[type=search],#tl-comparison .cmp-search label{grid-column:span 2}
+#tl-comparison .cmp-list button{display:grid;align-items:center;width:100%;grid-template-columns:44px 1fr auto;gap:10px;text-align:left;margin-bottom:5px}
+#tl-comparison aside{background:#29473455;border-left:3px solid #bdf677;padding:10px;border-radius:5px}
+#tl-comparison svg{width:100%;max-height:265px}
+#tl-comparison table{table-layout:fixed;width:100%;border-collapse:collapse;margin:10px 0}
+#tl-comparison :is(th,td){padding:9px 3px;text-align:center;border-bottom:1px solid var(--line)}
+#tl-comparison th{color:var(--muted);font-size:13px}
+#tl-comparison td.better{color:#bdf677;background:#bdf6770c;font-weight:700}
+#tl-comparison td.lower{color:#bdc9c4}
+#tl-comparison td small{display:inline-block;margin-left:4px}
+#tl-comparison [data-cmp=review]{width:100%;margin:12px auto}
+
+
+#touchline .tl-reserve-choice{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}
+#touchline .tl-reserve-choice .tl-btn{padding:6px;font-size:13px}
+#touchline .cmp-top button:not(:disabled) small::after{content:" · 변경";color:var(--accent)}

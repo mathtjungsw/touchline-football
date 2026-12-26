@@ -166,6 +166,13 @@ export function mobileLayout(root,state,{show,dismissDialog,train,portraits}) {
   media.addEventListener('change',arrange);
   arrange();
   return {sync,beforePage,pageChanged,openSheet,closeSheet,
+    compareLayer:()=>mark(true,'dialog'),
+    reviewLineup:(depth,go)=>{
+      if(!media.matches||history.state?.touchline?.layer!=='dialog'){go();return;}
+      returningLayer=true;
+      window.addEventListener('popstate',go,{once:true});
+      history.go(-depth);
+    },
     dialogOpened:()=>{if (!sheet) mark();mark(true,'dialog');},
     dialogClosed:()=>leaveLayer('dialog'),
     beforeTab:()=>{if(media.matches){positions.set(locationKey(),main.scrollTop);mark();}},
