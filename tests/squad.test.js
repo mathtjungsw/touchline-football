@@ -353,9 +353,10 @@ test('comparison uses actual slot, keeper scales, opposite advantages and next r
 import {arrangeLabels} from '../src/pitch-labels.js';
 import {gridSlot as pitchSlot} from '../src/grid.js';
 test('fixed grid leaves central defenders at submitted coordinates and moves only captions',()=>{
-  const players=[63,46,40,57,52,7,20,24,59,4,1].map(cell=>{
+  for(const cells of [[63,46,40,57,52,7,20,24,59,4,1],[63,45,46,47,48,49,50,51,52,53,58]]){
+  const players=cells.map(cell=>{
     const {x,y}=pitchSlot(cell);
-    return {x:x*360,y:y*440,r:17,width:88,height:30,badge:cell===52?[36,16]:null};
+    return {x:x*360,y:y*440,r:17,width:88,height:30,badge:[46,47,48,52].includes(cell)?[36,16]:null};
   });
   const copy=structuredClone(players),layout=arrangeLabels(players,360,440);
   assert.deepEqual(players,copy);
@@ -365,5 +366,6 @@ test('fixed grid leaves central defenders at submitted coordinates and moves onl
     assert.ok(b.x>=0&&b.y>=0&&b.x+b.w<=360&&b.y+b.h<=440);
     assert.ok(!boxes.some(a=>a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y));
     boxes.push(b);
+  }
   }
 });
