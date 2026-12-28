@@ -1397,6 +1397,9 @@ function packSources(packs,earned,first){
   }
   return [...sources,...other.values()];
 }
+function choiceTitle(gift){
+  return gift.kind==='korea'?'한국인 선수 선택팩 '+gift.number+'호':'크리스마스 S 확정팩';
+}
 function renderPacks() {
   const status=state.economy?.packStatus || (state.economy?.request?.kind==='pack' && state.economy.request.status==='pending'?'구매 확인 중':'');
   const purchase=q('[data-action=money-pack]');
@@ -1422,7 +1425,16 @@ function renderPacks() {
   const earned=unopenedRewards(state.club,state.season,state.results,now,store.uid,state.rewardsFrom);
   const amount=(state.gifts||[]).reduce((sum,gift)=>sum+gift.remaining,0);
   const gift=state.gifts?.find(item=>!item.picks);
-  const special=state.gifts?.find(item=>item.picks);
+  const choices=(state.gifts||[]).filter(item=>item.picks&&item.remaining>0);
+  const selector=q('#tl-choice-job');
+  const special=choices.find(item=>item.id===selector.value)||choices[0];
+  selector.hidden=choices.length<2;
+  selector.replaceChildren(...choices.map(item=>new Option(choiceTitle(item),item.id,false,item===special)));
+  selector.onchange=renderPacks;
+  if(special){
+    q('#tl-xmas small').textContent=special.kind==='korea'?'대한민국 · 남은 한국인 선택팩 '+choices.filter(g=>g.kind==='korea').length+'개':'✦　CHRISTMAS 2026　✦';
+    q('#tl-xmas h2').textContent=choiceTitle(special);
+  }
   q('#tl-xmas').hidden=!special;
   q('#tl-inventory').textContent=(firstLoginPacks.length?'첫 로그인 보상 '+firstLoginPacks.length+'개 · ':'')+
     '일반 팩 '+packs.filter(pack=>!pack.position && !pack.firstLogin && !isRankedPack(pack.id)).length+'개 · 선물 팩 '+amount+'개'+
@@ -1480,7 +1492,7 @@ function renderPacks() {
   qa('[data-action=open-pack],[data-action=open-gift],[data-action=open-purchase]').forEach(button=>{ button.disabled=selling || revealing || !!openingPack || button.dataset.waiting==='true'; });
   q('#tl-pack-status').textContent=openingPack?'카드팩을 여는 중입니다.':selling?'거래 완료 후 자동 판매를 이용할 수 있습니다.':preparing?'보상은 보관 중입니다. 팩 재고가 준비되면 열 수 있습니다.':packOpenError || (last ? revealing?'선수 카드를 공개하는 중입니다.':
     last.alreadyRedeemed?'이미 지급된 카드팩입니다.':'신규 획득 '+(last.cards.length-last.duplicates)+'명 · 교환권 '+last.duplicates+'장'+(last.bonus?' · 일반팩 10개 보너스 +1장':'') :
-    special?'크리스마스 선물은 위에서 선택하세요.':gift?'관리자가 보낸 미개봉 카드팩입니다.':welcome.active?'다섯 번째 팩의 포지션을 골라 주세요.':packs.length || sources.length || state.club.pendingPack?'':'받을 수 있는 팩이 없습니다.');
+    special?'선택팩은 위에서 확인하세요.':gift?'관리자가 보낸 미개봉 카드팩입니다.':welcome.active?'다섯 번째 팩의 포지션을 골라 주세요.':packs.length || sources.length || state.club.pendingPack?'':'받을 수 있는 팩이 없습니다.');
 }
 async function openInventoryPack(action,id,index,resume,count=1) {
   if(openingPack || state.busy)return;
@@ -2572,11 +2584,11 @@ root.addEventListener('click',event=>{
       break;
     }
     case 'xmas-open':void perform(async()=>{
-      const gift=state.gifts?.find(item=>item.picks),user=store.uid;
+      const gift=state.gifts?.find(item=>item.picks&&item.id===q('#tl-choice-job').value),user=store.uid;
       if(!gift||openingPack||state.packsPaused)return;
       await loadCardDetails(gift.picks);
       if(store.uid!==user||state.page!=='packs')return;
-      openDialog('크리스마스 S 확정팩','<p>세부 능력을 비교하고 한 명을 선택하세요. 닫아도 후보는 그대로입니다.</p>'+
+      openDialog(choiceTitle(gift),'<p>세부 능력을 비교하고 한 명을 선택하세요. 닫아도 후보는 그대로입니다.</p>'+
         gift.picks.map(key=>{
           const c=cards.get(key),owned=state.club.owned.includes(key);
           return '<article class="tl-xpick"><div>'+portrait(c)+'<div><b>'+escape(c.nameKo)+'</b><br>'+
@@ -2596,7 +2608,7 @@ root.addEventListener('click',event=>{
         if(q('.tl-xpick'))closeDialog();
         state.pack=pack;
         if(state.page==='packs')renderPacks();
-        system('크리스마스 선물 · '+c.nameKo+' 선수를 영입했습니다.');
+        system('선택팩 · '+c.nameKo+' 선수를 영입했습니다.');
       }catch(error){if(q('.tl-xpick'))closeDialog();throw error;}
     });break;
     case 'open-purchase': case 'open-pack': case 'open-gift':
