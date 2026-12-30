@@ -1396,23 +1396,36 @@ function recallBulk(){
 function saveBulk(run){
   try{localStorage.setItem(bulkKey(),JSON.stringify(run));}catch{}
 }
+function showProgress(){
+  const el=q('#tl-pack-actions .tl-bulk-progress');
+  if(!bulkRun||!el)return;
+  const done=bulkRun.total-totalPacks(bulkRun.jobs);
+  el.querySelector('span').style.width=(100*done/bulkRun.total)+'%';
+  el.querySelector('strong').textContent=done+' / '+bulkRun.total+'팩 완료';
+  el.querySelector('button').disabled=paused;
+  el.querySelector('button').textContent=paused?'저장 후 멈춤':'일시정지';
+}
 function bulkMenu(menu,packs,earned,choices,locked){
+  if(bulkRun){
+    menu.innerHTML='<div class="tl-all tl-bulk-progress"><strong aria-live="polite"></strong><div class="tl-bulk-track"><span></span></div><button type="button" class="tl-btn" data-action="bulk-open">일시정지</button></div>';
+    showProgress();
+    return;
+  }
   queue=packQueue(state.club,packs,earned,state.gifts);
-  const saved=bulkRun||recallBulk();
+  const saved=recallBulk();
   const pending=saved?.jobs?.length;
   const n=totalPacks(queue);
   const left=pending?totalPacks(saved.jobs):0;
-  const active=!!bulkRun;
-  const count=active||pending?saved.total:n;
+  const count=pending?saved.total:n;
   const percent=count?Math.floor(100*(count-left)/count):0;
   const excluded=choices.reduce((n,g)=>n+g.remaining,0);
   menu.insertAdjacentHTML('beforeend','<div class="tl-all">'+
-    (active||pending?'<progress max="100" value="'+percent+'"></progress><small>'+ (count-left)+' / '+count+'팩 처리 · '+left+'팩 남음</small>':'')+
+    (pending?'<progress max="100" value="'+percent+'"></progress><small>'+ (count-left)+' / '+count+'팩 처리 · '+left+'팩 남음</small>':'')+
     '<button class="tl-btn tl-primary" type="button" data-action="bulk-open" data-excluded="'+excluded+'" '+
-    ((!active&&(locked||(!n&&!pending)))||paused&&active?'disabled':'')+'>'+
-    (active?(paused?'현재 묶음 저장 중':'일시정지'):pending?'남은 '+left+'팩 이어 열기':'모두 개봉 ('+n+'팩)')+'</button>'+
-    (!active&&saved?.ids?.length?'<button class="tl-btn" data-action="bulk-result">최근 개봉 결과</button>':'')+
-    (!active&&pending?'<button class="tl-btn" data-action="bulk-stop">일괄 개봉 종료</button>':'')+'</div>');
+    (locked||(!n&&!pending)?'disabled':'')+'>'+
+    (pending?'남은 '+left+'팩 이어 열기':'모두 개봉 ('+n+'팩)')+'</button>'+
+    (saved?.ids?.length?'<button class="tl-btn" data-action="bulk-result">최근 개봉 결과</button>':'')+
+    (pending?'<button class="tl-btn" data-action="bulk-stop">일괄 개봉 종료</button>':'')+'</div>');
 }
 async function bulkResult(run){
   if(!run?.ids?.length)return;
@@ -1446,14 +1459,14 @@ async function bulkResult(run){
   draw();document.body.append(box);box.onclose=()=>box.remove();box.showModal();
 }
 async function openEverything(excluded){
-  if(bulkRun){paused=true;renderPacks();return;}
+  if(bulkRun){paused=true;showProgress();return;}
   if(openingPack||state.busy||state.packsPaused)return;
   const scope=browserClub,old=recallBulk(),n=totalPacks(queue);
   const run=old?.jobs?.length?old:{jobs:queue.slice(),total:n,prefs:{...options},ids:[],kept:[],duplicates:0,sold:0,points:0,bonus:0,skipped:0};
   if(!run.jobs.length)return;
   const count=totalPacks(run.jobs);
   if(!confirm(count+'팩 · 카드 '+(count*3)+'장을 개봉합니다. 선택팩 '+excluded+'개와 포지션 교환은 남겨 둡니다.\n자동판매 · '+(['B','C'].filter(t=>run.prefs[t]).join(' / ')||'꺼짐')+'\n계속할까요?'))return;
-  const available=new Set(queue.map(jobKey));
+  const available=new Set(queue.map(jobKey)),cursor={};
   paused=false;bulkRun=openingPack=run;state.pack=undefined;packOpenError='';
   saveBulk(run);renderPacks();
   try{
@@ -1464,10 +1477,13 @@ async function openEverything(excluded){
         run.skipped+=job.n;run.jobs.shift();saveBulk(run);continue;
       }
       const opts={...run.prefs,blocked:new Set([...economyView.protections().keys(),...Object.keys(state.club.faListings||{})])};
-      const pack=job.gift?await store.openGift(job.id,job.index,job.n,opts):await store.openPack(job.id,opts);
+      const pack=job.gift?await store.openGift(job.id,job.index,job.n,opts,cursor):await store.openPack(job.id,opts);
       if(openingPack!==run||browserClub!==scope)return;
       if(pack.alreadyRedeemed)run.skipped+=job.n;
-      if(!pack.alreadyRedeemed&&!pack.sale&&(opts.B||opts.C)){
+      if(!pack.alreadyRedeemed&&!pack.sale&&(opts.B||opts.C)&&pack.cards.some((id,i)=>{
+        const c=cards.get(id),tier=c?.tier||c?.extraTier;
+        return pack.fresh?.[i]!==false&&(!tier||opts[tier]===true);
+      })){
         await loadCardSummaries(pack.cards).catch(()=>{});
         if(openingPack!==run||browserClub!==scope)return;
         if(!needsCardSummaries(pack.cards))await sellOpenedPack(pack,opts);
@@ -1477,8 +1493,8 @@ async function openEverything(excluded){
       if(pack.sale&&pack.sale.status!=='complete')run.held=true;
       addPack(run,pack);
       run.jobs.shift();saveBulk(run);
-      if(state.page==='packs')renderPacks();
-      await new Promise(resolve=>setTimeout(resolve,0));
+      showProgress();
+      if(!store.online)await new Promise(resolve=>setTimeout(resolve,0));
     }
     if(openingPack===run)packOpenError=run.jobs.length?'일시정지했습니다.':run.skipped?'일부 팩은 이미 처리됐거나 보관함 확인이 필요합니다.':'모두 개봉했습니다.';
   }catch(error){
@@ -1507,6 +1523,11 @@ function choiceTitle(gift){
   return gift.kind==='korea'?'한국인 선수 선택팩 '+gift.number+'호':'크리스마스 S 확정팩';
 }
 function renderPacks() {
+  if(bulkRun && state.packTab==='inventory' && !state.packsPaused &&
+     !q('#tl-pack-inventory-view').hidden && q('#tl-pack-actions .tl-bulk-progress')){
+    showProgress();
+    return;
+  }
   const status=state.economy?.packStatus || (state.economy?.request?.kind==='pack' && state.economy.request.status==='pending'?'구매 확인 중':'');
   const purchase=q('[data-action=money-pack]');
   purchase.disabled=!!state.economy?.purchasing;

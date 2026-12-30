@@ -957,6 +957,12 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 #touchline .tl-tier[data-tier="SS"],#touchline .tl-grade[data-tier="SS"]{color:#ffe798;background:#112433;border-color:#9beeff}
 #touchline .tl-token[data-tier="SS"] .tl-marker{box-shadow:0 0 9px #92f3ff}
 #touchline .tl-all{flex:1 0 100%;display:grid;gap:6px;grid-column:1/-1;width:100%}
+#touchline .tl-bulk-track{height:7px;overflow:hidden;border-radius:8px;background:#ffffff20;position:relative}
+#touchline .tl-bulk-track span{display:block;height:100%;background:#baf78a;transition:width .45s linear}
+@media(prefers-reduced-motion:no-preference){
+  #touchline .tl-bulk-track::after{content:'';position:absolute;inset:0;background:linear-gradient(90deg,transparent,#fff8,transparent);animation:tl-flow 1.2s linear infinite}
+  @keyframes tl-flow{from{transform:translateX(-100%)}to{transform:translateX(100%)}}
+}
 #touchline .tl-all progress{width:100%;accent-color:#baf78a}
 .tl-bulk-result{width:min(90vw,460px);max-height:78dvh;box-sizing:border-box;overflow:auto;padding:18px;border:1px solid #67947c;background:#101d19;color:#eff7f2;border-radius:18px;line-height:1.55;overscroll-behavior:contain}
 .tl-bulk-result::backdrop{background:#02090bcd}

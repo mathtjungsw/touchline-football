@@ -43,6 +43,35 @@ export function claimChristmas(db,uid,job,pick,current=()=>true){
   });
 }
 
+// Carry the committed counters forward even if the inventory listener lags.
+export async function openQueuedGift(db,uid,id,index,count,cursor,hint,live,open){
+  const read=async()=>{
+    const snap=await getDocFromServer(doc(db,'clubs',uid,'gifts',id));
+    return snap.exists()?{...snap.data(),id}:null;
+  };
+  let row=cursor.nextGift?.id===id?cursor.nextGift:hint;
+  if(!row||row.opened!==index)row=await read();
+  for(let attempt=0; ;attempt++){
+    if(!live())throw Error('구단이 변경되었습니다.');
+    if(row?.opened>=index+count){
+      cursor.nextGift=row;
+      return {alreadyRedeemed:true,cards:[]};
+    }
+    if(row?.opened!==index||row.remaining<count||row.picks||
+       (row.pending&&(row.batch===5?5:1)!==count))
+      throw Error('보관함이 변경됐습니다. 남은 팩을 확인해 주세요.');
+    try{
+      const result=await open(row);
+      cursor.nextGift=result.nextGift;
+      return result;
+    }catch(error){
+      if(attempt||!live()||!['unavailable','aborted','deadline-exceeded','permission-denied'].includes(error.code)
+        &&error.message!=='이미 개봉한 선물 팩입니다.')throw error;
+      row=await read();
+    }
+  }
+}
+
 export async function openGiftPack(db,uid,job,index,isCurrent=()=>true,deviceGames=false,hint,count=1,remember=()=>{},walletHint,prefs) {
   const club=doc(db,'clubs',uid), gift=doc(club,'gifts',job);
   let sealed=doc(gift,'packs',String(index));
@@ -128,7 +157,8 @@ export async function openGiftPack(db,uid,job,index,isCurrent=()=>true,deviceGam
       const result={cards:deck.cards,duplicates,fresh,version,...(sale?{sale}:{}),...(bonus?{bonus}:{})};
       // A provisional local copy is only displayed after the club receipt matches.
       if(batch)remember({job,index,...result});
-      return result;
+      return {...result,nextGift:{id:job,opened:index+n,remaining:data.remaining-n,pending:false,
+        ...(data.stockVersion?{stockVersion:data.stockVersion}:{})}};
     });
   try {
     return await withProjectionWallet(walletHint,isCurrent,redeem);

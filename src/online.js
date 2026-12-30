@@ -23,7 +23,7 @@ import {catalogRelease} from './catalog.js';
 import {loadPackPool,syncEditions} from './card-data.js';
 import {onlineWorkshop} from './workshop-store.js';
 import {contractEnd,contractLineup,quoteRenewal} from './contracts.js';
-import {openGiftPack,settleOpenedCards,claimChristmas} from './gift-packs.js';
+import {openGiftPack,openQueuedGift,settleOpenedCards,claimChristmas} from './gift-packs.js';
 import {earnedStockWaiting,isEarnedReward,rewardDeckId} from './earned-rewards.js';
 import {acknowledgeGrantNotices,readGrantNotices} from './card-grant-notices.js';
 import {quizDay,quizQuestion,quizRewardId} from './daily-quiz.js';
@@ -1573,12 +1573,15 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       await credits(true);
       return timeout(claimChristmas(db,uid,job,pick,()=>activeUid()===uid),PACK_OPEN_LIMIT);
     },
-    async openGift(id,index,count=1,prefs) {
+    async openGift(id,index,count=1,prefs,cursor) {
       if(config?.packsPaused)throw Error('카드팩 개봉이 일시 중지되었습니다.');
       if(config?.squadContractsAt && bookSeq>(economyWallet?.gameSeq||0))await timeout(credits(true));
       const uid=activeUid();
-      return timeout(openGiftPack(db,uid,id,index,()=>activeUid()===uid,config?.deviceGames,gifts.find(g=>g.id===id),count,
-        result=>{if(activeUid()===uid)writeLocal(scope()+'/last-gift-batch',{...result,reset:profile.squadResetId||''});},walletReady?economyWallet:undefined,config.browserSales?prefs:null),PACK_OPEN_LIMIT);
+      const live=()=>activeUid()===uid&&!config?.packsPaused;
+      const hint=gifts.find(g=>g.id===id);
+      const open=data=>openGiftPack(db,uid,id,index,live,config?.deviceGames,data,count,
+        result=>{if(activeUid()===uid)writeLocal(scope()+'/last-gift-batch',{...result,reset:profile.squadResetId||''});},walletReady?economyWallet:undefined,config.browserSales?prefs:null);
+      return timeout(cursor?openQueuedGift(db,uid,id,index,count,cursor,hint,live,open):open(hint),PACK_OPEN_LIMIT);
     },
     replay:(sid,mid)=>recordFor(sid).replay(mid),
     async archive(id) {

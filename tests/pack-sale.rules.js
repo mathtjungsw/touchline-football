@@ -9,7 +9,8 @@ import {newOnlineSeason} from '../src/league.js';
 import {collectGameCredits} from '../src/device-settlement.js';
 import {usageReport} from '../src/firestore-usage.js';
 import {packCredit} from '../src/squad-rewards.js';
-import {openGiftPack,settleOpenedCards,claimChristmas} from '../src/gift-packs.js';
+import {packQueue} from '../src/all-packs.js';
+import {openQueuedGift,openGiftPack,settleOpenedCards,claimChristmas} from '../src/gift-packs.js';
 
 test('기념 5팩 개봉 및 12장 자동판매 단일 정산',async()=>{
   const env=await initializeTestEnvironment({projectId:'demo-touchline-autosale',firestore:{
@@ -93,5 +94,31 @@ test('기념 5팩 개봉 및 12장 자동판매 단일 정산',async()=>{
     assert.equal(after.tickets,before.tickets);
     assert.equal(after.owned.at(-1),after.lastGift.pick);
     await assert.rejects(claimChristmas(db,'u',box,picks[2]));
+    const giftId='queuedThirty00000001',giftPath='clubs/u/gifts/'+giftId;
+    const stale={opened:0,remaining:30,pending:false,quantity:30,prepared:30};
+    const pool=dataset.cards.slice(1500).filter(c=>c.tier==='B'&&!after.owned.includes(c.id)).slice(0,90).map(c=>c.id);
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const admin=ctx.firestore(),b=writeBatch(admin);
+      b.set(doc(admin,giftPath),stale);
+      for(let i=0;i<30;i++){
+        const B=pool.slice(i*3,i*3+3);
+        b.set(doc(admin,giftPath+'/packs/'+i),{index:i,cards:B,B,C:[]});
+      }
+      await b.commit();
+    });
+    stale.id=giftId;
+    const cursor={},start=(await getDoc(w)).data(),seen=[];
+    const jobs=packQueue({},[],{matches:[],quizzes:[],support:[]},[stale]);
+    let paid=0;
+    for(const j of jobs){
+      const res=await openQueuedGift(db,'u',giftId,j.index,j.n,cursor,stale,()=>true,
+        row=>openGiftPack(db,'u',giftId,j.index,()=>true,true,row,j.n,undefined,start,{B:true}));
+      seen.push(...res.cards);
+      paid+=res.sale.awarded;
+    }
+    assert.deepEqual(seen,pool);
+    assert.equal((await getDoc(doc(db,giftPath))).data().remaining,0);
+    assert.equal((await getDoc(w)).data().balance,start.balance+paid);
+    assert.deepEqual((await getDoc(owner)).data().owned,after.owned);
   }finally{await env.cleanup();}
 });
