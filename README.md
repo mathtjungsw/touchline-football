@@ -288,3 +288,7 @@ npm run test:rules
 [명단 출처](data/PLAYER_CARDS_2019-26.md) · 온라인 공개 목록은 system/league의 cardSeasons를 따른다. 기존 추첨 팩과 이미 편성한 FA는 유지한다.
 Codex 대화 예약으로 한국 시각 매일 16:30에 npm run build 후 node tools/run-series.mjs --local-release 실행. Windows에서 FBTOOLS는 로그인된 firebase-tools의 lib 폴더다. 16:30~16:54에만 등록하며 하루 한 시즌까지 검증 후 공개하고 구단별 30팩과 공지를 함께 지급한다. 한도 초과 시 다음 날 이어서 처리한다. 2025-26 검증 완료 후 예약을 중지한다. GitHub의 series_check는 수동 읽기 전용이다.
 수동 점검은 series_check=true로 실행한다. 배포된 자료와 등록 상태를 읽기만 한다. 로컬에서는 8280 포트 Firestore 에뮬레이터를 실행한 뒤 node tests/series-emulator.mjs로 중단·재개 및 중복 방지를 점검한다.
+
+### 2026-12-30 전술 전환과 슈팅 압박
+한국 시각 오후 3시 킥오프부터 현대 전술과 밸런스 2를 쓰는 경기에서 수비 복귀, 근접 태클, 압박 피로와 슈팅 방해를 반영한다. 리플레이도 기록된 킥오프로 계산 방식을 선택한다. 연습 경기는 시작 시각으로 선택한다. 이전에 열어 둔 브라우저는 새로고침해야 한다.
+동일 선수·대형·전개에서 공격 성향 3종과 전환 3종을 홈·원정으로 바꿔 비교하려면 기존 엔진은 `node tools/check-tactics.mjs 100 old`, 변경 엔진은 `node tools/check-tactics.mjs 100`을 실행한다. 각 7,200경기이며 조합별 승수, 경기 수, 승률(%), 평균 득점·실점·슈팅 순으로 출력한다. 정규리그 컨디션은 제외한 모의실험이다.

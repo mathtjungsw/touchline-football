@@ -177,3 +177,26 @@ test('second revision preserves the higher side and interpolates both distributi
   assert.equal(play(4,game).formVersion,2);
   assert.deepEqual(play(4,game),play(4,game));
 });
+import {shotPressure,TRANSITION_AT} from '../src/tactical.js';
+test('정면 수비 압박은 후방보다 강하며 거리가 멀면 사라진다',()=>{
+  const p=[{index:0,pos:'DF',skills:{positioning:15}}];
+  const score=(x,side=0)=>shotPressure([.5,.5],p,[[x,.5]],side);
+  assert.ok(score(.54)>score(.46));
+  assert.ok(score(.54)>score(.61));
+  assert.equal(score(.75),0);
+  assert.ok(Math.abs(score(.54)-score(.46,1))<1e-8);
+});
+test('전환 전술 적용 경계 전후의 경기와 리플레이 재현',()=>{
+  const cfg={...season,balanceVersion:2,positionVersion:2};
+  const play=kickoff=>simulateMatch(cfg,{...game,kickoff},
+    {...team,mentality:'수비적',instructions:{transition:'대형 복귀'}},
+    {...team,mentality:'공격적',instructions:{transition:'즉시 압박'}},cards);
+  const prior=play(TRANSITION_AT-1),next=play(TRANSITION_AT);
+  assert.equal(prior.moves,play(TRANSITION_AT-3600000).moves);
+  assert.notEqual(next.moves,prior.moves);
+  assert.deepEqual(next,play(TRANSITION_AT));
+  for(const result of [prior,next]){
+    const scene=buildScene(result,cards);
+    assert.deepEqual(sceneAt(scene,4100),sceneAt(buildScene(play(result.kickoff),cards),4100));
+  }
+});

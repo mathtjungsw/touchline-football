@@ -1,3 +1,4 @@
+import {TRANSITION_AT} from './tactical.js';
 import {duplicateSlots} from './player-identity.js';
 import {TEMP_IDS} from './reserves.js';
 import {contractLineupFor} from './economy.js';
@@ -17,7 +18,7 @@ const nearby=new Map();
 const pause=()=>new Promise(resolve=>setTimeout(resolve,25));
 
 export function practiceGame({draft,rival,ownGains,opponent,cards,seed,away=false,styles,uid,id}){
-  const fixture={id:'practice',home:away?id:uid,away:away?uid:id,kickoff:1};
+  const fixture={id:'practice',home:away?id:uid,away:away?uid:id,kickoff:Date.now()>=TRANSITION_AT?TRANSITION_AT:1};
   const season={id:'practice-sandbox',practicePair:true,positionVersion:2,balanceVersion:2,seed,engine:ENGINE_VERSION,movementVersion:2,tacticalVersion:2,matchTimingAt:1};
   const bySide=(a,b)=>away?[b,a]:[a,b];
   const result=simulateMatch(season,fixture,...bySide(draft,rival),cards,bySide({},opponent.growth||{}),

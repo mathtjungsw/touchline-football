@@ -78,7 +78,7 @@ function moveToward(field,player,from,to,seconds,time) {
   const remaining=clamp(1-(time/5400)*(.26-rating(player,'stamina')*.008),.72,1);
   const fatigue=field.balanced?1-clamp((time-2600)/2900,0,1)*clamp((18-rating(player,"stamina"))*.016+(field.instructions?.[player.side]?.pressure==="전방"?.045:0)+player.load*.006,0,.26):1;
   const maximum=seconds*(.0044+rating(player,'speed')*.00026+rating(player,'acceleration')*.00017)*
-    remaining*player.fit*fatigue;
+    remaining*player.fit*fatigue*(field.transitions&&player.recovering?1.16:1);
   const fraction=Math.min(1,maximum/Math.max(distance(from,to),.0001));
   return [mix(from[0],to[0],fraction),mix(from[1],to[1],fraction)];
 }
@@ -141,12 +141,33 @@ function previousTargets(field,state,ball,side,attacking,at) {
   });
 }
 
+export const TRANSITION_AT=Date.parse('2026-12-30T15:00:00+09:00');
+function configureTransitions(field,kickoff){
+  field.transitions=field.modern&&field.balanced&&kickoff>=TRANSITION_AT;
+  if(!field.transitions)return;
+  for(const coach of field.coaching){
+    const m=coach.mentality;
+    coach.mentality={...m,line:m.line*.55,shot:m.shot*.42};
+  }
+}
+export function shotPressure(ball,defenders,positions,side){
+  let block=0;
+  for(const defender of defenders){
+    if(defender.pos==='GK')continue;
+    const p=positions[defender.index],gap=distance(ball,p);
+    if(gap>=.17)continue;
+    const ahead=depth(side,p)-depth(side,ball);
+    const facing=clamp(.55+ahead/Math.max(.02,gap)*.45,.12,1);
+    block=Math.max(block,(1-gap/.17)*facing*clamp(rating(defender,'positioning')/15,.6,1.2));
+  }
+  return block;
+}
 function pressureCount(field,state,side,ballDepth,at) {
   const {mentality}=field.coaching[side];
   const instructions=field.instructions?.[side];
   if (!instructions) return mentality.press;
   if (at-state.turnAt<85) {
-    if (instructions.transition==='대형 복귀') return 0;
+    if (instructions.transition==='대형 복귀') return field.transitions&&ballDepth<.44?1:0;
     if (instructions.transition==='즉시 압박') return Math.max(2,mentality.press);
   }
   return ballDepth<=PRESS_FROM[instructions.pressure] ? mentality.press : 0;
@@ -340,6 +361,13 @@ function apply(field,state,action) {
   field.pressTrait=undefined;field.supportTrait=undefined;
   const targets=[0,1].flatMap(team=>teamTargets(field,{...state,turnAt},point,team,team===activeSide,at));
   if (kind==='cornerSetup') cornerTargets(field,targets,side,actor,point);
+  if(field.transitions)for(const p of field.players){
+    const chasing=p.side!==activeSide&&p.pos!=='GK'&&at-turnAt<85;
+    const mode=field.instructions[p.side].transition;
+    p.recovering=chasing&&mode==='대형 복귀';
+    if(chasing&&mode==='즉시 압박'&&distance(state.players[p.index],point)<.25)
+      p.load+=.4*clamp((22-rating(p,'stamina'))/8,.4,1.6);
+  }
   const players=field.players.map((player,index)=>moveToward(field,player,state.players[index],
     avoidCrowding(player,targets[index],targets,index,field.coaching),at-state.at,at));
   if (owner!==null) players[owner]=plant(activeSide,point);
@@ -381,6 +409,18 @@ function risk(field,state,actor,recipient,point,random) {
       (effective(actor,'passing')*2+effective(actor,'vision')+effective(actor,'decisions')+effective(recipient,'ballControl'))/5;
     const guard=(effective(defender,wide?'aerialPlay':'tackling')+effective(defender,'positioning')+effective(defender,wide?'strength':'decisions'))/3;
     chance=clamp(chance+(guard-attack)*.011,.012,.6);
+  }
+  if(field.transitions){
+    const mode=field.instructions[1-side].transition,short=distance(state.ball,point)<.22;
+    const retreat=mode==='대형 복귀',rush=mode==='즉시 압박'&&state.at-state.turnAt<85;
+    const style=field.lineups[side].tactic;
+    const cover=clamp((effective(defender,'positioning')+effective(defender,'decisions'))/30,.65,1.2);
+    if(retreat&&depth(side,point)>.5)chance+=cover*(style==='역습'?.028:.013);
+    if(rush)chance+=short?.014:-.023;
+    if(style==='점유'&&short&&!rush)chance-=effective(actor,'passing')*.001;
+    if(style==='다이렉트'&&!short&&rush)chance-=effective(actor,'vision')*.001;
+    if(style==='측면'&&Math.abs(point[1]-.5)>.3)chance-=effective(actor,'crossing')*.0008;
+    chance=clamp(chance,.01,.60);
   }
   if(field.lines?.[side].link && depth(side,point)>depth(side,state.ball))
     chance+=(1-chance)*(actor.fit<.95?.032:.064);
@@ -428,17 +468,29 @@ function nextAction(field,state,at,random,allowShot) {
   const exposed=cover && ((cover.deep && d>.45)||(cover.high && at-state.turnAt<160));
   const cost=cover?.high && !cover.deep ? .088 : .03;
   const recovery=exposed?1-cost*(pressing.fit<.95?.5:1):1;
-  if (pressure<.13 && canPress && actor.pos!=='GK' &&
-      random()<recovery*clamp(.17+effective(pressing,'tackling')*.014-effective(actor,'ballControl')*.011-pressure*.7+duel,.03,.4)) {
+  const closing=field.transitions&&pressure<.105&&d>.42;
+  const pressCost=field.transitions&&field.instructions[1-side].transition==='즉시 압박'?
+    clamp(pressing.load*.005,0,.16):0;
+  if (pressure<.13 && (canPress||closing) && actor.pos!=='GK' &&
+      random()<recovery*(1-pressCost)*clamp(.17+effective(pressing,'tackling')*.014-effective(actor,'ballControl')*.011-pressure*.7+duel,.03,.4)) {
     const recovered=moveToward(field,pressing,state.players[pressing.index],state.ball,seconds,at);
     return {at,kind:'tackle',actor:actor.index,target:pressing.index,point:foot(pressing.side,recovered)};
   }
+  const block=field.transitions&&d>shotRange?shotPressure(state.ball,opponents,state.players,side):0;
   if (allowShot && d>shotRange && actor.pos!=='GK' && Math.abs(state.ball[1]-.5)<.28 &&
-      random()<clamp(.10+(d-shotRange)*1.8+effective(actor,'finishing')*.012-pressure*.10,.17,.7)) {
+      random()<clamp(.10+(d-shotRange)*1.8+effective(actor,'finishing')*.012-(field.transitions?block*.085:pressure*.10),.17,.7)) {
     const keeper=field.teams[1-side][0];
     const finish=field.balanced?(finishValue(actor,keeper,d,effective)+(field.edge?(field.edge-1)*finishValue(actor,keeper,d,rating):0))*.013:0;
     let goalChance=clamp(.121+finish+(d-.74)*.6+effective(actor,'finishing')*.0076+effective(actor,'composure')*.0038-
       effective(keeper,'reflexes')*.0088-Math.abs(state.ball[1]-.5)*.3,.05,.39);
+    if(field.transitions){
+      const them=1-side,mode=field.instructions[them].transition;
+      const breakaway=at-state.turnAt<135;
+      const open=breakaway&&mode==='즉시 압박'&&pressure>.08;
+      const cover=field.coaching[them].mentality.run;
+      const burst=breakaway&&coaching.mentality.run<0?effective(actor,'acceleration')*.0008:0;
+      goalChance=clamp(goalChance+.012-block*.060+cover*.012+(open?.033:0)+burst,.04,.43);
+    }
     if(exposed)goalChance+=(1-recovery)*(1-goalChance);
     const attempt=random();
     let kind=attempt<goalChance ? 'goal' : attempt<goalChance+.47 ? 'save' : 'wide';
@@ -551,6 +603,7 @@ export function* tacticalActions(result,seconds) {
 
 export function simulateTactical(fixture,lineups,formations,cards,random,engine,growth,enhancements,movementVersion,stoppage,tacticalVersion,balanceVersion,positionVersion,form) {
   const field=pitch(lineups,formations,cards,engine,growth,enhancements,movementVersion,tacticalVersion,balanceVersion,positionVersion);
+  configureTransitions(field,fixture.kickoff);
   if(form)applyForm(field,fixture,form);
   if(form?.revision===3)field.lines=formations.map(lineCoverage);
   const {end,restart,halfEnd}=matchTimeline({stoppage});
@@ -612,6 +665,7 @@ function routeFrame(field,from,to,action) {
 
 export function tacticalScene(result,formations,cards) {
   const field=pitch([result.homeLineup,result.awayLineup],formations,cards,result.engine,result.growth,result.enhancements,result.movementVersion,result.tacticalVersion,result.balanceVersion,result.positionVersion);
+  configureTransitions(field,result.kickoff);
   const {end,restart,halfEnd}=matchTimeline(result);
   Object.assign(field,{restart,halfEnd});
   const reverse=point=>point.map(value=>1-value);
