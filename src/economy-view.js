@@ -1,6 +1,6 @@
 import {autoLimit,stopReason,maxSpend,runAutoUpgrade} from './auto-upgrade.js';
 import {positionText,matchesPosition} from './player-positions.js';
-import {condition,CONTRACT_STEP,contractCost,contractQuote,nextContractCost,nextPrice,FAILURE_LIMIT,heldPoints,PACK_PRICE,SALE_LIMIT,SALE_PRICE,spendable,UPGRADE_CHANCE,UPGRADE_COST,UPGRADE_SKILLS} from './economy.js';
+import {condition,CONTRACT_STEP,contractCost,contractQuote,nextContractCost,nextPrice,FAILURE_LIMIT,heldPoints,PACK_PRICE,SALE_LIMIT,SALE_PRICE,spendable,upgradePrice,UPGRADE_CHANCE,UPGRADE_COST,UPGRADE_SKILLS} from './economy.js';
 import {watchPortraits} from './portraits.js';
 
 import {budgetFor,bulkEligible,marketFit,marketPrices,matchesSaleGrade,replacementPlan,saleProtection,upgradeName,upgradeRange} from './squad-model.js';
@@ -233,7 +233,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
       card&&card.nameKo.normalize('NFC').includes(term)&&matchesSaleGrade(card.tier,tier)&&
       matchesPosition(card,position)).map(c=>{
         const p=condition(wallet(),c.id),rating=ownCard(c.id)?.overall,pos=positionText(c);
-        return {c,rating,value:[rating,p.remaining,SALE_PRICE[c.tier],p.level,'CBAS'.indexOf(c.tier),c.nameKo,
+        return {c,rating,value:[rating,p.remaining,SALE_PRICE[c.tier],p.level,['C','B','A','S','SS'].indexOf(c.tier),c.nameKo,
           ['GK','DF','MF','FW'].indexOf(c.position)+pos,cardSeason(c)][key]};
       }).sort((a,b)=>Number(a.value==null)-Number(b.value==null)||dir*String(a.value).localeCompare(String(b.value),'ko',{numeric:true})||
         a.rating-b.rating||a.c.nameKo.localeCompare(b.c.nameKo,'ko')||cardSeason(a.c).localeCompare(cardSeason(b.c))||a.c.id.localeCompare(b.c.id)).map(x=>x.c);
@@ -267,7 +267,7 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     for(const id of selected)if(!allowed.has(id)){selected.delete(id);removed.push(id);}
     if(!selected.size){showSale();system('선택한 카드가 판매 불가 상태로 변경됐습니다.',undefined,undefined,false);return;}
     const keys=[...selected],price=salesValue();
-    const risk=keys.filter(key=>cards.get(key).tier==='S'||condition(wallet(),key).level);
+    const risk=keys.filter(key=>['SS','S'].includes(cards.get(key).tier)||condition(wallet(),key).level);
     const draft=keys.filter(key=>state.draft?.ids.includes(key));
     confirm('일괄 판매 확인','<p>'+selected.size+'장을 팔아 '+points(price)+'를 받습니다. 판매 후 사용 가능 '+points(spendable(wallet())+price)+'</p>'+
       (removed.length?'<p class="tl-warning">보유 또는 보호 상태가 변경된 '+removed.length+'장을 제외했습니다.</p>':'')+
@@ -320,13 +320,14 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     const total=items.reduce((sum,item)=>sum+item.amount,0),available=spendable(wallet());
     let affordable=0;
     if(items.length){
-      let rates=rows.filter(r=>chosen.has(r.key)).map(r=>r.state.renewalCount?nextPrice(r.state.lastRenewalPrice):r.base);
+      const quotes=rows.filter(r=>chosen.has(r.key)).map(r=>contractQuote(r.base,r.state));
+      let rates=quotes.map(q=>q.amount);
       let budget=available;
       while(budget>0){
         budget-=rates.reduce((s,p)=>s+p,0);
         if(budget<0)break;
         affordable++;
-        rates=rates.map(nextPrice);
+        rates=affordable===1?quotes.map(q=>q.next):rates.map(nextPrice);
       }
     }
     q('.tl-renew-steps').querySelectorAll('button').forEach(el=>{
@@ -463,11 +464,12 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
     const prev=protectedIds().includes(id)&&!training;
     const preview=current.level<UPGRADE_COST.length&&money().randomUpgrade?upgradeRange(card,cards.get(id),weights(card),current.level,money().steppedUpgrade):null;
     const remainingPoints=spendable(wallet());
-    const upgradeCost=UPGRADE_COST[current.level];
+    const upgradeCost=upgradePrice(card.tier,current.level);
     const unavailable=locked ? '경기 또는 거래 정산 후 다시 확인해 주세요.' : '';
     openDialog(escape(card.nameKo)+' · '+escape(seasonLabel(cardSeason(card))),'<p class="tl-status">계약 '+current.remaining+'경기'+
       (money().renewalCards?.includes(id)||money().renewalCard===id?' · 서버 확인 중':'')+' · '+current.level+'강 · 누적 실패 '+
       current.failures+'/'+FAILURE_LIMIT[card.tier]+'회</p><div class="tl-money-ledger">'+
+      (card.tier==='SS'&&current.ssAt===(current.renewalCount??0)?'<p>승급 혜택 · 이번 10경기는 기존 가격, 다음 10경기는 '+points(contractQuote(72,current).next)+'</p>':'')+
       '<div class="tl-split"><span>계약 '+((current.renewalCount??0)+1)+'회차 · 10경기 연장 · '+points(price)+'</span>'+
       (money().renewalPending ? button('resume-renewal','연장 결과 확인','',true,money().renewing):
         button('renew','연장',id,true,locked||spendable(wallet())<price))+'</div>'+
@@ -477,10 +479,10 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
       (prev&&current.remaining<=10?'<p class="tl-quiet" id="tl-replacement">미연장 시 대체 선수를 확인 중입니다.</p>':'')+
       (money().pendingWear?'<p class="tl-warning">출전 기록 반영 중입니다. 반영 후 다시 열어 주세요.</p>':'')+
       (current.level<UPGRADE_COST.length?'<div><div class="tl-split"><span>'+(current.level+1)+'강 도전 · '+
-        UPGRADE_CHANCE[current.level]+'% · '+points(UPGRADE_COST[current.level])+'</span>'+
-        button('upgrade','강화',id,true,capped||training||locked||money()?.upgradePending||spendable(wallet())<UPGRADE_COST[current.level])+'</div>'+
+        UPGRADE_CHANCE[current.level]+'% · '+points(upgradePrice(card.tier,current.level))+'</span>'+
+        button('upgrade','강화',id,true,capped||training||locked||money()?.upgradePending||spendable(wallet())<upgradePrice(card.tier,current.level))+'</div>'+
         '<div class="tl-cost-panel">'+(preview?'<strong>성공 시 능력치 '+preview.count+'개 +1</strong><p>예상 종합 '+preview.low+(preview.high===preview.low?'':'~'+preview.high)+' · 100회 표본</p>':'')+
-        '도전 후 사용 가능 '+points(spendable(wallet())-UPGRADE_COST[current.level])+' · 소멸까지 실패 '+(FAILURE_LIMIT[card.tier]-current.failures)+'회</div>'+
+        '도전 후 사용 가능 '+points(spendable(wallet())-upgradePrice(card.tier,current.level))+' · 소멸까지 실패 '+(FAILURE_LIMIT[card.tier]-current.failures)+'회</div>'+
         (capped?'<p class="tl-quiet">모든 능력치가 상한에 도달했습니다.</p>':'')+
         (training?'<p class="tl-quiet">훈련을 완료하거나 취소하면 강화할 수 있습니다.</p>':'')+
         (remainingPoints<upgradeCost?'<p class="tl-quiet">강화에 필요한 포인트가 부족합니다.</p>':'')+
@@ -628,10 +630,10 @@ export function createEconomyView({root,store,state,cards,ownCard,loadDetails,lo
         const limit=UPGRADE_SKILLS[money()?.steppedUpgrade?current.level:0];
         const eligible=money()?.randomUpgrade?Math.min(limit,Object.values(ownCard(id).attributes).filter(value=>value<20).length):null;
         confirm('선수 강화','<p>'+escape(card.nameKo)+' · '+current.level+'강 → '+(current.level+1)+'강</p>'+
-          '<p>성공률 '+UPGRADE_CHANCE[current.level]+'% · '+points(UPGRADE_COST[current.level])+' 소모</p>'+
+          '<p>성공률 '+UPGRADE_CHANCE[current.level]+'% · '+points(upgradePrice(card.tier,current.level))+' 소모</p>'+
           (eligible?'<p>성공하면 서로 다른 능력치 '+eligible+'개가 1점씩 오릅니다.</p>':'')+
           '<p class="tl-quiet">누적 실패 '+current.failures+'/'+FAILURE_LIMIT[card.tier]+'회 · 도전 후 사용 가능 '+
-          points(spendable(wallet())-UPGRADE_COST[current.level])+'</p>'+
+          points(spendable(wallet())-upgradePrice(card.tier,current.level))+'</p>'+
           '<p>'+investment(id)+' · 소멸까지 실패 '+(FAILURE_LIMIT[card.tier]-current.failures)+'회</p>'+
           (danger?'<p class="tl-warning">'+escape(card.nameKo)+' · 이번 실패 시 카드 소멸'+(protectedIds().includes(id)?' · 선발 교체 필요':'')+'</p>':''),
           {kind:'upgrade',key:id,amount:current.level,failures:current.failures,confirmed:danger},'강화 도전');

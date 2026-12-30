@@ -950,3 +950,27 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 #touchline #tl-formation #tl-players .tl-marker{z-index:1}
 #touchline #tl-formation #tl-players .tl-token-details{z-index:0}
 #touchline #tl-formation #tl-players .tl-contract-badge{z-index:2}
+
+/* Season awards and bulk results */
+#touchline [data-tier="SS"]{--tier:#98f8ff}
+#touchline .tl-player-card[data-tier="SS"]{background:linear-gradient(130deg,#10161f 15%,#204551 32%,#1d2235 52%,#111723 78%,#393621);border:2px solid #a5f9ff;box-shadow:0 0 12px #7bdfff44,inset 0 0 16px #b698ff26}
+#touchline .tl-tier[data-tier="SS"],#touchline .tl-grade[data-tier="SS"]{color:#ffe798;background:#112433;border-color:#9beeff}
+#touchline .tl-token[data-tier="SS"] .tl-marker{box-shadow:0 0 9px #92f3ff}
+#touchline .tl-all{flex:1 0 100%;display:grid;gap:6px;grid-column:1/-1;width:100%}
+#touchline .tl-all progress{width:100%;accent-color:#baf78a}
+.tl-bulk-result{width:min(90vw,460px);max-height:78dvh;box-sizing:border-box;overflow:auto;padding:18px;border:1px solid #67947c;background:#101d19;color:#eff7f2;border-radius:18px;line-height:1.55;overscroll-behavior:contain}
+.tl-bulk-result::backdrop{background:#02090bcd}
+.tl-bulk-result form{float:right;position:sticky;top:0}
+.tl-bulk-result button,.tl-bulk-result summary{color:#d9ffb7;background:#21392d;border:1px solid #587e63;border-radius:10px;min-height:40px;padding:9px 14px;cursor:pointer}
+.tl-bulk-result h2{font-size:1.25rem}
+.tl-bulk-list,.tl-counts{display:flex;gap:6px;flex-wrap:wrap;margin-block:12px}
+.tl-counts span,.tl-highlights section{padding:7px 10px;background:#22332d;border-radius:9px}
+.tl-bulk-result [data-tier="SS"]{color:#9af4ff;background:linear-gradient(115deg,#152337,#243c4f,#29223c)}
+.tl-bulk-result [data-tier="S"]{color:#ffd783}
+.tl-bulk-result [data-tier="A"]{color:#d6bfff}
+.tl-bulk-result [data-tier="B"]{color:#95d8ff}
+.tl-highlights section{margin:10px 0;border:1px solid currentColor}
+@media(prefers-reduced-motion:no-preference){
+.tl-highlights section,#touchline .tl-pack-slot .tl-player-card[data-tier="SS"]{animation:tl-award-pan .68s ease-out}
+@keyframes tl-award-pan{0%{filter:brightness(2.6);transform:scale(.91)}65%{box-shadow:0 0 20px currentColor}100%{filter:brightness(1);transform:scale(1)}}
+}

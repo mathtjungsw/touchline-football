@@ -11,6 +11,8 @@ import {improveCard,cardEnhancement} from '../src/training.js';
 import {settleDeviceRenewal} from '../src/device-renewals.js';
 import {renewalPriceTable} from '../tools/renewal-prices.mjs';
 
+import {settleDeviceUpgrade} from '../src/device-upgrades.js';
+
 test('기기 연장은 실제 가격, 입찰 보류액, 중복 차감, 계약 조건과 경기용 기록을 검증한다',async()=>{
   const env=await initializeTestEnvironment({projectId:'demo-touchline-renewal',firestore:{host:'127.0.0.1',port:Number(process.env.RENEW_PORT||8280),
     rules:readFileSync(new URL(process.env.RENEW_PORT?'../firestore.live.rules':'../firestore.rules',import.meta.url),'utf8')}});
@@ -20,17 +22,18 @@ test('기기 연장은 실제 가격, 입찰 보류액, 중복 차감, 계약 �
     const edition=cardSeasons[0],cards=new Map(edition.cards.map(p=>[p.id,p]));
     const card=edition.cards.find(p=>p.nameKo==='박지성');
     const midfield=edition.cards.find(p=>p.position==='MF'&&!dataset.overallProfileWeights[p.profile]&&p.id!==card.id);
-    const threshold=edition.cards.find(p=>p.overall>=80&&p.id!==card.id&&p.id!==midfield.id);
+    const threshold=edition.cards.find(p=>p.tier!=='SS'&&p.overall>=80&&p.id!==card.id&&p.id!==midfield.id);
     const fresh=edition.cards.find(p=>p.tier==='C'&&p.id!==midfield.id&&p.id!==threshold.id&&p.id!==card.id);
-    const now=Date.now(),owned=[card.id,midfield.id,threshold.id,fresh.id];
+    const ss=edition.cards.find(p=>p.tier==='SS'&&p!==midfield);
+    const now=Date.now(),owned=[ss.id,card.id,midfield.id,threshold.id,fresh.id];
     const skill=Object.keys((dataset.overallProfileWeights[card.profile]||dataset.overallWeights[card.position]))[0];
     const player={remaining:0,level:2,failures:1,legacyLevel:1,upgradeGains:{[skill]:1}};
     const wallet={...blankWallet(),balance:200,bids:{'1':{amount:45}},players:{
-      [card.id]:player,[midfield.id]:{remaining:9,level:0,failures:0},[threshold.id]:{remaining:11,level:0,failures:0},
+      [ss.id]:{level:0,failures:0,remaining:30,ssAt:3,ssPrice:62,renewalCount:3,lastRenewalPrice:52,renewalBasePrice:36},[card.id]:player,[midfield.id]:{remaining:9,level:0,failures:0},[threshold.id]:{remaining:11,level:0,failures:0},
     }};
     await env.withSecurityRulesDisabled(async ctx=>{
       const admin=ctx.firestore(),batch=writeBatch(admin);
-      for(const base of [contractCost(threshold),contractCost(fresh)])batch.set(doc(admin,'renewalRates/'+base),{sums:renewalSums(base)});
+      for(const base of [72,contractCost(threshold),contractCost(fresh)])batch.set(doc(admin,'renewalRates/'+base),{sums:renewalSums(base)});
       batch.set(doc(admin,'system/league'),{seasonId:'s2',deviceGames:true,browserRenewals:true,koreaRatingsAt:1,catalogRelease});
       batch.set(doc(admin,'seasons/s2'),{...newOnlineSeason(2,now,now+3600000),engine:'5'});
       batch.set(doc(admin,'clubs/club'),{owned});
@@ -86,5 +89,23 @@ test('기기 연장은 실제 가격, 입찰 보류액, 중복 차감, 계약 �
     });
     await assert.rejects(send(request(card.id,20,52)),/포인트가 부족/);
     assert.equal((await getDoc(doc(db,'wallets/club'))).data().balance,45);
+    await env.withSecurityRulesDisabled(async ctx=>updateDoc(doc(ctx.firestore(),'wallets/club'),{balance:500}));
+    assert.equal((await send({...request(ss.id,30,211),rounds:2})).receipt.remaining,50);
+    assert.equal((await send(request(ss.id,50,179))).receipt.remaining,60);
+    await env.withSecurityRulesDisabled(async ctx=>{
+      const admin=ctx.firestore(),batch=writeBatch(admin);
+      batch.update(doc(admin,'system/league'),{browserUpgrades:true,randomUpgradeAt:1,steppedUpgradesAt:1});
+      const path='cardRegistries/'+catalogRelease+'/seasons/'+edition.season;
+      batch.set(doc(admin,path),{cards:{[ss.id]:'SS'},buckets:{[ss.id.at(-1)]:'test'}});
+      batch.set(doc(admin,path+'/blocks/test'),{cards:{[ss.id]:{tier:'SS',attributes:ss.attributes}}});
+      batch.set(doc(admin,'workshops/club'),{slots:['','','']});
+      await batch.commit();
+    });
+    const intent={kind:'upgrade',auto:true,id:randomUUID(),key:ss.id,amount:0,failures:0,confirmed:false,roll:0};
+    const opts={uid:'club',seasonId:'s2',intent,cards,clock:Date.now,randomUpgrade:true,steppedUpgrade:true};
+    const upgraded=await settleDeviceUpgrade(db,opts);
+    assert.equal(upgraded.receipt.delta,-36);
+    assert.equal((await settleDeviceUpgrade(db,opts)).receipt.id,intent.id);
+    assert.equal((await getDoc(doc(db,'wallets/club'))).data().balance,74);
   }finally{await env.cleanup();}
 });

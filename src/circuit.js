@@ -71,7 +71,7 @@ export function circuit(old,ids,visits,results){
   return {order:draw('s'+(old.number+1),ids),fans:loyalty,rivals,past,active,titles};
 }
 export function starList(lineups,cards){
-  const [a,b]=lineups.map(ids=>new Set(ids.map(id=>cards.get(id)).filter(c=>c?.tier==='S'&&c.overall>=90&&!c.id.startsWith('loan-')).map(c=>c.nameKo)));
+  const [a,b]=lineups.map(ids=>new Set(ids.map(id=>cards.get(id)).filter(c=>['SS','S'].includes(c?.tier)&&c.overall>=90&&!c.id.startsWith('loan-')).map(c=>c.nameKo)));
   const pick=(x,y)=>[...x].sort((p,q)=>Number(y.has(p))-Number(y.has(q))).slice(0,3);
   const home=pick(a,b);
   return home.concat([...b].filter(n=>!home.includes(n)).slice(0,3));

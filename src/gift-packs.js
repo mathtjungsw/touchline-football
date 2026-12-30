@@ -2,6 +2,7 @@ import {walletEntry,SALE_PRICE} from './economy.js';
 import {doc} from 'firebase/firestore';
 import {measured} from './firestore-usage.js';
 const {getDocFromServer,runTransaction,updateDoc}=measured('gift-packs');
+import {cards as catalog} from './card-data.js';
 import {unpackCards} from './game.js';
 import {packCredit} from './squad-rewards.js';
 
@@ -104,7 +105,7 @@ export async function openGiftPack(db,uid,job,index,isCurrent=()=>true,deviceGam
       // Only server-prepared sealed packs carry authoritative tier lists.
       if(deviceGames && direct && (prefs?.B||prefs?.C) && sealedSnaps.every(s=>Array.isArray(s.data().B)&&Array.isArray(s.data().C))){
         const prior=new Set([...profile.owned,...(profile.favorites||[]),...Object.keys(profile.faListings||{}),...(prefs.blocked||[])]);
-        const eligible=t=>prefs[t]?Array.from(new Set(sealedSnaps.flatMap(s=>s.data()[t]))).filter(id=>!prior.has(id)):[];
+        const eligible=t=>prefs[t]?Array.from(new Set(sealedSnaps.flatMap(s=>s.data()[t]))).filter(id=>!prior.has(id)&&(catalog.get(id)?.tier||catalog.get(id)?.extraTier)===t):[];
         const B=eligible('B'),C=eligible('C'),keys=B.concat(C);
         if(keys.length){
           const ref=doc(db,'wallets',uid),account=(await tx.get(ref)).data();

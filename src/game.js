@@ -18,7 +18,7 @@ export const ENGINE_VERSION = POSITION_ENGINE_VERSION;
 export const expandedEngine = version => version===FORMATION_ENGINE_VERSION || version===POSITION_ENGINE_VERSION;
 export const POSITIONS = ['GK', 'DF', 'MF', 'FW'];
 export const POSITION_NAMES = {GK:'골키퍼', DF:'수비수', MF:'미드필더', FW:'공격수'};
-export const ODDS = [['S',1],['A',12],['B',36],['C',51]];
+export const ODDS = [['SS',0.05],['S',2],['A',12],['B',36],['C',49.95]];
 export const LEGACY_ODDS = [['S',3],['A',12],['B',35],['C',50]];
 export const MILESTONES = [4,8,12];
 export const EXCHANGES_PER_POSITION = 8;
@@ -185,9 +185,9 @@ export function packFor(cards, random = Math.random, position = '', odds = ODDS)
   }
   const groups=drawPools.get(cards);
   return Array.from({length:3}, () => {
-    const roll = random() * 100;
+    const roll = random();
     let cutoff = 0;
-    const [tier] = odds.find(([,chance]) => (cutoff += chance) > roll);
+    const [tier] = odds.find(([,chance]) => (cutoff += Math.round(chance*100))/10000 > roll);
     const pool = groups.get(position+tier);
     if (!pool?.length) throw new Error('이 포지션의 카드가 없습니다.');
     return pool[Math.floor(random()*pool.length)];
@@ -438,10 +438,12 @@ function unit(lineup,cards) {
 // The first official kickoff after the Korean card update. Practice uses a synthetic clock.
 export const KOREA_RATINGS_AT=Date.parse('2026-12-15T08:00:00+09:00');
 export function fixtureCards(cards,kickoff){
-  if(!(kickoff<KOREA_RATINGS_AT))return cards;
+  if(!(kickoff<Date.parse('2026-12-30T16:00:00+09:00')))return cards;
   return {has:id=>cards.has(id),get(id){
-    const card=cards.get(id);
-    return card?.previousRatings?{...card,...card.previousRatings}:card;
+    const current=cards.get(id);
+    const before=current?.ssBefore||current?.gradeBefore;
+    const card=before?{...current,...before}:current;
+    return kickoff<KOREA_RATINGS_AT&&card?.previousRatings?{...card,...card.previousRatings}:card;
   }};
 }
 

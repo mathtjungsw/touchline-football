@@ -41,6 +41,12 @@ cut('    function gridMoves(f)', '    function gridRoles(r,c)');
 cut("        l.get('grid',1)==2 ? l.cells", "        (!('cells' in l)", "        l.get('grid',1)!=2 &&\n");
 cut('    function legacyInstructions(i)', '    function replayRoles(r)');
 cut('            (strict ? legacyInstructions', '\n', '            l.instructions.size()<=6));');
+// The retired real-time, material-card renewal flow is emulator only.
+// Preserve receipt reads and all current match-count / point renewals.
+cut('      function worth(tiers,materials,i)', '      allow get: if signed() && (!exists(contractLog(id))');
+cut('      allow create: if own(request.resource.data.uid) && contractsEnabled() && purchase(', '\n');
+cut('      function renew(old,c)', '      function applyName(c)');
+rules=rules.replace('(renew(resource.data,request.resource.data) || lineupHead(request.resource.data))','lineupHead(request.resource.data)');
 // Compact private function symbols only. Leave field names, paths and methods intact.
 const names=new Map();
 for(const [,name] of rules.matchAll(/function (\w{5,})\(/g)){

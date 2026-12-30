@@ -81,7 +81,7 @@ export function marketView({comparePlayers,q,state,store,cards,cardBack,loadCard
  }
  function offer(s){
    const mine=s.seller===store.uid;
-   return '<article class="fa-lot">'+inspect(s.id,s.card,s.rating,s.player.level)+'<p>'+e(s.name)+' · 계약 '+s.remaining+'경기 · 다음 10경기 '+(marketCard(s)?price(nextContractCost(marketCard(s),s.player)):'확인 중')+' · '+duration(s.until)+' 남음</p><div class="tl-split"><strong>'+price(s.amount)+'</strong>'+btn(mine?'cancel':'details',mine?'등록 취소':'영입 조건 확인',s.id,!mine)+'</div></article>';
+   return '<article class="fa-lot">'+inspect(s.id,s.card,s.rating,s.player.level)+'<p>'+e(s.name)+' · 계약 '+s.remaining+'경기 · 다음 10경기 '+(marketCard(s)?price(nextContractCost(marketCard(s),{...s.player,ssAt:undefined})):'확인 중')+' · '+duration(s.until)+' 남음</p><div class="tl-split"><strong>'+price(s.amount)+'</strong>'+btn(mine?'cancel':'details',mine?'등록 취소':'영입 조건 확인',s.id,!mine)+'</div></article>';
  }
  function render(){
    const f=state.fa,strip=q('#tl-fa-preview');
@@ -107,7 +107,7 @@ export function marketView({comparePlayers,q,state,store,cards,cardBack,loadCard
      (alert||f.error?'<p class="tl-status" role="status">'+e(alert||f.error)+'</p>':'')+
      (tab==='today'?(renderRound(f.today,false)||'<p>경매 일정을 준비하고 있습니다.</p>')+renderRound(f.tomorrow,true)+
        '<p class="tl-quiet">'+(f.today?'오늘 '+auctionHours(f.today)+' · ':'')+'한국 시간 · '+(f.today?.day>=sealedFrom?'14:30부터 비공개 입찰 · 동액은 선착순':'공개 최고가')+' · 감액 및 취소 불가</p><p class="tl-quiet">월 공격수 · 화 윙 · 수 미드필더 · 목 중앙수비·수비형 미드필더 · 금 풀백 · 토 골키퍼 · 일 랜덤</p>':
-      tab==='sales'?btn('list','내 선수 판매 등록','',true)+'<div class="fa-filters"><input placeholder="선수명" aria-label="선수명" id="fa-search" value="'+e(filter)+'"><input type="number" min="1" placeholder="최대 가격 (P)" aria-label="최대 가격" id="fa-limit" value="'+e(ceiling)+'"><select aria-label="포지션" id="fa-role">'+options(['전체 포지션','GK','DF','MF','FW','CB','LB','RB','CM','DM','AM','LW','RW','ST'],role)+'</select><select aria-label="등급" id="fa-tier">'+options(['전체 등급','S','A','B','C'],tier)+'</select><select aria-label="정렬" id="fa-sort">'+options(['최신순','낮은 가격','높은 가격','종합순'],sort)+'</select></div><div id="fa-stock"></div>':
+      tab==='sales'?btn('list','내 선수 판매 등록','',true)+'<div class="fa-filters"><input placeholder="선수명" aria-label="선수명" id="fa-search" value="'+e(filter)+'"><input type="number" min="1" placeholder="최대 가격 (P)" aria-label="최대 가격" id="fa-limit" value="'+e(ceiling)+'"><select aria-label="포지션" id="fa-role">'+options(['전체 포지션','GK','DF','MF','FW','CB','LB','RB','CM','DM','AM','LW','RW','ST'],role)+'</select><select aria-label="등급" id="fa-tier">'+options(['전체 등급','SS','S','A','B','C'],tier)+'</select><select aria-label="정렬" id="fa-sort">'+options(['최신순','낮은 가격','높은 가격','종합순'],sort)+'</select></div><div id="fa-stock"></div>':
        last+(dailyHold(money())?'<p>경매 보류 '+price(dailyHold(money()).amount)+'</p>':'')+'<h3>판매 중</h3>'+(current||'<p>등록된 선수가 없습니다.</p>')+
        '<h3>최근 거래와 경매</h3>'+(history||[]).map(s=>'<p>'+e(cardName(s.card))+' · '+e(s.day?(s.result||'결과 정산 중'):s.status==='sold'?(s.buyer===store.uid?'영입':'판매'):'등록 종료')+(s.day&&!s.result?'':' · '+price(s.amount||s.high))+'<br><small>'+dateTime(s.closes||s.ended.toMillis())+'</small></p>').join('')+btn('legacy','이전 시장 기록'));
    stock();watchPortraits(main());
@@ -195,7 +195,7 @@ export function marketView({comparePlayers,q,state,store,cards,cardBack,loadCard
      const base=cards.get(s.card),best=state.club.owned.map(ownCard).filter(c=>c?.position===base.position).sort((a,b)=>b.overall-a.overall)[0];
      const gains=growthAt(Object.fromEntries(Object.entries(s.training?.stamps||{}).map(([k,v])=>[k,Object.values(v)])));
      ask({op:'buy',id,amount:s.amount,remaining:s.remaining},header(s.card,s.rating,s.player.level)+
-       '<p>기본 '+base.overall+' · 강화 실패 '+s.player.failures+'회 · 잔여 '+s.remaining+'경기 · 다음 연장 '+price(nextContractCost(marketCard(s),s.player))+'</p><p>훈련 '+(Object.entries(gains).map(([k,v])=>e(dataset.ratingLabelsKo[k]||k)+' +'+v).join(' · ')||'없음')+'</p>'+
+       '<p>기본 '+base.overall+' · 강화 실패 '+s.player.failures+'회 · 잔여 '+s.remaining+'경기 · 다음 연장 '+price(nextContractCost(marketCard(s),{...s.player,ssAt:undefined}))+'</p><p>훈련 '+(Object.entries(gains).map(([k,v])=>e(dataset.ratingLabelsKo[k]||k)+' +'+v).join(' · ')||'없음')+'</p>'+
        (best?'<p>내 같은 계열 최고 · '+e(best.nameKo)+' '+best.overall+'</p>':'')+
        '<p>영입 '+price(s.amount)+' · 구매 후 '+price(points()-s.amount)+'</p>');return;
    }

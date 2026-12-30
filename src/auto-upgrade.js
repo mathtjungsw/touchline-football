@@ -1,4 +1,4 @@
-import {FAILURE_LIMIT,UPGRADE_COST} from './economy.js';
+import {FAILURE_LIMIT,UPGRADE_COST,upgradePrice} from './economy.js';
 
 export const autoLimit=tier=>Math.min(4,(FAILURE_LIMIT[tier]??1)-1);
 
@@ -6,14 +6,14 @@ export function stopReason({tier,level,failures,available,blocked}){
   if(level>=UPGRADE_COST.length)return '최대 5강 달성';
   if(failures>=autoLimit(tier))return '누적 실패 '+autoLimit(tier)+'회 도달 · 카드 보호';
   if(blocked)return blocked;
-  if(!(available>=UPGRADE_COST[level]))return '사용 가능 포인트 부족';
+  if(!(available>=upgradePrice(tier,level)))return '사용 가능 포인트 부족';
   return '';
 }
 
 // The depth is bounded by five levels and four cumulative failures.
 export function maxSpend(state){
   if(stopReason(state))return 0;
-  const cost=UPGRADE_COST[state.level],next={...state,available:state.available-cost};
+  const cost=upgradePrice(state.tier,state.level),next={...state,available:state.available-cost};
   return cost+Math.max(maxSpend({...next,level:state.level+1}),maxSpend({...next,failures:state.failures+1}));
 }
 
@@ -30,7 +30,7 @@ export async function runAutoUpgrade({id,start,read,attempt,cancelled,render,wai
     run.available=current.available;
     const reason=stopReason(current);
     if(reason)return finish(reason);
-    const cost=UPGRADE_COST[run.level];
+    const cost=upgradePrice(start.tier,run.level);
     if(run.spent+cost>limit)return finish('시작 시 안내한 지출 한도 도달');
     render(run);
     let row;

@@ -1,0 +1,2816 @@
+{
+ "sources": [
+  "https://en.wikipedia.org/wiki/2010–11_La_Liga",
+  "https://en.wikipedia.org/wiki/2011–12_La_Liga",
+  "https://en.wikipedia.org/wiki/2012–13_La_Liga",
+  "https://en.wikipedia.org/wiki/2013–14_La_Liga",
+  "https://en.wikipedia.org/wiki/2014–15_La_Liga",
+  "https://en.wikipedia.org/wiki/2015–16_La_Liga",
+  "https://en.wikipedia.org/wiki/2016–17_La_Liga",
+  "https://en.wikipedia.org/wiki/2017–18_La_Liga",
+  "https://en.wikipedia.org/wiki/2018–19_La_Liga",
+  "https://en.wikipedia.org/wiki/2019–20_Bundesliga",
+  "https://en.wikipedia.org/wiki/2019–20_La_Liga",
+  "https://en.wikipedia.org/wiki/2020–21_Bundesliga",
+  "https://en.wikipedia.org/wiki/2021–22_La_Liga",
+  "https://en.wikipedia.org/wiki/2022–23_La_Liga",
+  "https://en.wikipedia.org/wiki/2023–24_La_Liga",
+  "https://en.wikipedia.org/wiki/Bundesliga_Awards",
+  "https://en.wikipedia.org/wiki/Capocannoniere",
+  "https://en.wikipedia.org/wiki/La_Liga_Awards",
+  "https://en.wikipedia.org/wiki/List_of_Bundesliga_top_scorers_by_season",
+  "https://en.wikipedia.org/wiki/List_of_Ligue_1_top_scorers",
+  "https://en.wikipedia.org/wiki/PFA_Team_of_the_Year_(2010s)",
+  "https://en.wikipedia.org/wiki/PFA_Team_of_the_Year_(2020s)",
+  "https://en.wikipedia.org/wiki/Pichichi_Trophy",
+  "https://en.wikipedia.org/wiki/Premier_League_Golden_Boot",
+  "https://en.wikipedia.org/wiki/Premier_League_Golden_Glove",
+  "https://en.wikipedia.org/wiki/Premier_League_Player_of_the_Season",
+  "https://en.wikipedia.org/wiki/Premier_League_Playmaker_of_the_Season",
+  "https://en.wikipedia.org/wiki/Ricardo_Zamora_Trophy",
+  "https://en.wikipedia.org/wiki/Serie_A_Awards",
+  "https://en.wikipedia.org/wiki/Serie_A_Footballer_of_the_Year",
+  "https://en.wikipedia.org/wiki/Serie_A_Team_of_the_Year",
+  "https://fr.wikipedia.org/wiki/Trophées_UNFP_du_football",
+  "https://www.transfermarkt.com/serie-a/assistliste/wettbewerb/IT1/plus/?saison_id=2010",
+  "https://www.transfermarkt.com/serie-a/assistliste/wettbewerb/IT1/plus/?saison_id=2011",
+  "https://www.transfermarkt.com/serie-a/assistliste/wettbewerb/IT1/plus/?saison_id=2012",
+  "https://www.transfermarkt.com/serie-a/assistliste/wettbewerb/IT1/plus/?saison_id=2013",
+  "https://www.transfermarkt.com/serie-a/assistliste/wettbewerb/IT1/plus/?saison_id=2014",
+  "https://www.transfermarkt.com/serie-a/assistliste/wettbewerb/IT1/plus/?saison_id=2015",
+  "https://www.transfermarkt.com/serie-a/assistliste/wettbewerb/IT1/plus/?saison_id=2016",
+  "https://www.transfermarkt.com/serie-a/assistliste/wettbewerb/IT1/plus/?saison_id=2017",
+  "https://www.transfermarkt.com/serie-a/assistliste/wettbewerb/IT1/plus/?saison_id=2018",
+  "https://www.transfermarkt.com/serie-a/assistliste/wettbewerb/IT1/plus/?saison_id=2019",
+  "https://www.transfermarkt.com/serie-a/assistliste/wettbewerb/IT1/plus/?saison_id=2020",
+  "https://www.transfermarkt.com/serie-a/assistliste/wettbewerb/IT1/plus/?saison_id=2021",
+  "https://www.transfermarkt.com/serie-a/assistliste/wettbewerb/IT1/plus/?saison_id=2022",
+  "https://www.transfermarkt.com/serie-a/assistliste/wettbewerb/IT1/plus/?saison_id=2023",
+  "https://www.transfermarkt.com/serie-a/assistliste/wettbewerb/IT1/plus/?saison_id=2024",
+  "https://www.transfermarkt.com/serie-a/assistliste/wettbewerb/IT1/plus/?saison_id=2025",
+  "https://www.transfermarkt.com/ligue-1/assistliste/wettbewerb/FR1/plus/?saison_id=2010",
+  "https://www.transfermarkt.com/ligue-1/assistliste/wettbewerb/FR1/plus/?saison_id=2011",
+  "https://www.transfermarkt.com/ligue-1/assistliste/wettbewerb/FR1/plus/?saison_id=2012",
+  "https://www.transfermarkt.com/ligue-1/assistliste/wettbewerb/FR1/plus/?saison_id=2013",
+  "https://www.transfermarkt.com/ligue-1/assistliste/wettbewerb/FR1/plus/?saison_id=2014",
+  "https://www.transfermarkt.com/ligue-1/assistliste/wettbewerb/FR1/plus/?saison_id=2015",
+  "https://www.transfermarkt.com/ligue-1/assistliste/wettbewerb/FR1/plus/?saison_id=2016",
+  "https://www.transfermarkt.com/ligue-1/assistliste/wettbewerb/FR1/plus/?saison_id=2017",
+  "https://www.transfermarkt.com/ligue-1/assistliste/wettbewerb/FR1/plus/?saison_id=2018",
+  "https://www.transfermarkt.com/ligue-1/assistliste/wettbewerb/FR1/plus/?saison_id=2019",
+  "https://www.transfermarkt.com/ligue-1/assistliste/wettbewerb/FR1/plus/?saison_id=2020",
+  "https://www.transfermarkt.com/ligue-1/assistliste/wettbewerb/FR1/plus/?saison_id=2021",
+  "https://www.transfermarkt.com/ligue-1/assistliste/wettbewerb/FR1/plus/?saison_id=2022",
+  "https://www.transfermarkt.com/ligue-1/assistliste/wettbewerb/FR1/plus/?saison_id=2023",
+  "https://www.transfermarkt.com/ligue-1/assistliste/wettbewerb/FR1/plus/?saison_id=2024",
+  "https://www.transfermarkt.com/ligue-1/assistliste/wettbewerb/FR1/plus/?saison_id=2025",
+  "https://www.transfermarkt.com/bundesliga/assistliste/wettbewerb/L1/plus/?saison_id=2010",
+  "https://www.transfermarkt.com/bundesliga/assistliste/wettbewerb/L1/plus/?saison_id=2011",
+  "https://www.transfermarkt.com/bundesliga/assistliste/wettbewerb/L1/plus/?saison_id=2012",
+  "https://www.transfermarkt.com/bundesliga/assistliste/wettbewerb/L1/plus/?saison_id=2013",
+  "https://www.transfermarkt.com/bundesliga/assistliste/wettbewerb/L1/plus/?saison_id=2014",
+  "https://www.transfermarkt.com/bundesliga/assistliste/wettbewerb/L1/plus/?saison_id=2015",
+  "https://www.transfermarkt.com/bundesliga/assistliste/wettbewerb/L1/plus/?saison_id=2016",
+  "https://www.transfermarkt.com/bundesliga/assistliste/wettbewerb/L1/plus/?saison_id=2017",
+  "https://www.transfermarkt.com/bundesliga/assistliste/wettbewerb/L1/plus/?saison_id=2018",
+  "https://www.transfermarkt.com/bundesliga/assistliste/wettbewerb/L1/plus/?saison_id=2021",
+  "https://www.transfermarkt.com/bundesliga/assistliste/wettbewerb/L1/plus/?saison_id=2022",
+  "https://www.transfermarkt.com/bundesliga/assistliste/wettbewerb/L1/plus/?saison_id=2023",
+  "https://www.transfermarkt.com/bundesliga/assistliste/wettbewerb/L1/plus/?saison_id=2024",
+  "https://www.transfermarkt.com/bundesliga/assistliste/wettbewerb/L1/plus/?saison_id=2025",
+  "https://www.transfermarkt.com/laliga/assistliste/wettbewerb/ES1/plus/?saison_id=2024",
+  "https://www.transfermarkt.com/laliga/assistliste/wettbewerb/ES1/plus/?saison_id=2025"
+ ],
+ "cards": {
+  "euro-2010-11-p1496": {
+   "assist": 0
+  },
+  "euro-2010-11-p3936": {
+   "assist": 0,
+   "mvp": 17
+  },
+  "euro-2011-12-p36378": {
+   "assist": 1
+  },
+  "euro-2012-13-q43729": {
+   "assist": 2
+  },
+  "euro-2012-13-p36378": {
+   "assist": 2
+  },
+  "euro-2013-14-q251683": {
+   "assist": 3
+  },
+  "euro-2014-15-q615": {
+   "assist": 4,
+   "mvp": 17,
+   "xi": 17
+  },
+  "euro-2015-16-q615": {
+   "assist": 5,
+   "xi": 17
+  },
+  "euro-2015-16-q26517": {
+   "assist": 5,
+   "xi": 17,
+   "goal": 22
+  },
+  "euro-2016-17-q26517": {
+   "assist": 6
+  },
+  "euro-2017-18-q21027331": {
+   "assist": 7
+  },
+  "euro-2017-18-q615": {
+   "assist": 7,
+   "goal": 22
+  },
+  "euro-2017-18-q26517": {
+   "assist": 7
+  },
+  "euro-2018-19-q615": {
+   "assist": 8,
+   "goal": 22
+  },
+  "euro-2018-19-q510165": {
+   "assist": 8
+  },
+  "euro-2019-20-q43666": {
+   "assist": 9
+  },
+  "euro-2019-20-q615": {
+   "assist": 10,
+   "goal": 22
+  },
+  "euro-2020-21-q43666": {
+   "assist": 11,
+   "xi": 15
+  },
+  "euro-2021-22-q20851003": {
+   "assist": 12
+  },
+  "euro-2022-23-q455462": {
+   "assist": 13,
+   "xi": 17
+  },
+  "euro-2023-24-q97404267": {
+   "assist": 14
+  },
+  "euro-2019-20-q151269": {
+   "mvp": 15,
+   "goal": 18
+  },
+  "euro-2020-21-q28967995": {
+   "mvp": 15,
+   "xi": 15
+  },
+  "euro-2021-22-q21693199": {
+   "mvp": 15,
+   "xi": 15
+  },
+  "euro-2022-23-q66241169": {
+   "mvp": 15,
+   "xi": 15
+  },
+  "euro-2023-24-q94699949": {
+   "mvp": 15,
+   "xi": 15
+  },
+  "euro-2024-25-q969725": {
+   "mvp": 15,
+   "xi": 15,
+   "goal": 18
+  },
+  "euro-2025-26-q62050484": {
+   "mvp": 15,
+   "xi": 15,
+   "assist": 77
+  },
+  "euro-2012-13-q107365": {
+   "xi": 15
+  },
+  "euro-2012-13-q31981": {
+   "xi": 15
+  },
+  "euro-2012-13-q80761": {
+   "xi": 15
+  },
+  "euro-2012-13-q110053": {
+   "xi": 15
+  },
+  "euro-2012-13-q310607": {
+   "xi": 15
+  },
+  "euro-2012-13-q44298": {
+   "xi": 15
+  },
+  "euro-2012-13-p177714": {
+   "xi": 15
+  },
+  "euro-2012-13-p178818": {
+   "xi": 15
+  },
+  "euro-2012-13-q313143": {
+   "xi": 15
+  },
+  "euro-2012-13-q151269": {
+   "xi": 15
+  },
+  "euro-2012-13-p43319": {
+   "xi": 15
+  },
+  "euro-2013-14-q107365": {
+   "xi": 15
+  },
+  "euro-2013-14-q31981": {
+   "xi": 15
+  },
+  "euro-2013-14-q192923": {
+   "xi": 15
+  },
+  "euro-2013-14-q110053": {
+   "xi": 15
+  },
+  "euro-2013-14-q310607": {
+   "xi": 15
+  },
+  "euro-2013-14-q75857": {
+   "xi": 15
+  },
+  "euro-2013-14-q43913": {
+   "xi": 15
+  },
+  "euro-2013-14-q43682": {
+   "xi": 15
+  },
+  "euro-2013-14-q152377": {
+   "xi": 15,
+   "assist": 67
+  },
+  "euro-2013-14-q151269": {
+   "xi": 15,
+   "goal": 18
+  },
+  "euro-2013-14-q1918": {
+   "xi": 15
+  },
+  "euro-2014-15-q107365": {
+   "xi": 15
+  },
+  "euro-2014-15-q666506": {
+   "xi": 15
+  },
+  "euro-2014-15-q313520": {
+   "xi": 15
+  },
+  "euro-2014-15-q151260": {
+   "xi": 15
+  },
+  "euro-2014-15-q355193": {
+   "xi": 15
+  },
+  "euro-2014-15-q31981": {
+   "xi": 15
+  },
+  "euro-2014-15-q357984": {
+   "xi": 15,
+   "assist": 68
+  },
+  "euro-2014-15-q208104": {
+   "xi": 15
+  },
+  "euro-2014-15-q43913": {
+   "xi": 15
+  },
+  "euro-2014-15-q151269": {
+   "xi": 15
+  },
+  "euro-2014-15-q152377": {
+   "xi": 15
+  },
+  "euro-2015-16-q107365": {
+   "xi": 15
+  },
+  "euro-2015-16-q31981": {
+   "xi": 15
+  },
+  "euro-2015-16-q110053": {
+   "xi": 15
+  },
+  "euro-2015-16-q151260": {
+   "xi": 15
+  },
+  "euro-2015-16-p13518": {
+   "xi": 15
+  },
+  "euro-2015-16-q152377": {
+   "xi": 15
+  },
+  "euro-2015-16-q192671": {
+   "xi": 15
+  },
+  "euro-2015-16-q154708": {
+   "xi": 15
+  },
+  "euro-2015-16-p73167": {
+   "xi": 15,
+   "assist": 69
+  },
+  "euro-2015-16-p70409": {
+   "xi": 15
+  },
+  "euro-2015-16-q151269": {
+   "xi": 15,
+   "goal": 18
+  },
+  "euro-2016-17-q107365": {
+   "xi": 15
+  },
+  "euro-2016-17-q127914": {
+   "xi": 15
+  },
+  "euro-2016-17-q110053": {
+   "xi": 15
+  },
+  "euro-2016-17-q13365847": {
+   "xi": 15
+  },
+  "euro-2016-17-q153266": {
+   "xi": 15
+  },
+  "euro-2016-17-q5371234": {
+   "xi": 15,
+   "assist": 70
+  },
+  "euro-2016-17-q17493": {
+   "xi": 15
+  },
+  "euro-2016-17-q17325280": {
+   "xi": 15
+  },
+  "euro-2016-17-q20851003": {
+   "xi": 15
+  },
+  "euro-2016-17-q44977": {
+   "xi": 15,
+   "goal": 18
+  },
+  "euro-2016-17-q151269": {
+   "xi": 15
+  },
+  "euro-2017-18-q713627": {
+   "xi": 15
+  },
+  "euro-2017-18-q15131398": {
+   "xi": 15
+  },
+  "euro-2017-18-q110053": {
+   "xi": 15
+  },
+  "euro-2017-18-q313520": {
+   "xi": 15
+  },
+  "euro-2017-18-q13865408": {
+   "xi": 15
+  },
+  "euro-2017-18-q20890178": {
+   "xi": 15
+  },
+  "euro-2017-18-q520721": {
+   "xi": 15
+  },
+  "euro-2017-18-q368441": {
+   "xi": 15
+  },
+  "euro-2017-18-q43666": {
+   "xi": 15,
+   "assist": 71
+  },
+  "euro-2017-18-q151269": {
+   "xi": 15,
+   "goal": 18
+  },
+  "euro-2018-19-q118207": {
+   "xi": 15
+  },
+  "euro-2018-19-q481570": {
+   "xi": 15
+  },
+  "euro-2018-19-q823071": {
+   "xi": 15
+  },
+  "euro-2018-19-q13865408": {
+   "xi": 15
+  },
+  "euro-2018-19-q249198": {
+   "xi": 15
+  },
+  "euro-2018-19-q152377": {
+   "xi": 15
+  },
+  "euro-2018-19-q27310755": {
+   "xi": 15
+  },
+  "euro-2018-19-q30148558": {
+   "xi": 15,
+   "assist": 72
+  },
+  "euro-2018-19-q16979983": {
+   "xi": 15
+  },
+  "euro-2018-19-q151269": {
+   "xi": 15,
+   "goal": 18
+  },
+  "euro-2018-19-q3189078": {
+   "xi": 15
+  },
+  "euro-2020-21-q23540953": {
+   "xi": 15
+  },
+  "euro-2020-21-q20688718": {
+   "xi": 15
+  },
+  "euro-2020-21-q110053": {
+   "xi": 15
+  },
+  "euro-2020-21-q46126025": {
+   "xi": 15
+  },
+  "euro-2020-21-q520721": {
+   "xi": 15
+  },
+  "euro-2020-21-q13865408": {
+   "xi": 15
+  },
+  "euro-2020-21-q15113616": {
+   "xi": 15
+  },
+  "euro-2020-21-q151269": {
+   "xi": 15,
+   "goal": 18
+  },
+  "euro-2021-22-q23540953": {
+   "xi": 15
+  },
+  "euro-2021-22-q28971436": {
+   "xi": 15
+  },
+  "euro-2021-22-q62015814": {
+   "xi": 15
+  },
+  "euro-2021-22-q28540571": {
+   "xi": 15
+  },
+  "euro-2021-22-q66241169": {
+   "xi": 15
+  },
+  "euro-2021-22-q94699949": {
+   "xi": 15
+  },
+  "euro-2021-22-q13865408": {
+   "xi": 15
+  },
+  "euro-2021-22-q28967995": {
+   "xi": 15
+  },
+  "euro-2021-22-q151269": {
+   "xi": 15,
+   "goal": 18
+  },
+  "euro-2022-23-q36184031": {
+   "xi": 15
+  },
+  "euro-2022-23-q23540953": {
+   "xi": 15
+  },
+  "euro-2022-23-q26259982": {
+   "xi": 15
+  },
+  "euro-2022-23-q62015814": {
+   "xi": 15
+  },
+  "euro-2022-23-q67198835": {
+   "xi": 15
+  },
+  "euro-2022-23-q96072055": {
+   "xi": 15
+  },
+  "euro-2022-23-q3189078": {
+   "xi": 15
+  },
+  "euro-2022-23-q59655998": {
+   "xi": 15,
+   "assist": 74
+  },
+  "euro-2022-23-q326159": {
+   "xi": 15,
+   "goal": 18
+  },
+  "euro-2022-23-q51855361": {
+   "xi": 15
+  },
+  "euro-2023-24-q36184031": {
+   "xi": 15
+  },
+  "euro-2023-24-q921324": {
+   "xi": 15,
+   "assist": 75
+  },
+  "euro-2023-24-q23559699": {
+   "xi": 15
+  },
+  "euro-2023-24-q14640027": {
+   "xi": 15
+  },
+  "euro-2023-24-q67198835": {
+   "xi": 15
+  },
+  "euro-2023-24-q514427": {
+   "xi": 15
+  },
+  "euro-2023-24-q96072055": {
+   "xi": 15
+  },
+  "euro-2023-24-q61968862": {
+   "xi": 15
+  },
+  "euro-2023-24-q969725": {
+   "xi": 15,
+   "goal": 18
+  },
+  "euro-2023-24-q18637429": {
+   "xi": 15
+  },
+  "euro-2024-25-q14640027": {
+   "xi": 15
+  },
+  "euro-2024-25-q20723878": {
+   "xi": 15
+  },
+  "euro-2024-25-q62015814": {
+   "xi": 15
+  },
+  "euro-2024-25-q23540953": {
+   "xi": 15
+  },
+  "euro-2024-25-q94699949": {
+   "xi": 15
+  },
+  "euro-2024-25-q96072055": {
+   "xi": 15
+  },
+  "euro-2024-25-q62050484": {
+   "xi": 15,
+   "assist": 76
+  },
+  "euro-2024-25-q100602910": {
+   "xi": 15
+  },
+  "euro-2024-25-q18637429": {
+   "xi": 15
+  },
+  "euro-2025-26-q36184031": {
+   "xi": 15
+  },
+  "euro-2025-26-q62015814": {
+   "xi": 15
+  },
+  "euro-2025-26-q14640027": {
+   "xi": 15
+  },
+  "euro-2025-26-q20723878": {
+   "xi": 15
+  },
+  "euro-2025-26-q115162374": {
+   "xi": 15
+  },
+  "euro-2025-26-q13865408": {
+   "xi": 15
+  },
+  "euro-2025-26-q121068701": {
+   "xi": 15
+  },
+  "euro-2025-26-q68676722": {
+   "xi": 15
+  },
+  "euro-2025-26-q28531111": {
+   "xi": 15
+  },
+  "euro-2025-26-q969725": {
+   "xi": 15,
+   "goal": 18
+  },
+  "euro-2010-11-p39045": {
+   "goal": 16,
+   "xi": 30
+  },
+  "euro-2011-12-q46896": {
+   "goal": 16,
+   "xi": 30
+  },
+  "euro-2012-13-q167790": {
+   "goal": 16,
+   "xi": 30
+  },
+  "euro-2013-14-q458101": {
+   "goal": 16,
+   "xi": 30
+  },
+  "euro-2015-16-q483846": {
+   "goal": 16,
+   "xi": 30
+  },
+  "euro-2016-17-q153786": {
+   "goal": 16
+  },
+  "euro-2017-18-q136986": {
+   "goal": 16,
+   "mvp": 29,
+   "xi": 30
+  },
+  "euro-2018-19-q45900": {
+   "goal": 16,
+   "xi": 30
+  },
+  "euro-2019-20-q458101": {
+   "goal": 16,
+   "xi": 30
+  },
+  "euro-2020-21-q11571": {
+   "goal": 16,
+   "xi": 30
+  },
+  "euro-2021-22-q458101": {
+   "goal": 16,
+   "xi": 30
+  },
+  "euro-2022-23-q25253293": {
+   "goal": 16,
+   "mvp": 29,
+   "xi": 30
+  },
+  "euro-2023-24-q21484126": {
+   "goal": 16,
+   "mvp": 29,
+   "xi": 30
+  },
+  "euro-2024-25-q47002491": {
+   "goal": 16,
+   "xi": 30
+  },
+  "euro-2025-26-q21484126": {
+   "goal": 16,
+   "xi": 30
+  },
+  "euro-2011-12-q615": {
+   "mvp": 17,
+   "goal": 22
+  },
+  "euro-2012-13-q615": {
+   "mvp": 17,
+   "goal": 22
+  },
+  "euro-2013-14-q11571": {
+   "mvp": 17,
+   "xi": 17,
+   "goal": 22
+  },
+  "euro-2015-16-q455462": {
+   "mvp": 17
+  },
+  "euro-2023-24-q66241169": {
+   "mvp": 17,
+   "xi": 17
+  },
+  "euro-2024-25-q28861547": {
+   "mvp": 17,
+   "xi": 17
+  },
+  "euro-2025-26-q113704154": {
+   "mvp": 17,
+   "xi": 17,
+   "assist": 79
+  },
+  "euro-2013-14-q73360": {
+   "xi": 17
+  },
+  "euro-2013-14-q350547": {
+   "xi": 17
+  },
+  "euro-2013-14-q3855340": {
+   "xi": 17
+  },
+  "euro-2013-14-q214903": {
+   "xi": 17
+  },
+  "euro-2013-14-q1361823": {
+   "xi": 17
+  },
+  "euro-2013-14-q369764": {
+   "xi": 17
+  },
+  "euro-2013-14-q358688": {
+   "xi": 17
+  },
+  "euro-2013-14-q276091": {
+   "xi": 17
+  },
+  "euro-2013-14-q115453": {
+   "xi": 17
+  },
+  "euro-2013-14-q459707": {
+   "xi": 17
+  },
+  "euro-2014-15-q313161": {
+   "xi": 17,
+   "gk": 27
+  },
+  "euro-2014-15-q187159": {
+   "xi": 17
+  },
+  "euro-2014-15-q182063": {
+   "xi": 17
+  },
+  "euro-2014-15-q17507": {
+   "xi": 17
+  },
+  "euro-2014-15-p33988": {
+   "xi": 17
+  },
+  "euro-2014-15-q1354322": {
+   "xi": 17
+  },
+  "euro-2014-15-q115453": {
+   "xi": 17
+  },
+  "euro-2014-15-q368441": {
+   "xi": 17
+  },
+  "euro-2014-15-q11571": {
+   "xi": 17,
+   "goal": 22
+  },
+  "euro-2014-15-q455462": {
+   "xi": 17
+  },
+  "euro-2015-16-q2058682": {
+   "xi": 17,
+   "gk": 27
+  },
+  "euro-2015-16-q38136": {
+   "xi": 17
+  },
+  "euro-2015-16-q214903": {
+   "xi": 17
+  },
+  "euro-2015-16-q17507": {
+   "xi": 17
+  },
+  "euro-2015-16-q483309": {
+   "xi": 17
+  },
+  "euro-2015-16-q43729": {
+   "xi": 17
+  },
+  "euro-2015-16-q49704": {
+   "xi": 17
+  },
+  "euro-2015-16-q483837": {
+   "xi": 17
+  },
+  "euro-2015-16-q11571": {
+   "xi": 17
+  },
+  "euro-2021-22-q73360": {
+   "xi": 17
+  },
+  "euro-2021-22-q17462635": {
+   "xi": 17
+  },
+  "euro-2021-22-q31981": {
+   "xi": 17
+  },
+  "euro-2021-22-q47170176": {
+   "xi": 17
+  },
+  "euro-2021-22-q29950055": {
+   "xi": 17
+  },
+  "euro-2021-22-q56332606": {
+   "xi": 17
+  },
+  "euro-2021-22-q19422": {
+   "xi": 17
+  },
+  "euro-2021-22-q14778629": {
+   "xi": 17
+  },
+  "euro-2021-22-q483837": {
+   "xi": 17
+  },
+  "euro-2021-22-q314259": {
+   "xi": 17
+  },
+  "euro-2021-22-q66606355": {
+   "xi": 17
+  },
+  "euro-2021-22-q1912": {
+   "xi": 17,
+   "goal": 22
+  },
+  "euro-2021-22-q641387": {
+   "xi": 17
+  },
+  "euro-2021-22-q27049064": {
+   "xi": 17
+  },
+  "euro-2021-22-q28973866": {
+   "xi": 17
+  },
+  "euro-2022-23-q160472": {
+   "xi": 17,
+   "gk": 27
+  },
+  "euro-2022-23-q105681392": {
+   "xi": 17
+  },
+  "euro-2022-23-q47170176": {
+   "xi": 17
+  },
+  "euro-2022-23-q29950055": {
+   "xi": 17
+  },
+  "euro-2022-23-q17712329": {
+   "xi": 17
+  },
+  "euro-2022-23-q22082590": {
+   "xi": 17
+  },
+  "euro-2022-23-q99485150": {
+   "xi": 17
+  },
+  "euro-2022-23-q17612631": {
+   "xi": 17
+  },
+  "euro-2022-23-q66606355": {
+   "xi": 17
+  },
+  "euro-2022-23-q483837": {
+   "xi": 17
+  },
+  "euro-2022-23-q1912": {
+   "xi": 17
+  },
+  "euro-2022-23-q151269": {
+   "xi": 17,
+   "goal": 22
+  },
+  "euro-2022-23-q28973866": {
+   "xi": 17
+  },
+  "euro-2023-24-q23908113": {
+   "xi": 17,
+   "gk": 27
+  },
+  "euro-2023-24-q85713553": {
+   "xi": 17
+  },
+  "euro-2023-24-q96755": {
+   "xi": 17
+  },
+  "euro-2023-24-q56332606": {
+   "xi": 17
+  },
+  "euro-2023-24-q127452": {
+   "xi": 17
+  },
+  "euro-2023-24-q80892": {
+   "xi": 17
+  },
+  "euro-2023-24-q161089": {
+   "xi": 17
+  },
+  "euro-2023-24-q19968626": {
+   "xi": 17
+  },
+  "euro-2023-24-q455462": {
+   "xi": 17
+  },
+  "euro-2023-24-q20066885": {
+   "xi": 17,
+   "goal": 22
+  },
+  "euro-2023-24-q99485542": {
+   "xi": 17
+  },
+  "euro-2023-24-q151269": {
+   "xi": 17
+  },
+  "euro-2023-24-q28973866": {
+   "xi": 17
+  },
+  "euro-2024-25-q110258306": {
+   "xi": 17
+  },
+  "euro-2024-25-q96755": {
+   "xi": 17
+  },
+  "euro-2024-25-q1028020": {
+   "xi": 17
+  },
+  "euro-2024-25-q63368196": {
+   "xi": 17
+  },
+  "euro-2024-25-q97404267": {
+   "xi": 17
+  },
+  "euro-2024-25-q66241169": {
+   "xi": 17
+  },
+  "euro-2024-25-q66606355": {
+   "xi": 17
+  },
+  "euro-2024-25-q21621995": {
+   "xi": 17,
+   "goal": 22
+  },
+  "euro-2024-25-q113704154": {
+   "xi": 17,
+   "assist": 78
+  },
+  "euro-2025-26-q110258306": {
+   "xi": 17,
+   "gk": 27
+  },
+  "euro-2025-26-q116863669": {
+   "xi": 17
+  },
+  "euro-2025-26-q59938996": {
+   "xi": 17
+  },
+  "euro-2025-26-q21130285": {
+   "xi": 17
+  },
+  "euro-2025-26-q113653321": {
+   "xi": 17
+  },
+  "euro-2025-26-q66606355": {
+   "xi": 17
+  },
+  "euro-2025-26-q46951844": {
+   "xi": 17
+  },
+  "euro-2025-26-q15620192": {
+   "xi": 17
+  },
+  "euro-2025-26-q21621995": {
+   "xi": 17,
+   "goal": 22
+  },
+  "euro-2010-11-p35172": {
+   "gk": 17
+  },
+  "euro-2011-12-q11584": {
+   "gk": 17
+  },
+  "euro-2012-13-q73360": {
+   "gk": 27
+  },
+  "euro-2013-14-q969423": {
+   "gk": 17
+  },
+  "euro-2010-11-p936": {
+   "goal": 18
+  },
+  "euro-2011-12-q26069": {
+   "goal": 18
+  },
+  "euro-2012-13-q106387": {
+   "goal": 18
+  },
+  "euro-2014-15-q276731": {
+   "goal": 18
+  },
+  "euro-2022-23-q21693199": {
+   "goal": 18
+  },
+  "euro-2010-11-p4878": {
+   "goal": 19,
+   "xi": 31
+  },
+  "euro-2011-12-q1911": {
+   "goal": 19,
+   "xi": 31
+  },
+  "euro-2011-12-q316836": {
+   "goal": 19,
+   "xi": 31
+  },
+  "euro-2012-13-q46896": {
+   "goal": 19,
+   "mvp": 31,
+   "xi": 31
+  },
+  "euro-2013-14-q46896": {
+   "goal": 19,
+   "mvp": 31,
+   "xi": 31,
+   "assist": 51
+  },
+  "euro-2014-15-q13306": {
+   "goal": 19,
+   "mvp": 31,
+   "xi": 31
+  },
+  "euro-2015-16-q46896": {
+   "goal": 19,
+   "mvp": 31,
+   "xi": 31
+  },
+  "euro-2016-17-q167790": {
+   "goal": 19,
+   "mvp": 31,
+   "xi": 31
+  },
+  "euro-2017-18-q167790": {
+   "goal": 19,
+   "xi": 31
+  },
+  "euro-2018-19-q21621995": {
+   "goal": 19,
+   "mvp": 31,
+   "xi": 31
+  },
+  "euro-2019-20-q137128": {
+   "goal": 19
+  },
+  "euro-2019-20-q21621995": {
+   "goal": 19
+  },
+  "euro-2020-21-q21621995": {
+   "goal": 19,
+   "mvp": 31,
+   "xi": 31
+  },
+  "euro-2021-22-q21621995": {
+   "goal": 19,
+   "mvp": 31,
+   "xi": 31,
+   "assist": 59
+  },
+  "euro-2022-23-q21621995": {
+   "goal": 19,
+   "mvp": 31,
+   "xi": 31
+  },
+  "euro-2023-24-q21621995": {
+   "goal": 19,
+   "mvp": 31,
+   "xi": 31
+  },
+  "euro-2024-25-q20851003": {
+   "goal": 19,
+   "mvp": 31,
+   "xi": 31
+  },
+  "euro-2024-25-q61986758": {
+   "goal": 19
+  },
+  "euro-2025-26-q124357777": {
+   "goal": 19
+  },
+  "epl-2010-11-q482955": {
+   "xi": 20
+  },
+  "epl-2010-11-q1938": {
+   "xi": 20
+  },
+  "epl-2010-11-q163564": {
+   "xi": 20,
+   "mvp": 25
+  },
+  "epl-2010-11-q201381": {
+   "xi": 20
+  },
+  "epl-2010-11-q133556": {
+   "xi": 20
+  },
+  "epl-2010-11-q482947": {
+   "xi": 20,
+   "assist": 26
+  },
+  "epl-2010-11-q1920": {
+   "xi": 20
+  },
+  "epl-2010-11-q15199": {
+   "xi": 20
+  },
+  "epl-2010-11-q184586": {
+   "xi": 20
+  },
+  "epl-2010-11-q50600": {
+   "xi": 20,
+   "goal": 23
+  },
+  "epl-2010-11-q170235": {
+   "xi": 20,
+   "goal": 23
+  },
+  "euro-2011-12-q187184": {
+   "xi": 20,
+   "gk": 24
+  },
+  "euro-2011-12-q59108": {
+   "xi": 20
+  },
+  "euro-2011-12-q201381": {
+   "xi": 20,
+   "mvp": 25
+  },
+  "euro-2011-12-q215831": {
+   "xi": 20
+  },
+  "euro-2011-12-q187989": {
+   "xi": 20
+  },
+  "euro-2011-12-q161069": {
+   "xi": 20,
+   "assist": 26
+  },
+  "euro-2011-12-q184277": {
+   "xi": 20
+  },
+  "euro-2011-12-q213989": {
+   "xi": 20
+  },
+  "euro-2011-12-q184586": {
+   "xi": 20
+  },
+  "euro-2011-12-q2339": {
+   "xi": 20,
+   "goal": 23
+  },
+  "euro-2011-12-q266613": {
+   "xi": 20
+  },
+  "euro-2012-13-q150268": {
+   "xi": 20
+  },
+  "euro-2012-13-q244790": {
+   "xi": 20
+  },
+  "euro-2012-13-q313170": {
+   "xi": 20
+  },
+  "euro-2012-13-q483417": {
+   "xi": 20
+  },
+  "euro-2012-13-q187989": {
+   "xi": 20
+  },
+  "euro-2012-13-q184586": {
+   "xi": 20,
+   "mvp": 25
+  },
+  "euro-2012-13-q168740": {
+   "xi": 20,
+   "assist": 26
+  },
+  "euro-2012-13-q29566": {
+   "xi": 20
+  },
+  "euro-2012-13-q214204": {
+   "xi": 20
+  },
+  "euro-2012-13-q2339": {
+   "xi": 20,
+   "goal": 23
+  },
+  "euro-2012-13-q26517": {
+   "xi": 20
+  },
+  "euro-2013-14-q483137": {
+   "xi": 20,
+   "gk": 24
+  },
+  "euro-2013-14-q316724": {
+   "xi": 20
+  },
+  "euro-2013-14-q223827": {
+   "xi": 20
+  },
+  "euro-2013-14-q201381": {
+   "xi": 20
+  },
+  "euro-2013-14-q93563": {
+   "xi": 20
+  },
+  "euro-2013-14-q59719": {
+   "xi": 20
+  },
+  "euro-2013-14-q459830": {
+   "xi": 20
+  },
+  "euro-2013-14-q184277": {
+   "xi": 20
+  },
+  "euro-2013-14-q214204": {
+   "xi": 20
+  },
+  "euro-2013-14-q222231": {
+   "xi": 20
+  },
+  "euro-2013-14-q26517": {
+   "xi": 20,
+   "goal": 23,
+   "mvp": 25,
+   "assist": 26
+  },
+  "euro-2014-15-q150268": {
+   "xi": 20
+  },
+  "euro-2014-15-q181921": {
+   "xi": 20
+  },
+  "euro-2014-15-q83456": {
+   "xi": 20
+  },
+  "euro-2014-15-q223827": {
+   "xi": 20
+  },
+  "euro-2014-15-q296391": {
+   "xi": 20
+  },
+  "euro-2014-15-q180553": {
+   "xi": 20
+  },
+  "euro-2014-15-q297603": {
+   "xi": 20
+  },
+  "euro-2014-15-q311872": {
+   "xi": 20
+  },
+  "euro-2014-15-q214204": {
+   "xi": 20,
+   "mvp": 25
+  },
+  "euro-2014-15-q459707": {
+   "xi": 20
+  },
+  "euro-2014-15-q969725": {
+   "xi": 20
+  },
+  "euro-2015-16-q150268": {
+   "xi": 20
+  },
+  "euro-2015-16-q14947422": {
+   "xi": 20
+  },
+  "euro-2015-16-q128840": {
+   "xi": 20
+  },
+  "euro-2015-16-q1392500": {
+   "xi": 20
+  },
+  "euro-2015-16-q83498": {
+   "xi": 20
+  },
+  "euro-2015-16-q8338725": {
+   "xi": 20
+  },
+  "euro-2015-16-q10553748": {
+   "xi": 20
+  },
+  "euro-2015-16-q16665941": {
+   "xi": 20
+  },
+  "euro-2015-16-q376247": {
+   "xi": 20
+  },
+  "euro-2015-16-q6147586": {
+   "xi": 20,
+   "mvp": 25
+  },
+  "euro-2015-16-q969725": {
+   "xi": 20,
+   "goal": 23
+  },
+  "euro-2016-17-q150268": {
+   "xi": 20
+  },
+  "euro-2016-17-q59108": {
+   "xi": 20
+  },
+  "euro-2016-17-q223827": {
+   "xi": 20
+  },
+  "euro-2016-17-q193706": {
+   "xi": 20
+  },
+  "euro-2016-17-q83498": {
+   "xi": 20
+  },
+  "euro-2016-17-q214204": {
+   "xi": 20
+  },
+  "euro-2016-17-q10553748": {
+   "xi": 20
+  },
+  "euro-2016-17-q16665941": {
+   "xi": 20,
+   "mvp": 25
+  },
+  "euro-2016-17-q209942": {
+   "xi": 20
+  },
+  "euro-2016-17-q969725": {
+   "xi": 20,
+   "goal": 23
+  },
+  "euro-2016-17-q313316": {
+   "xi": 20
+  },
+  "euro-2017-18-q150268": {
+   "xi": 20,
+   "gk": 24
+  },
+  "euro-2017-18-q59108": {
+   "xi": 20
+  },
+  "euro-2017-18-q182063": {
+   "xi": 20
+  },
+  "euro-2017-18-q313170": {
+   "xi": 20
+  },
+  "euro-2017-18-q442838": {
+   "xi": 20
+  },
+  "euro-2017-18-q161069": {
+   "xi": 20
+  },
+  "euro-2017-18-q294951": {
+   "xi": 20
+  },
+  "euro-2017-18-q357984": {
+   "xi": 20,
+   "assist": 26
+  },
+  "euro-2017-18-q1354960": {
+   "xi": 20,
+   "goal": 23,
+   "mvp": 25
+  },
+  "euro-2017-18-q969725": {
+   "xi": 20
+  },
+  "euro-2017-18-q119562": {
+   "xi": 20
+  },
+  "euro-2018-19-q17074511": {
+   "xi": 20
+  },
+  "euro-2018-19-q27569376": {
+   "xi": 20
+  },
+  "euro-2018-19-q133903": {
+   "xi": 20,
+   "mvp": 25
+  },
+  "euro-2018-19-q3855340": {
+   "xi": 20
+  },
+  "euro-2018-19-q15915040": {
+   "xi": 20
+  },
+  "euro-2018-19-q15521306": {
+   "xi": 20
+  },
+  "euro-2018-19-q459356": {
+   "xi": 20
+  },
+  "euro-2018-19-q129027": {
+   "xi": 20
+  },
+  "euro-2018-19-q312157": {
+   "xi": 20
+  },
+  "euro-2018-19-q119562": {
+   "xi": 20
+  },
+  "euro-2018-19-q209942": {
+   "xi": 20,
+   "goal": 23
+  },
+  "euro-2019-20-q15999945": {
+   "xi": 21
+  },
+  "euro-2019-20-q27569376": {
+   "xi": 21
+  },
+  "euro-2019-20-q133903": {
+   "xi": 21
+  },
+  "euro-2019-20-q19612578": {
+   "xi": 21
+  },
+  "euro-2019-20-q15915040": {
+   "xi": 21
+  },
+  "euro-2019-20-q357984": {
+   "xi": 21,
+   "mvp": 25,
+   "assist": 26
+  },
+  "euro-2019-20-q161069": {
+   "xi": 21
+  },
+  "euro-2019-20-q273715": {
+   "xi": 21
+  },
+  "euro-2019-20-q6147586": {
+   "xi": 21,
+   "goal": 23
+  },
+  "euro-2019-20-q44977": {
+   "xi": 21
+  },
+  "euro-2019-20-q209942": {
+   "xi": 21
+  },
+  "euro-2020-21-q17074511": {
+   "xi": 21,
+   "gk": 24
+  },
+  "euro-2020-21-q6298063": {
+   "xi": 21
+  },
+  "euro-2020-21-q2025900": {
+   "xi": 21
+  },
+  "euro-2020-21-q21621168": {
+   "xi": 21,
+   "mvp": 25
+  },
+  "euro-2020-21-q93563": {
+   "xi": 21
+  },
+  "euro-2020-21-q357984": {
+   "xi": 21
+  },
+  "euro-2020-21-q161089": {
+   "xi": 21
+  },
+  "euro-2020-21-q4979316": {
+   "xi": 21
+  },
+  "euro-2020-21-q969725": {
+   "xi": 21,
+   "goal": 23,
+   "assist": 26
+  },
+  "euro-2020-21-q1354960": {
+   "xi": 21
+  },
+  "euro-2020-21-q439722": {
+   "xi": 21
+  },
+  "euro-2021-22-q18237361": {
+   "xi": 21,
+   "gk": 24
+  },
+  "euro-2021-22-q27569376": {
+   "xi": 21
+  },
+  "euro-2021-22-q133903": {
+   "xi": 21
+  },
+  "euro-2021-22-q96755": {
+   "xi": 21
+  },
+  "euro-2021-22-q6298063": {
+   "xi": 21
+  },
+  "euro-2021-22-q15521306": {
+   "xi": 21
+  },
+  "euro-2021-22-q17493": {
+   "xi": 21
+  },
+  "euro-2021-22-q357984": {
+   "xi": 21,
+   "mvp": 25
+  },
+  "euro-2021-22-q209942": {
+   "xi": 21
+  },
+  "euro-2021-22-q11571": {
+   "xi": 21
+  },
+  "euro-2021-22-q1354960": {
+   "xi": 21,
+   "goal": 23,
+   "assist": 26
+  },
+  "euro-2022-23-q27967807": {
+   "xi": 21
+  },
+  "euro-2022-23-q56868118": {
+   "xi": 21
+  },
+  "euro-2022-23-q21621168": {
+   "xi": 21
+  },
+  "euro-2022-23-q2025900": {
+   "xi": 21
+  },
+  "euro-2022-23-q1083432": {
+   "xi": 21
+  },
+  "euro-2022-23-q16902219": {
+   "xi": 21
+  },
+  "euro-2022-23-q357984": {
+   "xi": 21,
+   "assist": 26
+  },
+  "euro-2022-23-q969725": {
+   "xi": 21
+  },
+  "euro-2022-23-q28967995": {
+   "xi": 21,
+   "goal": 23,
+   "mvp": 25
+  },
+  "euro-2022-23-q59306386": {
+   "xi": 21
+  },
+  "euro-2023-24-q19665907": {
+   "xi": 21,
+   "gk": 24
+  },
+  "euro-2023-24-q59108": {
+   "xi": 21
+  },
+  "euro-2023-24-q25175970": {
+   "xi": 21
+  },
+  "euro-2023-24-q133903": {
+   "xi": 21
+  },
+  "euro-2023-24-q56868118": {
+   "xi": 21
+  },
+  "euro-2023-24-q16902219": {
+   "xi": 21
+  },
+  "euro-2023-24-q30007142": {
+   "xi": 21
+  },
+  "euro-2023-24-q16911979": {
+   "xi": 21,
+   "assist": 26
+  },
+  "euro-2023-24-q30729096": {
+   "xi": 21,
+   "mvp": 25
+  },
+  "euro-2023-24-q28967995": {
+   "xi": 21,
+   "goal": 23
+  },
+  "euro-2024-25-q6792066": {
+   "xi": 21,
+   "gk": 24
+  },
+  "euro-2024-25-q56868118": {
+   "xi": 21
+  },
+  "euro-2024-25-q25175970": {
+   "xi": 21
+  },
+  "euro-2024-25-q133903": {
+   "xi": 21
+  },
+  "euro-2024-25-q110874376": {
+   "xi": 21
+  },
+  "euro-2024-25-q33297140": {
+   "xi": 21
+  },
+  "euro-2024-25-q56257870": {
+   "xi": 21
+  },
+  "euro-2024-25-q30007142": {
+   "xi": 21
+  },
+  "euro-2024-25-q1354960": {
+   "xi": 21,
+   "goal": 23,
+   "mvp": 25,
+   "assist": 26
+  },
+  "euro-2024-25-q23759917": {
+   "xi": 21
+  },
+  "euro-2024-25-q74548": {
+   "xi": 21
+  },
+  "euro-2025-26-q19665907": {
+   "xi": 21,
+   "gk": 24
+  },
+  "euro-2025-26-q56868118": {
+   "xi": 21
+  },
+  "euro-2025-26-q25175970": {
+   "xi": 21
+  },
+  "euro-2025-26-q53952196": {
+   "xi": 21
+  },
+  "euro-2025-26-q118645253": {
+   "xi": 21
+  },
+  "euro-2025-26-q4979316": {
+   "xi": 21,
+   "mvp": 25,
+   "assist": 26
+  },
+  "euro-2025-26-q64736321": {
+   "xi": 21
+  },
+  "euro-2025-26-q30007142": {
+   "xi": 21
+  },
+  "euro-2025-26-q28967995": {
+   "xi": 21,
+   "goal": 23
+  },
+  "euro-2025-26-q52990659": {
+   "xi": 21
+  },
+  "euro-2025-26-q83639138": {
+   "xi": 21
+  },
+  "euro-2010-11-p3814": {
+   "goal": 22
+  },
+  "euro-2016-17-q615": {
+   "goal": 22
+  },
+  "euro-2020-21-q615": {
+   "goal": 22
+  },
+  "euro-2014-15-q119562": {
+   "goal": 23
+  },
+  "euro-2018-19-q44977": {
+   "goal": 23
+  },
+  "euro-2018-19-q1354960": {
+   "goal": 23
+  },
+  "euro-2021-22-q439722": {
+   "goal": 23
+  },
+  "epl-2010-11-q187184": {
+   "gk": 24
+  },
+  "euro-2012-13-q187184": {
+   "gk": 24
+  },
+  "euro-2013-14-q188997": {
+   "gk": 24
+  },
+  "euro-2014-15-q187184": {
+   "gk": 24
+  },
+  "euro-2015-16-q483137": {
+   "gk": 24
+  },
+  "euro-2016-17-q73360": {
+   "gk": 24
+  },
+  "euro-2018-19-q18237361": {
+   "gk": 24
+  },
+  "euro-2019-20-q17074511": {
+   "gk": 24
+  },
+  "euro-2021-22-q17074511": {
+   "gk": 24
+  },
+  "euro-2022-23-q150268": {
+   "gk": 24
+  },
+  "euro-2024-25-q19665907": {
+   "gk": 24
+  },
+  "euro-2014-15-q17499": {
+   "assist": 26
+  },
+  "euro-2015-16-p36378": {
+   "assist": 26
+  },
+  "euro-2016-17-q357984": {
+   "assist": 26
+  },
+  "euro-2018-19-q214204": {
+   "assist": 26
+  },
+  "euro-2019-20-q73360": {
+   "gk": 27
+  },
+  "euro-2020-21-q2058682": {
+   "gk": 27
+  },
+  "euro-2021-22-q3571952": {
+   "gk": 27
+  },
+  "euro-2024-25-q2058682": {
+   "gk": 27
+  },
+  "euro-2018-19-q11571": {
+   "mvp": 29,
+   "xi": 30,
+   "assist": 40
+  },
+  "euro-2018-19-q213002": {
+   "gk": 28,
+   "xi": 30
+  },
+  "euro-2019-20-q166317": {
+   "mvp": 28,
+   "xi": 30
+  },
+  "euro-2019-20-q188997": {
+   "gk": 28
+  },
+  "euro-2020-21-q313316": {
+   "mvp": 29,
+   "xi": 30
+  },
+  "euro-2020-21-q20830808": {
+   "gk": 28,
+   "xi": 30
+  },
+  "euro-2021-22-q30055335": {
+   "mvp": 29,
+   "xi": 30
+  },
+  "euro-2021-22-q17274709": {
+   "gk": 28,
+   "xi": 30
+  },
+  "euro-2022-23-q61780902": {
+   "mvp": 28,
+   "xi": 30,
+   "assist": 44
+  },
+  "euro-2022-23-q18600395": {
+   "gk": 28
+  },
+  "euro-2023-24-q42317168": {
+   "gk": 28
+  },
+  "euro-2024-25-q29624459": {
+   "mvp": 29,
+   "xi": 30
+  },
+  "euro-2024-25-q38245742": {
+   "gk": 28,
+   "xi": 30
+  },
+  "euro-2025-26-q20204829": {
+   "mvp": 29,
+   "xi": 30,
+   "assist": 47
+  },
+  "euro-2025-26-q38245742": {
+   "gk": 28,
+   "xi": 30
+  },
+  "euro-2010-11-p4060": {
+   "mvp": 29,
+   "xi": 30
+  },
+  "euro-2011-12-q43926": {
+   "mvp": 29,
+   "xi": 30,
+   "assist": 33
+  },
+  "euro-2012-13-q43926": {
+   "mvp": 29,
+   "xi": 30
+  },
+  "euro-2013-14-q43926": {
+   "mvp": 29,
+   "xi": 30
+  },
+  "euro-2014-15-q50600": {
+   "mvp": 29,
+   "xi": 30
+  },
+  "euro-2015-16-q208050": {
+   "mvp": 29,
+   "xi": 30
+  },
+  "euro-2016-17-q68060": {
+   "mvp": 29,
+   "xi": 30
+  },
+  "euro-2019-20-q11571": {
+   "mvp": 29,
+   "xi": 30
+  },
+  "euro-2010-11-p7481": {
+   "xi": 30
+  },
+  "euro-2010-11-p3661": {
+   "xi": 30
+  },
+  "euro-2010-11-p4163": {
+   "xi": 30
+  },
+  "euro-2010-11-p38544": {
+   "xi": 30
+  },
+  "euro-2010-11-p3659": {
+   "xi": 30
+  },
+  "euro-2010-11-p1135": {
+   "xi": 30
+  },
+  "euro-2010-11-p4061": {
+   "xi": 30
+  },
+  "euro-2011-12-q68060": {
+   "xi": 30
+  },
+  "euro-2011-12-q213102": {
+   "xi": 30
+  },
+  "euro-2011-12-q210453": {
+   "xi": 30
+  },
+  "euro-2011-12-q107051": {
+   "xi": 30
+  },
+  "euro-2011-12-q294293": {
+   "xi": 30
+  },
+  "euro-2011-12-q179995": {
+   "xi": 30
+  },
+  "euro-2011-12-q213546": {
+   "xi": 30
+  },
+  "euro-2011-12-q167790": {
+   "xi": 30
+  },
+  "euro-2011-12-q167281": {
+   "xi": 30
+  },
+  "euro-2012-13-q213002": {
+   "xi": 30
+  },
+  "euro-2012-13-q213102": {
+   "xi": 30
+  },
+  "euro-2012-13-q107051": {
+   "xi": 30
+  },
+  "euro-2012-13-q80306": {
+   "xi": 30
+  },
+  "euro-2012-13-q379805": {
+   "xi": 30
+  },
+  "euro-2012-13-q192671": {
+   "xi": 30
+  },
+  "euro-2012-13-q283824": {
+   "xi": 30
+  },
+  "euro-2012-13-q167281": {
+   "xi": 30
+  },
+  "euro-2013-14-q68060": {
+   "xi": 30
+  },
+  "euro-2013-14-q44788": {
+   "xi": 30
+  },
+  "euro-2013-14-q107051": {
+   "xi": 30
+  },
+  "euro-2013-14-q298466": {
+   "xi": 30
+  },
+  "euro-2013-14-q192671": {
+   "xi": 30
+  },
+  "euro-2013-14-q129027": {
+   "xi": 30
+  },
+  "euro-2013-14-q483846": {
+   "xi": 30
+  },
+  "euro-2013-14-q50600": {
+   "xi": 30
+  },
+  "euro-2014-15-q68060": {
+   "xi": 30
+  },
+  "euro-2014-15-q44788": {
+   "xi": 30
+  },
+  "euro-2014-15-q208050": {
+   "xi": 30
+  },
+  "euro-2014-15-q15830919": {
+   "xi": 30
+  },
+  "euro-2014-15-q80306": {
+   "xi": 30
+  },
+  "euro-2014-15-q517192": {
+   "xi": 30
+  },
+  "euro-2014-15-q43926": {
+   "xi": 30
+  },
+  "euro-2014-15-q129027": {
+   "xi": 30
+  },
+  "euro-2014-15-q136986": {
+   "xi": 30,
+   "goal": 16
+  },
+  "euro-2014-15-q186478": {
+   "xi": 30,
+   "goal": 16
+  },
+  "euro-2015-16-q68060": {
+   "xi": 30
+  },
+  "euro-2015-16-q3192187": {
+   "xi": 30
+  },
+  "euro-2015-16-q107051": {
+   "xi": 30
+  },
+  "euro-2015-16-q80306": {
+   "xi": 30
+  },
+  "euro-2015-16-q517192": {
+   "xi": 30
+  },
+  "euro-2015-16-q146907": {
+   "xi": 30
+  },
+  "euro-2015-16-q129027": {
+   "xi": 30,
+   "assist": 37
+  },
+  "euro-2015-16-q201825": {
+   "xi": 30,
+   "assist": 37
+  },
+  "euro-2015-16-q166317": {
+   "xi": 30
+  },
+  "euro-2016-17-q172720": {
+   "xi": 30
+  },
+  "euro-2016-17-q208050": {
+   "xi": 30
+  },
+  "euro-2016-17-q3192187": {
+   "xi": 30
+  },
+  "euro-2016-17-q551192": {
+   "xi": 30
+  },
+  "euro-2016-17-q517192": {
+   "xi": 30
+  },
+  "euro-2016-17-q146907": {
+   "xi": 30
+  },
+  "euro-2016-17-q201825": {
+   "xi": 30
+  },
+  "euro-2016-17-q11954": {
+   "xi": 30
+  },
+  "euro-2016-17-q483846": {
+   "xi": 30
+  },
+  "euro-2016-17-q166317": {
+   "xi": 30
+  },
+  "euro-2017-18-q18237361": {
+   "xi": 30
+  },
+  "euro-2017-18-q6298063": {
+   "xi": 30
+  },
+  "euro-2017-18-q3192187": {
+   "xi": 30
+  },
+  "euro-2017-18-q80306": {
+   "xi": 30
+  },
+  "euro-2017-18-q551192": {
+   "xi": 30
+  },
+  "euro-2017-18-q15673000": {
+   "xi": 30
+  },
+  "euro-2017-18-q146907": {
+   "xi": 30
+  },
+  "euro-2017-18-q517192": {
+   "xi": 30
+  },
+  "euro-2017-18-q166317": {
+   "xi": 30
+  },
+  "euro-2017-18-q458101": {
+   "xi": 30,
+   "goal": 16
+  },
+  "euro-2018-19-q6298063": {
+   "xi": 30
+  },
+  "euro-2018-19-q3192187": {
+   "xi": 30
+  },
+  "euro-2018-19-q80306": {
+   "xi": 30
+  },
+  "euro-2018-19-q211451": {
+   "xi": 30
+  },
+  "euro-2018-19-q20090225": {
+   "xi": 30
+  },
+  "euro-2018-19-q146907": {
+   "xi": 30
+  },
+  "euro-2018-19-q510462": {
+   "xi": 30
+  },
+  "euro-2018-19-q577481": {
+   "xi": 30
+  },
+  "euro-2019-20-q20830808": {
+   "xi": 30
+  },
+  "euro-2019-20-q15644548": {
+   "xi": 30
+  },
+  "euro-2019-20-q195953": {
+   "xi": 30
+  },
+  "euro-2019-20-q208050": {
+   "xi": 30
+  },
+  "euro-2019-20-q23703372": {
+   "xi": 30
+  },
+  "euro-2019-20-q20090225": {
+   "xi": 30
+  },
+  "euro-2019-20-q965846": {
+   "xi": 30,
+   "assist": 41
+  },
+  "euro-2019-20-q248228": {
+   "xi": 30,
+   "assist": 41
+  },
+  "euro-2020-21-q26932598": {
+   "xi": 30
+  },
+  "euro-2020-21-q195953": {
+   "xi": 30
+  },
+  "euro-2020-21-q28561068": {
+   "xi": 30
+  },
+  "euro-2020-21-q23703372": {
+   "xi": 30
+  },
+  "euro-2020-21-q20090225": {
+   "xi": 30
+  },
+  "euro-2020-21-q18044401": {
+   "xi": 30
+  },
+  "euro-2020-21-q26704703": {
+   "xi": 30
+  },
+  "euro-2020-21-q1032597": {
+   "xi": 30
+  },
+  "euro-2021-22-q14831282": {
+   "xi": 30
+  },
+  "euro-2021-22-q38693097": {
+   "xi": 30
+  },
+  "euro-2021-22-q24068577": {
+   "xi": 30
+  },
+  "euro-2021-22-q23703372": {
+   "xi": 30
+  },
+  "euro-2021-22-q20090225": {
+   "xi": 30
+  },
+  "euro-2021-22-q3845710": {
+   "xi": 30
+  },
+  "euro-2021-22-q15673000": {
+   "xi": 30
+  },
+  "euro-2021-22-q23762815": {
+   "xi": 30
+  },
+  "euro-2022-23-q17274709": {
+   "xi": 30
+  },
+  "euro-2022-23-q14831282": {
+   "xi": 30
+  },
+  "euro-2022-23-q28561068": {
+   "xi": 30
+  },
+  "euro-2022-23-q28699707": {
+   "xi": 30
+  },
+  "euro-2022-23-q23703372": {
+   "xi": 30
+  },
+  "euro-2022-23-q20090225": {
+   "xi": 30
+  },
+  "euro-2022-23-q763465": {
+   "xi": 30
+  },
+  "euro-2022-23-q7599020": {
+   "xi": 30
+  },
+  "euro-2022-23-q30055335": {
+   "xi": 30
+  },
+  "euro-2023-24-q667596": {
+   "xi": 30
+  },
+  "euro-2023-24-q59914100": {
+   "xi": 30
+  },
+  "euro-2023-24-q28561068": {
+   "xi": 30
+  },
+  "euro-2023-24-q97999586": {
+   "xi": 30
+  },
+  "euro-2023-24-q20204829": {
+   "xi": 30
+  },
+  "euro-2023-24-q20090225": {
+   "xi": 30
+  },
+  "euro-2023-24-q763465": {
+   "xi": 30
+  },
+  "euro-2023-24-q39498277": {
+   "xi": 30
+  },
+  "euro-2023-24-q65675442": {
+   "xi": 30
+  },
+  "euro-2023-24-q19903718": {
+   "xi": 30,
+   "assist": 45
+  },
+  "euro-2024-25-q19882816": {
+   "xi": 30
+  },
+  "euro-2024-25-q16147481": {
+   "xi": 30
+  },
+  "euro-2024-25-q28561068": {
+   "xi": 30
+  },
+  "euro-2024-25-q20204829": {
+   "xi": 30
+  },
+  "euro-2024-25-q20090225": {
+   "xi": 30
+  },
+  "euro-2024-25-q39500352": {
+   "xi": 30
+  },
+  "euro-2024-25-q21484126": {
+   "xi": 30
+  },
+  "euro-2024-25-q27889974": {
+   "xi": 30
+  },
+  "euro-2025-26-q123825412": {
+   "xi": 30
+  },
+  "euro-2025-26-q19938984": {
+   "xi": 30
+  },
+  "euro-2025-26-q28561068": {
+   "xi": 30
+  },
+  "euro-2025-26-q763465": {
+   "xi": 30
+  },
+  "euro-2025-26-q483837": {
+   "xi": 30
+  },
+  "euro-2025-26-q29624459": {
+   "xi": 30
+  },
+  "euro-2025-26-q111336539": {
+   "xi": 30
+  },
+  "euro-2010-11-p4008": {
+   "mvp": 31,
+   "xi": 31
+  },
+  "euro-2010-11-p8606": {
+   "gk": 31,
+   "xi": 31
+  },
+  "euro-2011-12-q214204": {
+   "mvp": 31,
+   "xi": 31,
+   "assist": 49
+  },
+  "euro-2011-12-q1907": {
+   "gk": 31,
+   "xi": 31
+  },
+  "euro-2012-13-q299779": {
+   "gk": 31,
+   "xi": 31
+  },
+  "euro-2013-14-q299779": {
+   "gk": 31,
+   "xi": 31
+  },
+  "euro-2014-15-q1924": {
+   "gk": 31,
+   "xi": 31
+  },
+  "euro-2015-16-q1924": {
+   "gk": 31,
+   "xi": 31
+  },
+  "euro-2016-17-q358075": {
+   "gk": 31,
+   "xi": 31
+  },
+  "euro-2017-18-q142794": {
+   "mvp": 31,
+   "xi": 31,
+   "assist": 55
+  },
+  "euro-2017-18-q1924": {
+   "gk": 31,
+   "xi": 31
+  },
+  "euro-2018-19-q17274709": {
+   "gk": 31,
+   "xi": 31
+  },
+  "euro-2020-21-q969423": {
+   "gk": 31,
+   "xi": 31
+  },
+  "euro-2021-22-q20830808": {
+   "gk": 31,
+   "xi": 31
+  },
+  "euro-2022-23-q15627817": {
+   "gk": 31,
+   "xi": 31
+  },
+  "euro-2023-24-q20830808": {
+   "gk": 31,
+   "xi": 31
+  },
+  "euro-2024-25-q98102459": {
+   "gk": 31,
+   "xi": 31
+  },
+  "euro-2025-26-q20851003": {
+   "mvp": 31,
+   "xi": 31
+  },
+  "euro-2025-26-q124745247": {
+   "gk": 31,
+   "xi": 31
+  },
+  "euro-2010-11-p32135": {
+   "xi": 31
+  },
+  "euro-2010-11-p5245": {
+   "xi": 31
+  },
+  "euro-2010-11-p3859": {
+   "xi": 31
+  },
+  "euro-2010-11-p26724": {
+   "xi": 31
+  },
+  "euro-2010-11-p3973": {
+   "xi": 31
+  },
+  "euro-2010-11-p8598": {
+   "xi": 31
+  },
+  "euro-2010-11-p33835": {
+   "xi": 31
+  },
+  "euro-2010-11-p5066": {
+   "xi": 31
+  },
+  "euro-2011-12-q1908": {
+   "xi": 31
+  },
+  "euro-2011-12-q313155": {
+   "xi": 31
+  },
+  "euro-2011-12-p26138": {
+   "xi": 31
+  },
+  "euro-2011-12-q2418732": {
+   "xi": 31
+  },
+  "euro-2011-12-q60595": {
+   "xi": 31
+  },
+  "euro-2011-12-q314541": {
+   "xi": 31
+  },
+  "euro-2011-12-q348266": {
+   "xi": 31
+  },
+  "euro-2012-13-q442457": {
+   "xi": 31
+  },
+  "euro-2012-13-q313155": {
+   "xi": 31
+  },
+  "euro-2012-13-q210453": {
+   "xi": 31
+  },
+  "euro-2012-13-q215040": {
+   "xi": 31
+  },
+  "euro-2012-13-q1919": {
+   "xi": 31
+  },
+  "euro-2012-13-q337623": {
+   "xi": 31
+  },
+  "euro-2012-13-q1921": {
+   "xi": 31
+  },
+  "euro-2012-13-q376247": {
+   "xi": 31,
+   "assist": 50
+  },
+  "euro-2012-13-q44977": {
+   "xi": 31
+  },
+  "euro-2013-14-q60605": {
+   "xi": 31
+  },
+  "euro-2013-14-q210453": {
+   "xi": 31
+  },
+  "euro-2013-14-q2499244": {
+   "xi": 31
+  },
+  "euro-2013-14-p215798": {
+   "xi": 31
+  },
+  "euro-2013-14-q13306": {
+   "xi": 31
+  },
+  "euro-2013-14-q337623": {
+   "xi": 31
+  },
+  "euro-2013-14-q191885": {
+   "xi": 31
+  },
+  "euro-2013-14-q368441": {
+   "xi": 31
+  },
+  "euro-2013-14-q167790": {
+   "xi": 31
+  },
+  "euro-2014-15-q442457": {
+   "xi": 31
+  },
+  "euro-2014-15-q210453": {
+   "xi": 31
+  },
+  "euro-2014-15-q193706": {
+   "xi": 31
+  },
+  "euro-2014-15-q215040": {
+   "xi": 31
+  },
+  "euro-2014-15-q337623": {
+   "xi": 31
+  },
+  "euro-2014-15-q276434": {
+   "xi": 31
+  },
+  "euro-2014-15-q376247": {
+   "xi": 31,
+   "assist": 52
+  },
+  "euro-2014-15-q14778629": {
+   "xi": 31
+  },
+  "euro-2014-15-q46896": {
+   "xi": 31
+  },
+  "euro-2015-16-q60605": {
+   "xi": 31
+  },
+  "euro-2015-16-q210453": {
+   "xi": 31
+  },
+  "euro-2015-16-q193706": {
+   "xi": 31
+  },
+  "euro-2015-16-q215040": {
+   "xi": 31
+  },
+  "euro-2015-16-q485196": {
+   "xi": 31
+  },
+  "euro-2015-16-q337623": {
+   "xi": 31
+  },
+  "euro-2015-16-q1921": {
+   "xi": 31
+  },
+  "euro-2015-16-q1928": {
+   "xi": 31
+  },
+  "euro-2015-16-q251683": {
+   "xi": 31,
+   "assist": 53
+  },
+  "euro-2016-17-q66737676": {
+   "xi": 31
+  },
+  "euro-2016-17-q63180": {
+   "xi": 31
+  },
+  "euro-2016-17-q210453": {
+   "xi": 31
+  },
+  "euro-2016-17-q2896171": {
+   "xi": 31
+  },
+  "euro-2016-17-q6171506": {
+   "xi": 31
+  },
+  "euro-2016-17-q337623": {
+   "xi": 31
+  },
+  "euro-2016-17-q15521306": {
+   "xi": 31
+  },
+  "euro-2016-17-q13306": {
+   "xi": 31
+  },
+  "euro-2016-17-q21621995": {
+   "xi": 31
+  },
+  "euro-2017-18-q172720": {
+   "xi": 31
+  },
+  "euro-2017-18-q39230": {
+   "xi": 31
+  },
+  "euro-2017-18-q210453": {
+   "xi": 31
+  },
+  "euro-2017-18-q23884186": {
+   "xi": 31
+  },
+  "euro-2017-18-q337623": {
+   "xi": 31
+  },
+  "euro-2017-18-q329451": {
+   "xi": 31
+  },
+  "euro-2017-18-q14778629": {
+   "xi": 31
+  },
+  "euro-2017-18-q21621995": {
+   "xi": 31
+  },
+  "euro-2018-19-q23884186": {
+   "xi": 31
+  },
+  "euro-2018-19-q39230": {
+   "xi": 31
+  },
+  "euro-2018-19-q210453": {
+   "xi": 31
+  },
+  "euro-2018-19-q129175": {
+   "xi": 31
+  },
+  "euro-2018-19-q251683": {
+   "xi": 31
+  },
+  "euro-2018-19-q337623": {
+   "xi": 31
+  },
+  "euro-2018-19-q27671184": {
+   "xi": 31
+  },
+  "euro-2018-19-q142794": {
+   "xi": 31
+  },
+  "euro-2018-19-q20641306": {
+   "xi": 31
+  },
+  "euro-2020-21-q24451748": {
+   "xi": 31
+  },
+  "euro-2020-21-q39230": {
+   "xi": 31
+  },
+  "euro-2020-21-q18325379": {
+   "xi": 31
+  },
+  "euro-2020-21-q41932444": {
+   "xi": 31
+  },
+  "euro-2020-21-q2475780": {
+   "xi": 31
+  },
+  "euro-2020-21-q30089624": {
+   "xi": 31
+  },
+  "euro-2020-21-q46951844": {
+   "xi": 31
+  },
+  "euro-2020-21-q1894": {
+   "xi": 31
+  },
+  "euro-2021-22-q96396963": {
+   "xi": 31
+  },
+  "euro-2021-22-q56868118": {
+   "xi": 31
+  },
+  "euro-2021-22-q39230": {
+   "xi": 31
+  },
+  "euro-2021-22-q41932444": {
+   "xi": 31
+  },
+  "euro-2021-22-q376247": {
+   "xi": 31
+  },
+  "euro-2021-22-q46951844": {
+   "xi": 31
+  },
+  "euro-2021-22-q18635274": {
+   "xi": 31
+  },
+  "euro-2021-22-q27978968": {
+   "xi": 31
+  },
+  "euro-2021-22-q137128": {
+   "xi": 31
+  },
+  "euro-2022-23-q96396963": {
+   "xi": 31
+  },
+  "euro-2022-23-q28868192": {
+   "xi": 31
+  },
+  "euro-2022-23-q3196721": {
+   "xi": 31
+  },
+  "euro-2022-23-q26932598": {
+   "xi": 31
+  },
+  "euro-2022-23-q18635274": {
+   "xi": 31
+  },
+  "euro-2022-23-q18395205": {
+   "xi": 31
+  },
+  "euro-2022-23-q58465451": {
+   "xi": 31
+  },
+  "euro-2022-23-q56183407": {
+   "xi": 31
+  },
+  "euro-2022-23-q615": {
+   "xi": 31,
+   "assist": 60
+  },
+  "euro-2023-24-q108111737": {
+   "xi": 31
+  },
+  "euro-2023-24-q112039295": {
+   "xi": 31
+  },
+  "euro-2023-24-q39230": {
+   "xi": 31
+  },
+  "euro-2023-24-q26932598": {
+   "xi": 31
+  },
+  "euro-2023-24-q66818509": {
+   "xi": 31
+  },
+  "euro-2023-24-q21621804": {
+   "xi": 31
+  },
+  "euro-2023-24-q111280241": {
+   "xi": 31
+  },
+  "euro-2023-24-q44977": {
+   "xi": 31
+  },
+  "euro-2023-24-q20851003": {
+   "xi": 31,
+   "assist": 61
+  },
+  "euro-2024-25-q96396963": {
+   "xi": 31
+  },
+  "euro-2024-25-q87767569": {
+   "xi": 31
+  },
+  "euro-2024-25-q39230": {
+   "xi": 31
+  },
+  "euro-2024-25-q26932598": {
+   "xi": 31
+  },
+  "euro-2024-25-q66818509": {
+   "xi": 31
+  },
+  "euro-2024-25-q113551733": {
+   "xi": 31
+  },
+  "euro-2024-25-q64736321": {
+   "xi": 31,
+   "assist": 62
+  },
+  "euro-2024-25-q99670930": {
+   "xi": 31,
+   "assist": 62
+  },
+  "euro-2024-25-q112170256": {
+   "xi": 31
+  },
+  "euro-2025-26-q96396963": {
+   "xi": 31
+  },
+  "euro-2025-26-q26405823": {
+   "xi": 31
+  },
+  "euro-2025-26-q87767569": {
+   "xi": 31
+  },
+  "euro-2025-26-q26932598": {
+   "xi": 31
+  },
+  "euro-2025-26-q66818509": {
+   "xi": 31
+  },
+  "euro-2025-26-q15406583": {
+   "xi": 31
+  },
+  "euro-2025-26-q99296828": {
+   "xi": 31
+  },
+  "euro-2025-26-q27476": {
+   "xi": 31
+  },
+  "euro-2025-26-q61986758": {
+   "xi": 31
+  },
+  "euro-2010-11-p38708": {
+   "xi": 30
+  },
+  "euro-2010-11-p7487": {
+   "xi": 30
+  },
+  "euro-2010-11-p4057": {
+   "xi": 30
+  },
+  "euro-2010-11-p3892": {
+   "xi": 30
+  },
+  "euro-2010-11-p4065": {
+   "assist": 32
+  },
+  "euro-2012-13-q201825": {
+   "assist": 34
+  },
+  "euro-2013-14-q186478": {
+   "assist": 35
+  },
+  "euro-2013-14-q456365": {
+   "assist": 35
+  },
+  "euro-2014-15-q201825": {
+   "assist": 36
+  },
+  "euro-2015-16-q726848": {
+   "assist": 37
+  },
+  "euro-2016-17-q1354960": {
+   "assist": 38
+  },
+  "euro-2016-17-q54084": {
+   "assist": 38
+  },
+  "euro-2017-18-q248228": {
+   "assist": 39
+  },
+  "euro-2018-19-q54084": {
+   "assist": 40
+  },
+  "euro-2018-19-q965846": {
+   "assist": 40
+  },
+  "euro-2020-21-q7381020": {
+   "assist": 42
+  },
+  "euro-2021-22-q348407": {
+   "assist": 43
+  },
+  "euro-2024-25-q22279773": {
+   "assist": 46
+  },
+  "euro-2024-25-q59914100": {
+   "assist": 46
+  },
+  "euro-2010-11-p24634": {
+   "assist": 48
+  },
+  "euro-2016-17-q6911830": {
+   "assist": 54
+  },
+  "euro-2017-18-q376247": {
+   "assist": 55
+  },
+  "euro-2018-19-q3274491": {
+   "assist": 56
+  },
+  "euro-2019-20-q251683": {
+   "assist": 57
+  },
+  "euro-2020-21-q8072365": {
+   "assist": 58
+  },
+  "euro-2024-25-q23762797": {
+   "assist": 62
+  },
+  "euro-2025-26-q18938815": {
+   "assist": 63
+  },
+  "euro-2010-11-p1754": {
+   "assist": 64
+  },
+  "euro-2011-12-q1918": {
+   "assist": 65
+  },
+  "euro-2012-13-q1918": {
+   "assist": 66
+  },
+  "euro-2021-22-q43666": {
+   "assist": 73
+  }
+ }
+}

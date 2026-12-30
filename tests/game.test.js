@@ -414,7 +414,7 @@ test('2018-19 카드 활성화 전후 명단과 모든 포지션별 등급 추�
   assert.equal(prev.length,15680);
   assert.ok(prev.every((c,i)=>c===all[i]));
   for(const pos of ['','GK','DF','MF','FW']){
-    for(const [tier,roll] of [['S',0],['A',.05],['B',.2],['C',.6]]){
+    for(const [tier,roll] of [['SS',0],['S',.01],['A',.05],['B',.2],['C',.6]]){
       let i=0;
       const ids=packFor(all,()=>i++%2?.999999:roll,pos);
       for(const id of ids){
@@ -436,6 +436,7 @@ test('한국 선수 51장만 S급으로 올리고 이전 경기와 성장 원본
   assert.equal(korea.filter(c=>c.overall>=90).length,12);
   for(const card of catalog.cards){
     const prior=old.get(card.id);
+    if(card.ssBefore||card.gradeBefore){assert.deepEqual(prior.attributes,card.previousRatings?.attributes||(card.ssBefore||card.gradeBefore).attributes);continue;}
     if(card.scouting?.country!=='KR'){assert.equal(prior,card);continue;}
     assert.equal(current.get(card.id),card);
     assert.equal(card.tier,'S');
@@ -1022,11 +1023,11 @@ test('engine is repeatable and every goal and shot contributes to score and play
 });
 
 test('tier probabilities draw real positions and every duplicate converts into one ticket',()=>{
-  assert(packFor(data,()=>0,'GK').every(id=>cards.get(id).tier==='S' && cards.get(id).position==='GK'));
+  assert(packFor(data,()=>.01,'GK').every(id=>cards.get(id).tier==='S' && cards.get(id).position==='GK'));
   assert(packFor(data,()=>.03).every(id=>cards.get(id).tier==='A'));
   assert(packFor(data,()=>.15).every(id=>cards.get(id).tier==='B'));
-  assert(packFor(data,()=>.50).every(id=>cards.get(id).tier==='C'));
-  for(const [roll,tier] of [[.0099,'S'],[.01,'A'],[.1299,'A'],[.13,'B'],[.4899,'B'],[.49,'C']]){
+  assert(packFor(data,()=>.51).every(id=>cards.get(id).tier==='C'));
+  for(const [roll,tier] of [[.0005,'S'],[.0204,'S'],[.0205,'A'],[.1404,'A'],[.1405,'B'],[.5004,'B'],[.5005,'C']]){
     assert.ok(packFor(data,()=>roll).every(id=>cards.get(id).tier===tier));
   }
   const merged=new Map(catalog.cards.map(card=>[card.id,card]));
@@ -1034,9 +1035,9 @@ test('tier probabilities draw real positions and every duplicate converts into o
     assert.equal(p.tier,'S',p.id);
     assert.ok(p.scouting.trait,p.id);
   }
-  const next=randomFrom('catalog expansion pack distribution'), counts={S:0,A:0,B:0,C:0};
+  const next=randomFrom('catalog expansion pack distribution'), counts={SS:0,S:0,A:0,B:0,C:0};
   for(let i=0;i<50000;i++)for(const id of packFor(catalog.cards,next))counts[merged.get(id).tier]++;
-  for(const [tier,p] of [['S',.01],['A',.12],['B',.36],['C',.51]])assert.ok(Math.abs(counts[tier]/150000-p)<.004);
+  for(const [tier,p] of [['SS',.0005],['S',.02],['A',.12],['B',.36],['C',.4995]])assert.ok(Math.abs(counts[tier]/150000-p)<.004);
   assert.deepEqual(applyPack(['a'],['a','b','b']),{owned:['a','b'],duplicates:2});
 });
 

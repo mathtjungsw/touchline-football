@@ -32,7 +32,7 @@ export function validate(s){
   for(const c of s.cards){
     assert.ok(c.id.startsWith('euro-'+s.season+'-') && /[가-힣]/.test(c.nameKo)&&c.positions&&c.scouting.foot,c.id);
     assert.ok(ODDS.some(([t])=>t===c.tier)&&Object.values(c.attributes).every(v=>Number.isInteger(v)&&v>0&&v<=20),c.id);
-    if(c.country==='KR')assert.ok(c.tier==='S'&&c.overall>=85&&c.scouting.trait,c.id);
+    if(c.country==='KR')assert.ok(['S','SS'].includes(c.tier)&&c.overall>=85&&c.scouting.trait,c.id);
   }
 }
 export async function verifyAssets(year){

@@ -93,6 +93,7 @@ export async function transactFA(db,u,a,now=Date.now){
     const past=await data(doc(head(db,v),'versions',prev.version));
     check(past.owned.includes(k));
     const player={...s.player,remaining},owned=[...c.owned,k],players={...w.players,[k]:player};
+    delete player.ssPrice;delete player.ssAt;
     tx.update(path,{status:'sold',buyer:u,ended:stamp,remaining});
     tx.update(account,{balance:w.balance-s.amount,players});
     tx.update(club,tag('buy',a.id,{owned,faNote:{message:'FA 영입 · −'+s.amount+'P',at:stamp,card:k}}));

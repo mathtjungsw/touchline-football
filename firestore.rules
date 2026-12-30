@@ -136,7 +136,7 @@ service cloud.firestore {
     function checkedSaleLine(r,version,oldTiers,players,i) {
       let id = r.keys[i];
       let tier = version=='' ? oldTiers.get(id,'') : releaseTier(version,id);
-      let price = {'C':1,'B':3,'A':6,'S':12}.get(tier,0);
+      let price = {'C':1,'B':3,'A':6,'S':12,'SS':36}.get(tier,0);
       return price>0 && r.sold[i]=={'id':id,'price':price,'level':players.get(id,{}).get('level',0)} ? price : -1000000;
     }
     function validSaleAmount(r,players) {
@@ -956,7 +956,7 @@ service cloud.firestore {
         (buy?e.op=='buy' && !('contractWork' in old) && old.get('gameSeq',0)==faSeq(u) &&
           old.bids.get('1',{}).get('card','')!=k &&
           c.balance>=old.bids.get('1',{}).get('amount',0)+old.bids.get('2',{}).get('amount',0) &&
-          c.players[k].diff(s.player).affectedKeys().hasOnly(['remaining']) && c.players[k].remaining==s.remaining:
+          c.players[k].diff(s.player).affectedKeys().hasOnly(['remaining','ssAt','ssPrice']) && !('ssPrice' in c.players[k]) && !('ssAt' in c.players[k]) && c.players[k].remaining==s.remaining:
           u==s.seller && e.op=='sold' && !('contractWork' in old) && !(k in c.players));
     }
     function faSaleProof(u){
@@ -1165,7 +1165,7 @@ service cloud.firestore {
           let draws=cfg.get('randomUpgradeAt',0)>0 && r.outcome=='success';
           let data=draws?cardValidation(r.card):{};
           let tier=draws?data.tier:(release=='' ? get(/databases/$(db)/documents/system/cardTiers).data.cards.get(r.card,'') : releaseTier(release,r.card));
-          let limit={'C':2,'B':3,'A':4,'S':5}.get(tier,0);
+          let limit={'C':2,'B':3,'A':4,'S':5,'SS':5}.get(tier,0);
           let danger=r.failures+1==limit;
           let busy=exists(workshop(uid)) && r.card in get(workshop(uid)).data.slots;
           let now=clockMs();
@@ -1173,7 +1173,7 @@ service cloud.firestore {
               'skills','beforeOverall','afterOverall','gainFormat']) &&
             r.id==id && id.matches('[a-f0-9-]{36}') && r.committed==request.time && r.label=='선수 카드 강화 도전' &&
             r.at is int && r.at>=now-30000 && r.at<=now+5000 &&
-            r.level is int && r.level>=0 && r.level<5 && r.delta==-[12,20,30,45,65][r.level] &&
+            r.level is int && r.level>=0 && r.level<5 && r.delta==-[12,20,30,45,65][r.level]*(tier=='SS'?3:1) &&
             r.failures is int && r.failures>=0 && r.failures<limit && r.confirmed==danger &&
             (r.outcome=='success' || r.outcome==(danger ? 'destroyed' : 'failure')) &&
             r.card in get(club(uid)).data.owned && !busy &&
@@ -1192,13 +1192,18 @@ service cloud.firestore {
           let sums=get(/databases/$(db)/documents/renewalRates/$(base)).data.sums;
           return sums[end]-sums[r.start]==-r.delta && sums[end]-sums[end-1]==r.last;
         }
+        function ssPayment(p,r,end){
+          let sums=get(/databases/$(db)/documents/renewalRates/72).data.sums;
+          let discount=p.get('ssAt',-1)==r.start ? sums[r.start+1]-sums[r.start]-p.ssPrice : 0;
+          return sums[end]-sums[r.start]-discount==-r.delta && sums[end]-sums[end-1]==r.last;
+        }
         function scaledPayment(p,q,r,registry){
           let base=p.get('renewalBasePrice',0);
-          let first=base==0?renewalPrice(registry,r):base;
+          let first=registry.cards[r.card][1]==64?72:(base==0?renewalPrice(registry,r):base);
           let end=r.start+r.rounds;
           return r.pricing==2 && r.start==p.get('renewalCount',0) && q.renewalCount==end &&
             q.renewalBasePrice==first && q.lastRenewalPrice==r.last && r.last is int &&
-            (r.rounds==1 ? r.delta==-r.last && r.last==(base==0 ? first : int((p.lastRenewalPrice*6+2) / 5)) :
+            (first==72 ? ssPayment(p,r,end) : r.rounds==1 ? r.delta==-r.last && r.last==(base==0 ? first : int((p.lastRenewalPrice*6+2) / 5)) :
               exactBundle(string(first),r,end));
         }
         function validRenewalEntry(r){

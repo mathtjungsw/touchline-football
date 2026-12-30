@@ -60,7 +60,7 @@ export function collectionIndex(){
       const team=c.clubId||c.extraTeam,group=edition.season+'/'+team;
       const tier=c.tier||c.extraTier,korean=c.extraKorean||c.country==='KR'||c.scouting?.country==='KR';
       const row={id:c.id,season:edition.season,league:c.league,position:c.position,group,tier,
-        korea:!!korean,keeper:c.position==='GK',elite:tier==='S',team:names.get(team)||''};
+        korea:!!korean,keeper:c.position==='GK',elite:['SS','S'].includes(tier),team:names.get(team)||''};
       if(!teams.has(group))teams.set(group,{name:row.team,season:edition.season,league:c.league,total:0});
       teams.get(group).total++;
       for(const key in totals)totals[key]+=Number(row[key]);

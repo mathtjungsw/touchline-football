@@ -6,16 +6,17 @@ import {cardEnhancement,improveCard,upgradedAttributes} from './training.js';
 export const CONTRACT_START=30;
 export const CONTRACT_STEP=10;
 export const PACK_PRICE=40;
-export const SALE_PRICE={C:1,B:3,A:6,S:12};
-export const FAILURE_LIMIT={C:2,B:3,A:4,S:5};
+export const SALE_PRICE={C:1,B:3,A:6,S:12,SS:36};
+export const FAILURE_LIMIT={C:2,B:3,A:4,S:5,SS:5};
 export const UPGRADE_COST=[12,20,30,45,65];
+export const upgradePrice=(tier,level)=>UPGRADE_COST[level]*(tier==='SS'?3:1);
 export const UPGRADE_CHANCE=[85,65,45,25,10];
 export const UPGRADE_SKILLS=[3,4,5,6,7];
 export const SALE_LIMIT=6000;
 export const SALE_BATCH=100;
 export const MARKET_LENGTH=48*60*60*1000;
 export const starterCondition={remaining:CONTRACT_START,level:0,failures:0};
-const renewalBase={C:4,B:7,A:13,S:23};
+const renewalBase={C:4,B:7,A:13,S:23,SS:59};
 export const blankWallet=()=>({balance:0,bids:{},players:{},ledger:[]});
 export const condition=(wallet,id)=>wallet?.players?.[id] || starterCondition;
 export const heldPoints=wallet=>Object.values(wallet?.bids || {}).reduce((sum,bid)=>sum+bid.amount,0);
@@ -33,21 +34,25 @@ export function renewalSums(base){
   return sums;
 }
 export function contractQuote(base,state={},rounds=1){
-  const start=state.renewalCount??0,renewalBasePrice=start?state.renewalBasePrice:base;
+  const start=state.renewalCount??0,renewalBasePrice=base===72?72:start?state.renewalBasePrice:base;
   let last=state.lastRenewalPrice??0,amount=0;
   const prices=[];
   if(!Number.isSafeInteger(rounds)||rounds<1||!Number.isSafeInteger(start)||start<0||
     !Number.isSafeInteger(renewalBasePrice)||renewalBasePrice<4||
     (start>0&&(!Number.isSafeInteger(last)||last<4)))throw Error('계약 정보를 다시 확인해 주세요.');
+  const intro=base===72 && state.ssAt===start && state.ssPrice>0;
+  if(base===72 && start && state.renewalBasePrice!==72){last=72;for(let i=1;i<start;i++)last=nextPrice(last);}
   for(let i=0;i<rounds;i++){
     last=start+i?nextPrice(last):base;
-    amount+=last;
+    const paid=intro && !i?state.ssPrice:last;
+    amount+=paid;
     if(!Number.isSafeInteger(amount)||!Number.isSafeInteger(last*6+2))throw Error('연장 비용이 너무 큽니다. 횟수를 줄여 주세요.');
-    prices.push(last);
+    prices.push(paid);
   }
   return {amount,prices,next:nextPrice(last),terms:{renewalBasePrice,renewalCount:start+rounds,lastRenewalPrice:last}};
 }
 export function nextContractCost(card,state){
+  if(card.tier==="SS")return contractQuote(72,state).amount;
   return state?.renewalCount?nextPrice(state.lastRenewalPrice):contractCost(card);
 }
 
@@ -266,7 +271,7 @@ export function applyEconomyRequest({request,club,wallet,cards,deck,market,now,r
     const skills=before?chooseUpgradeSkills(before.attributes,id,UPGRADE_SKILLS[steppedUpgrade?state.level:0]):[];
     if(randomUpgrade && !skills.length)throw Error('모든 능력치가 상한에 도달했습니다.');
     const success=random()*100<UPGRADE_CHANCE[state.level];
-    charge(UPGRADE_COST[state.level],card.nameKo+' '+(state.level+1)+'강 도전');
+    charge(upgradePrice(card.tier,state.level),card.nameKo+' '+(state.level+1)+'강 도전');
     const updated={...state,level:state.level+Number(success),failures:state.failures+Number(!success)};
     if (updated.failures>=FAILURE_LIMIT[card.tier]) {
       delete wallet.players[key];

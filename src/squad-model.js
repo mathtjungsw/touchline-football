@@ -104,7 +104,7 @@ export function matchesSaleGrade(tier,group) {
   return tier===group;
 }
 export function bulkEligible(card,wallet,protectedCards,group='all') {
-  return card.tier!=='S'&&!protectedCards.has(card.id)&&!condition(wallet,card.id).level&&
+  return !['SS','S'].includes(card.tier)&&!protectedCards.has(card.id)&&!condition(wallet,card.id).level&&
     matchesSaleGrade(card.tier,group);
 }
 export function upgradeName(row) {

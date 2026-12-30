@@ -21,7 +21,7 @@ export function setCardAssetBase(base) {
 }
 
 function applyCardRelease(card) {
-  if(!card.legacyTier)return;
+  if(!card.legacyTier||card.ssBefore)return;
   card.tier=releaseActive?'S':card.legacyTier;
   card.scouting.trait=releaseActive?(card.sourceQid==='Q50603'?'two-hearts':'quick-support'):card.legacyTrait;
 }

@@ -1,3 +1,5 @@
+import awards from '../data/awards.json' with {type:'json'};
+import {promote,promoteGrades} from './ss.js';
 import {indexPeople} from './player-identity.js';
 import koreaRatings from '../data/korea-ratings.json' with {type:'json'};
 import original from '../data/players-2010-11.json' with {type:'json'};
@@ -28,7 +30,7 @@ export const catalogRelease='cards-2017-18';
 const feet=new Map();
 for (const season of allCardSeasons) {
   for (const card of season.cards) {
-    if (!card.nameKo) continue;
+    if (!card.nameKo || card.ssBefore) continue;
     if(positions[card.id])card.positions=positions[card.id];
     card.scouting={...scouting[card.id],...card.scouting};
     if(card.sourceQid&&card.scouting.foot)feet.set(card.sourceQid,card.scouting.foot);
@@ -52,7 +54,9 @@ for (const season of allCardSeasons) {
       card.scouting.trait=card.sourceQid==='Q50603' ? 'two-hearts' : 'quick-support';
     }
     else if (card.tier!=='S') delete card.scouting.trait;
+    promote(card,awards.cards[card.id],original.overallProfileWeights[card.profile]||original.overallWeights[card.position]);
   }
+  promoteGrades(season,original);
 }
 export const cardSeason=card=>card.season || card.id.slice(card.id.indexOf('-')+1,card.id.indexOf('-')+8) || originalSeason;
 export const dataset={...original,

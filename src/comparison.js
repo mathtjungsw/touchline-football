@@ -70,7 +70,7 @@ export function compareView(ctx){
  const owned=id=>state.club?.owned.includes(id);
  function choose(i){
    ++seq;dialog.scrollTop=0;
-   host.innerHTML='<p>'+(i===1&&initial?e((external?.card||cards.get(ids[0]))?.nameKo)+' · ':'')+'비교할 선수 선택</p><div class="cmp-search"><input type="search" placeholder="선수 이름 검색" aria-label="선수 이름"><select aria-label="포지션"><option value="">전체 위치</option>'+options+'</select><select aria-label="티어"><option value="">티어 전체</option>'+['S','A','B','C'].map(t=>'<option>'+t+'</option>').join('')+'</select><label><input type="checkbox"> 주전만</label>'+button('reset','초기화')+button('return','돌아가기')+'</div><div class="cmp-list"></div>';
+   host.innerHTML='<p>'+(i===1&&initial?e((external?.card||cards.get(ids[0]))?.nameKo)+' · ':'')+'비교할 선수 선택</p><div class="cmp-search"><input type="search" placeholder="선수 이름 검색" aria-label="선수 이름"><select aria-label="포지션"><option value="">전체 위치</option>'+options+'</select><select aria-label="티어"><option value="">티어 전체</option>'+['SS','S','A','B','C'].map(t=>'<option>'+t+'</option>').join('')+'</select><label><input type="checkbox"> 주전만</label>'+button('reset','초기화')+button('return','돌아가기')+'</div><div class="cmp-list"></div>';
    const [name,pos,tier,only]=host.querySelectorAll('input,select');
    function list(){
      const found=state.club.owned.filter(id=>id!==ids[1-i]).map(id=>cards.get(id)).filter(c=>c&&c.nameKo.includes(name.value.trim())&&

@@ -36,6 +36,12 @@ export function calendar(deck,first,count,random,prior=[]){
       if(!pool.has(key))pool.set(key,[]);
       pool.get(key).push(c);
     }
+    // Promotions can leave fewer than three distinct S players at a position.
+    if(!groups.some(g=>g.size)){
+      const ranked=[...candidates].sort((a,b)=>recent.lastIndexOf(faPerson(a))-recent.lastIndexOf(faPerson(b)));
+      const fallback=ranked[0];
+      if(fallback)groups[0].set(faPerson(fallback),[fallback]);
+    }
     const weights=groups.map((g,i)=>g.size?[60,30,10][i]:0);
     const total=weights.reduce((a,b)=>a+b);
     if(!total)throw Error('경매 후보 부족');

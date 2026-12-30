@@ -424,6 +424,9 @@ function risk(field,state,actor,recipient,point,random) {
   }
   if(field.lines?.[side].link && depth(side,point)>depth(side,state.ball))
     chance+=(1-chance)*(actor.fit<.95?.032:.064);
+  if(actor.trait==='assist' && depth(side,point)-depth(side,state.ball)>.15 ||
+     actor.trait==='control' && Math.abs(depth(side,state.ball)-.5)<.2 && relative<.14)
+    chance=Math.max(0,chance-.015);
   return relative<.21 && random()<chance ? {target:defender.index,point:foot(defender.side,moveToward(field,defender,state.players[nearby],midpoint,18,state.at))} : null;
 }
 
@@ -472,7 +475,7 @@ function nextAction(field,state,at,random,allowShot) {
   const pressCost=field.transitions&&field.instructions[1-side].transition==='즉시 압박'?
     clamp(pressing.load*.005,0,.16):0;
   if (pressure<.13 && (canPress||closing) && actor.pos!=='GK' &&
-      random()<recovery*(1-pressCost)*clamp(.17+effective(pressing,'tackling')*.014-effective(actor,'ballControl')*.011-pressure*.7+duel,.03,.4)) {
+      random()<recovery*(1-pressCost)*clamp(.17+effective(pressing,'tackling')*.014-effective(actor,'ballControl')*.011-pressure*.7+duel-(actor.trait==='carry'?.015:0),.03,.4)) {
     const recovered=moveToward(field,pressing,state.players[pressing.index],state.ball,seconds,at);
     return {at,kind:'tackle',actor:actor.index,target:pressing.index,point:foot(pressing.side,recovered)};
   }
@@ -491,6 +494,11 @@ function nextAction(field,state,at,random,allowShot) {
       const burst=breakaway&&coaching.mentality.run<0?effective(actor,'acceleration')*.0008:0;
       goalChance=clamp(goalChance+.012-block*.060+cover*.012+(open?.033:0)+burst,.04,.43);
     }
+    const late=actor.trait==='late' && at>=4500 && [0,1].includes(field.goals[1-side]-field.goals[side]);
+    const boost=late || actor.trait==='boot' && d>=.84 && Math.abs(state.ball[1]-.5)<.3;
+    const stop=keeper.trait==='keeper' && pressure>.13 && d>.8 ? .015 :
+      pressing.trait==='wall' && pressure<.09 ? .01 : 0;
+    if(boost||stop)goalChance=clamp(goalChance+(boost?.01:0)-stop,.01,.46);
     if(exposed)goalChance+=(1-recovery)*(1-goalChance);
     const attempt=random();
     let kind=attempt<goalChance ? 'goal' : attempt<goalChance+.47 ? 'save' : 'wide';
@@ -612,6 +620,7 @@ export function simulateTactical(fixture,lineups,formations,cards,random,engine,
   const plays=[];
   const events=[];
   const goals=[0,0], shots=[0,0];
+  field.goals=goals;
   let homeTime=0;
   while (state.at<end) {
     if(restart && state.at===halfEnd)state=initial(field,restart,1);

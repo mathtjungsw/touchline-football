@@ -28,7 +28,8 @@ test('기념 5팩 개봉 및 12장 자동판매 단일 정산',async()=>{
       put('matchBooks/u',{seq:1,sid:'s1',mid:'m'});
       put('matchBooks/u/games/1',{seq:1,sid:'s1',mid:'m',ready:kickoff+120000,kickoff,contractIds:owned,used:owned.slice(0,11)});
       put(path,{quantity:15,opened:0,remaining:15,pending:false,prepared:15});
-      const fresh=[...cards.keys()].slice(100,145);
+      const candidates=dataset.cards.slice(150);
+      const fresh=['B','C','A'].flatMap(t=>candidates.filter(c=>c.tier===t).slice(0,t==='A'?33:6).map(c=>c.id));
       for(let i=0;i<15;i++)put(path+'/packs/'+i,{index:i,cards:fresh.slice(3*i,3*i+3),B:i<2?fresh.slice(3*i,3*i+3):[],C:i>=2&&i<4?fresh.slice(3*i,3*i+3):[]});
       put('economyRequests/u',{id,kind:'sell',keys:sale,status:'pending',route:'direct',processed:0,awarded:0,receipt:''});
       put('cardRegistries/'+catalogRelease+'/seasons/'+cardSeason(cards.get(sale[0])),{cards:Object.fromEntries(sale.map(k=>[k,cards.get(k).tier]))});
