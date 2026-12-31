@@ -46,7 +46,7 @@ main 푸시 후 Pages 워크플로 성공과 https://mathtjungsw.github.io/touch
 1. GitHub 앱에서 이 저장소의 읽기와 작업 브랜치 쓰기, 필요 시 PR·Actions 권한을 준다. 운영 배포는 Pages의 기존 GitHub 토큰 및 환경을 사용한다. 인증을 개인 토큰으로 코드에 넣지 않는다.
 2. 운영 명령에만 대상 프로젝트용 Google Application Default Credentials(ADC)가 필요하다. 가능하면 단기 Workload Identity Federation을 사용한다. 별도 보안 저장소에서 마운트한 파일 경로만 GOOGLE_APPLICATION_CREDENTIALS에 설정한다. 설정 단계 전용 비밀이 실행 단계까지 유지된다고 가정하지 않는다. 읽기·데이터 쓰기·Firebase Auth 관리·규칙 배포는 작업에 따라 최소 권한을 구분한다. 브라우저 Firebase 설정은 기존 공개 SDK 식별자이고 관리자 자격 증명이 아니다.
 3. 기존 season-rollover.yml은 GitHub OIDC를 통해 경매·시즌 정산을 처리한다. 새 저장소로 복제할 때 연결을 자동으로 복사하지 않는다. 관리자 Google 계정의 touchlineAdmin 클레임, 인증 허용 도메인, 초대 코드 및 운영 백업은 Git 밖에서 관리한다. Google ADC 파일, Firebase CLI 로그인 캐시, 서비스 계정, 실제 DB 덤프, 사용자 UID와 쿠키는 커밋하지 않는다.
-4. 12월 31일 공개 완료는 2024–25까지다. 다음 목표는 2025–26 한 시즌이다. 기존 데스크톱 예약은 Git 복제로 이전되지 않는다. 승인된 클라우드 작업에서 한국 시각 16시 30~54분에 npm run build 성공 후 node tools/run-series.mjs --release 한 번만 실행한다. --check도 운영 조회 권한이 필요하다. 기존 GitHub Actions의 series_check는 수동 조회만 한다. 일일 한도 초과 시 당일 중단, 다음 날 재확인. finished와 전체 지급 검증 후 예약을 종료한다. 시즌별 30팩은 스크립트가 공지와 함께 처리하므로 수동으로 다시 지급하지 않는다.
+4. 12월 31일 공개 완료는 2024–25까지다. 다음 목표는 2025–26 한 시즌이다. PC 예약은 중지됐고 자동 대체 예약은 없다. 사용자가 요청한 클라우드 수동 실행만 허용한다. 승인된 클라우드 작업에서 한국 시각 16시 30~54분에 npm run build 성공 후 node tools/run-series.mjs --release 한 번만 실행한다. --check도 운영 조회 권한이 필요하다. 기존 GitHub Actions의 series_check는 수동 조회만 한다. 일일 한도 초과 시 당일 중단, 다음 날 재확인. finished와 전체 지급 검증 후에는 재실행하지 않는다. 시즌별 30팩은 스크립트가 공지와 함께 처리하므로 수동으로 다시 지급하지 않는다.
 
 ## 남은 확인 항목
 
