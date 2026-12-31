@@ -152,7 +152,7 @@ service cloud.firestore {
       let held = old.bids.get('1',{}).get('amount',0)+old.bids.get('2',{}).get('amount',0);
       let keys = r.keys;
       let previous = old.ledger.size()<=19 ? old.ledger : old.ledger[0:19];
-      return r.committed==request.time && c.keys().hasOnly(['balance','bids','players','ledger','gameSeq','paidGameSeq']) && c.get('gameSeq',0)==old.get('gameSeq',0) && c.get('paidGameSeq',0)==old.get('paidGameSeq',0) &&
+      return r.committed==request.time && c.diff(old).affectedKeys().hasOnly(['balance','players','ledger']) &&
         c.balance==old.balance+r.delta && c.bids==old.bids && r.available==c.balance-held &&
         c.players.diff(old.players).affectedKeys().hasOnly(keys) &&
         c.players.keys().toSet()==old.players.keys().toSet().difference(keys.toSet()) &&

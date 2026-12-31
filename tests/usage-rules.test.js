@@ -51,7 +51,10 @@ test('계약 100명, 선물 15팩, 판매 60장 정상 경로의 직접 조회�
     const profile=(await getDoc(doc(db,'clubs/u'))).data();
     assert.equal(profile.tickets,1);
     assert.equal(profile.owned.length,145);
-    const result=await settleDirectSale(db,{uid:'u',requestId:id,seasonId:'s1',cards,clock:Date.now,deviceGames:true});
+    const year26={renew:2,reset:2,lotto:[100]};
+    await env.withSecurityRulesDisabled(ctx=>updateDoc(doc(ctx.firestore(),'wallets/u'),{year26}));
+    const resume=()=>settleDirectSale(db,{uid:'u',requestId:id,seasonId:'s1',cards,clock:Date.now,deviceGames:true});
+    const result=await resume();
     assert.equal(result.processed,60);
     assert.equal((await getDoc(doc(db,'clubs/u'))).data().owned.length,85);
     const stats=usageReport();
@@ -59,5 +62,10 @@ test('계약 100명, 선물 15팩, 판매 60장 정상 경로의 직접 조회�
     assert.equal(stats['contracts-and-rewards'].reads,3);
     assert.equal(stats['gift-packs'].reads,18);
     assert.equal(stats['direct-sales'].reads,24);
+    const after=(await getDoc(doc(db,'wallets/u'))).data();
+    assert.deepEqual(after.year26,year26);
+    await assertFails(updateDoc(doc(db,'wallets/u'),{'year26.renew':99}));
+    assert.equal((await resume()).status,'complete');
+    assert.deepEqual((await getDoc(doc(db,'wallets/u'))).data(),after);
   }finally{await env.cleanup();}
 });
