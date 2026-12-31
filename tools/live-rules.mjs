@@ -48,9 +48,17 @@ cut('      allow create: if own(request.resource.data.uid) && contractsEnabled()
 cut('      function renew(old,c)', '      function applyName(c)');
 rules=rules.replace('(renew(resource.data,request.resource.data) || lineupHead(request.resource.data))','lineupHead(request.resource.data)');
 // Compact private function symbols only. Leave field names, paths and methods intact.
-const names=new Map();
+const names=new Map(),used=new Set(rules.match(/\b[A-Z]{2}\b/g));
+let index=0;
 for(const [,name] of rules.matchAll(/function (\w{5,})\(/g)){
-  if(!names.has(name))names.set(name,'z'+names.size);
+  if(names.has(name))continue;
+  let symbol;
+  do{
+    if(index>=676)throw Error('rule symbol limit');
+    symbol=String.fromCharCode(65+Math.floor(index/26),65+index%26);
+    index++;
+  }while(used.has(symbol));
+  names.set(name,symbol);
 }
 rules=rules.replace(/(?<![.\w])\w+(?=\()/g,name=>names.get(name)||name);
 fs.writeFileSync('firestore.live.rules',rules);

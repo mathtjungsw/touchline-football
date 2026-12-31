@@ -1527,11 +1527,11 @@ function renderYearGifts(){
   el.innerHTML='<small>GOODBYE 2026　✦　HELLO 2027</small><h2>연말 선물함</h2>'+
     Object.entries(yearNames).map(([kind,title])=>{
       const count=kind==='lotto'?g.lotto.length:g[kind];
-      const hint={renew:'무료 30경기 연장 · 유료 횟수 유지',reset:'누적 실패만 0회로 초기화',lotto:'한 장당 10~1,000P · 균등 확률'}[kind];
+      const hint={renew:'무료 30경기 연장 · 유료 횟수 유지',reset:'누적 실패만 0회로 초기화',lotto:'한 장당 10~1,000P'}[kind];
       return '<div><span><b>'+title+' · '+count+'장</b><small>'+hint+'</small></span>'+
         '<button type="button" class="tl-btn" data-action="year-open" data-kind="'+kind+'" data-count="'+count+'" '+
         (!count||openingPack?'disabled':'')+'>'+(count?(kind==='lotto'?'긁기':'선수 선택'):'사용 완료')+'</button></div>';
-    }).join('');
+    }).join('')+'<details><summary>복권 당첨 확률</summary><p>10~99P · 60%<br>100~199P · 25%<br>200~399P · 10%<br>400~799P · 4%<br>800~1,000P · 1%</p></details>';
 }
 async function yearOpen(kind,count){
   const uid=store.uid;
