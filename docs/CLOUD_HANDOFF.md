@@ -24,7 +24,7 @@ npm run dev -- --strictPort
 
 data/players-*.json 16개 시즌(2010–11~2025–26), 총 31,240장이 빌드 기준이다. 시즌별 5개 리그, 팀당 20장, 2023–24부터 리그앙 18팀이다. data/awards.json, positions-v2.json, scouting.json, korea-ratings.json과 tools의 보정·팀 명단 파일을 같이 보존한다. 새 시즌을 추가하면 catalog, 빌드, 시즌 검증, 이 문서의 수량을 함께 변경한다. 초상화는 출처별 URL과 브라우저 캐시를 사용한다. 외부 사이트 장애 시 사진이 없어도 기본 이미지로 플레이할 수 있어야 한다.
 
-Python 3.12 환경에서 python -m pip install -r requirements.txt 를 실행한다. data/PLAYER_CARDS_*.md 및 POSITIONS_V2.md에 자료별 출처가 있다. tools/import-history.py, import-following-season.py, import-card-expansion.py --series, build-positions.py 순으로 필요한 범위만 작업한다. 과거 원천 DB인 European Soccer Database database.sqlite와 Transfermarkt CSV 4종은 원배포처 이용 조건에 따라 별도로 준비한다. 원본을 수정하지 말고 별도 복제본으로 작업한다. 배포에 쓰는 JSON은 외부 원본이 없어도 빌드된다. OpenFootballBase 1.60.1과 수상 기록 재생성 보조 자료는 비공개 인수인계본에 보관한다. 미확인·자동 음역은 실제 기록과 구별한다.
+Python 3.12 환경에서 먼저 python -m pip install six==1.17.0 setuptools==80.9.0 wheel 을 실행한 뒤 python -m pip install --no-build-isolation -r requirements.txt 로 설치한다. hangulize가 빌드 시 six를 임포트하기 때문이다. data/PLAYER_CARDS_*.md 및 POSITIONS_V2.md에 자료별 출처가 있다. tools/import-history.py, import-following-season.py, import-card-expansion.py --series, build-positions.py 순으로 필요한 범위만 작업한다. 과거 원천 DB인 European Soccer Database database.sqlite와 Transfermarkt CSV 4종은 원배포처 이용 조건에 따라 별도로 준비한다. 원본을 수정하지 말고 별도 복제본으로 작업한다. 배포에 쓰는 JSON은 외부 원본이 없어도 빌드된다. OpenFootballBase 1.60.1과 수상 기록 재생성 보조 자료는 비공개 인수인계본에 보관한다. 미확인·자동 음역은 실제 기록과 구별한다.
 
 ## 테스트와 배포
 

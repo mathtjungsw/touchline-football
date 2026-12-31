@@ -1,3 +1,4 @@
+# First install six==1.17.0 setuptools==80.9.0 wheel, then use --no-build-isolation.
 # Offline game builds use npm only. Python 3.12 for data and browser tools.
 duckdb==2.0.1
 hangulize==0.0.9
