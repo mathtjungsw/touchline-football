@@ -1,3 +1,4 @@
+import {playoffField} from './league.js';
 import {matchState} from './game.js';
 import {playerLeaders} from './player-leaders.js';
 
@@ -18,7 +19,7 @@ export function rankedSeason(season,first){
 }
 
 export function rankedPlacements(season,stage,first,now){
-  const seeds=season?.seeds || [];
+  const seeds=season?.seeds ? (stage==='playoff'?playoffField(season):season.seeds) : [];
   if(!rankedSeason(season,first) || seeds.length<2 || season.phase==='regular' || !season.regularEnd || season.regularEnd>now)return [];
   let order=seeds;
   if(stage==='playoff'){

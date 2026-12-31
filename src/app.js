@@ -19,8 +19,8 @@ import {resetShape} from './game.js';
 import {shapeName,shapeInfo,adjacentCell,gridSlot,gridRoles,cellCode,upgradeGrid,PRESETS} from './grid.js';
 import {cellName,cellSlot,FORMATIONS,legalCells,LEGACY_FORMATIONS,lineupSlots,moveLineupSlot,rolesAt} from './formation.js';
 import {roundName,competitionBadge} from './fixture-label.js';
-import {cupView,gateText,groundView} from './circuit-view.js';
-import {bracketRounds,HOME_AWAY_LIMIT,nextSeasonOpening,playoffName,seasonTitleWinners} from './league.js';
+import {tournamentTree,cupView,gateText,groundView} from './circuit-view.js';
+import {playoffField,bracketRounds,HOME_AWAY_LIMIT,nextSeasonOpening,playoffName,seasonTitleWinners} from './league.js';
 import {createLocalStore, packOptions} from './local.js';
 import {createOnlineStore, onlineEnabled} from './online.js';
 import {headToHead,recentTeamResults,seedOutlook,teamMatchResult} from './matchday.js';
@@ -1702,10 +1702,10 @@ const rankedRewardText=({rankPacks,growthPacks})=>'순위 팩 '+rankPacks+'개'+
 function renderPlayoffs(season,results,now) {
   const panel = q('#tl-playoffs');
   if (!season?.seeds?.length) {
-    panel.innerHTML='<p class="tl-empty tl-quiet">정규 시즌의 모든 경기를 정산하면 대진표가 확정됩니다.</p>';
+    panel.innerHTML='<p class="tl-empty tl-quiet">'+(season?.number>=15?'정규시즌 상위 5팀만 진출합니다. ':'')+'정규 시즌의 모든 경기를 정산하면 대진표가 확정됩니다.</p>';
     return;
   }
-  const rounds = bracketRounds(season.seeds,
+  const rounds = bracketRounds(playoffField(season),
     Object.fromEntries(Object.entries(results).filter(([,result])=>broadcastStart(result,result)+LIVE_MS<=now)));
   const level = state.bracketLevel || season.playoff;
   const selected = rounds.find(round=>round.level===level) || rounds[0];
@@ -1744,14 +1744,7 @@ function renderPlayoffs(season,results,now) {
       (round===selected)+'">'+playoffName[round.level]+'</button>').join('')+'</div><div class="tl-bracket">'+
       selected.games.map((game,i)=>matchCard(game,selected,i)).join('')+'</div>';
   } else {
-    panel.innerHTML=controls+'<div class="tl-tree-scroll" tabindex="0" role="region" aria-label="플레이오프 전체 대진표"><div class="tl-tree" style="--columns:'+
-      rounds.length+';--rows:'+rounds[0].games.length+'">'+rounds.map((round,column)=>{
-        const span=2**column;
-        return '<h3 style="grid-column:'+(column+1)+'">'+playoffName[round.level]+'</h3>'+
-          round.games.map((game,i)=>'<div class="tl-tree-cell'+(column?' tl-tree-from':'')+(round.level>2?' tl-tree-to':'')+
-            (i%2?' tl-tree-lower':'')+'" style="grid-column:'+(column+1)+';grid-row:'+(2+i*span)+' / span '+span+'">'+
-            (round.level>2?'<span class="tl-tree-stem" aria-hidden="true"></span>':'')+matchCard(game,round,i)+'</div>').join('');
-      }).join('')+'</div></div>';
+    panel.innerHTML=controls+tournamentTree(rounds,'플레이오프',round=>playoffName[round.level],matchCard);
     panel.querySelector('.tl-tree-scroll').scrollLeft=rememberedScroll;
   }
 }
@@ -1839,7 +1832,12 @@ function renderLeague() {
   q('[data-action=cup]').hidden=!season?.circuit;
   q('[data-action=cup]').setAttribute('aria-pressed',String(showCup));
   q('#tl-cup').hidden=!showCup;
-  if(showCup)q('#tl-cup').innerHTML=cupView(season,store.uid,results,now,id=>escape(teamName(season,id)),dateTime);
+  if(showCup){
+    const panel=q('#tl-cup'),left=panel.querySelector('.tl-tree-scroll')?.scrollLeft||0;
+    panel.innerHTML=cupView(season,store.uid,results,now,id=>escape(teamName(season,id)),dateTime);
+    const tree=panel.querySelector('.tl-tree-scroll');
+    if(tree)tree.scrollLeft=left;
+  }
   const showPlayoffs = hasPlayoffs && state.leagueTab==='playoffs';
   const showLeaders = !!season && state.leagueTab==='leaders';
   const opensAt=archived ? null : nextSeasonOpening(season,results.p2m1);
@@ -1885,7 +1883,7 @@ function renderLeague() {
   const rows=standings(season,results,now);
   const ranks=confirmedRanks(season,rows,results,now);
   const placements=new Map(rankedPlacements(season,'regular',state.rankedPacksFrom,now).map(row=>[row.id,row]));
-  q('#tl-seed-outlook').textContent=season.format>=2?(season.seeds?.length?'정규 순위 확정 · 플레이오프 탭에서 대진을 확인하세요.':seedOutlook(rows,store.uid)):'';
+  q('#tl-seed-outlook').textContent=season.format>=2?(season.seeds?.length?'정규 순위 확정 · 플레이오프 탭에서 대진을 확인하세요.':seedOutlook(rows,store.uid,season)):'';
   const winners=(archived ? seasonTitleWinners(season,results,now) : currentWinners).map(id=>teamName(season,id));
   q('#tl-champions').hidden=!finished || (!winners.length && !season.earlyClose);
   if (finished) q('#tl-champions').textContent=season.earlyClose ? '시즌 조기 종료 · 마감 당시 순위' :

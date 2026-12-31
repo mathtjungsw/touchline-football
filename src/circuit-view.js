@@ -2,28 +2,43 @@ import {caps,costs,cupSlots,fans,field,prizes,rounds,stage,ticket,attendance} fr
 import {nextOnlineSlot} from './league.js';
 import {spendable} from './economy.js';
 
+export function tournamentTree(rounds,label,heading,matchCard){
+    return '<div class="tl-tree-scroll" tabindex="0" role="region" aria-label="'+label+' 전체 대진표"><div class="tl-tree" style="--columns:'+
+      rounds.length+';--rows:'+rounds[0].games.length+'">'+rounds.map((round,column)=>{
+        const span=2**column;
+        return '<h3 style="grid-column:'+(column+1)+'">'+heading(round,column)+'</h3>'+
+          round.games.map((game,i)=>'<div class="tl-tree-cell'+(column?' tl-tree-from':'')+(round.level>2?' tl-tree-to':'')+
+            (i%2?' tl-tree-lower':'')+'" style="grid-column:'+(column+1)+';grid-row:'+(2+i*span)+' / span '+span+'">'+
+            (round.level>2?'<span class="tl-tree-stem" aria-hidden="true"></span>':'')+matchCard(game,round,i)+'</div>').join('');
+      }).join('')+'</div></div>';
+}
+
 export function cupView(s,uid,results,now,name,date){
   const slots=cupSlots(field(s).length);
   if(!slots.length)return '두 구단이 모이면 추첨합니다.';
-  const out=rounds(s,now).map((r,i)=>{
+  const out=tournamentTree(rounds(s,now),'터치라인 컵',(r,i)=>{
     let kick=s.fixtures.find(f=>f.cup&&f.playoff===r.level)?.kickoff;
     if(!kick){
       kick=s.fixtures.find(f=>f.round===1&&!f.playoff)?.kickoff||s.firstKickoff;
       for(let j=0;j<slots[i]+i;j++)kick=nextOnlineSlot(kick);
     }
-    return '<section><h3>'+stage(r.level)+' · '+date(kick)+'</h3>'+r.games.map((g,k)=>{
-      const team=(id,n)=>id?name(id):stage(r.level*2)+' '+(2*k+1+n)+'경기 승자';
-      const own=[g.home,g.away].includes(uid),m=results[g.id];
-      const label=g.bye?name(g.winner)+' · 부전승':team(g.home,0)+' — '+team(g.away,1);
-      const score=g.winner&&m&&!g.bye?m.homeGoals+' : '+m.awayGoals+(m.kicks?' · 승부차기 '+m.kicks.join(' : '):''):'';
-      const f=s.byMatch[g.id];
-      return '<div class="tl-cup-row '+(own?'tl-own':'')+'"><b>'+(k+1)+'. '+label+'</b>'+
-        (f&&f.kickoff<=now?'<button class="tl-btn" data-action="watch" data-id="'+g.id+'">'+(score?score+' ›':'관전')+'</button>':'')+
-        (g.winner&&!g.bye?'<small>'+(r.level===2?'🏆 우승 ':'진출 ')+name(g.winner)+'</small>':'')+'</div>';
-    }).join('')+'</section>';
-  }).join('');
+    return stage(r.level)+'<br><small class="tl-quiet">'+date(kick)+'</small>';
+  },(g,r,k)=>{
+    const f=s.byMatch[g.id],m=results[g.id],done=g.winner&&m&&!g.bye;
+    const side=(id,n)=>{
+      const team=id?name(id):stage(r.level*2)+' '+(2*k+1+n)+'경기 승자';
+      const score=done?(n?m.awayGoals:m.homeGoals):'';
+      return '<div class="tl-cup-side'+(id&&id===g.winner?' tl-won':'')+'"><strong>'+team+'</strong><b>'+score+'</b></div>';
+    };
+    return '<article class="tl-bracket-game'+([g.home,g.away].includes(uid)?' tl-own':'')+'"><small class="tl-quiet">'+
+      stage(r.level)+' '+(k+1)+'경기'+(g.bye?' · 부전승':'')+'</small>'+
+      (g.bye?side(g.winner,0):side(g.home,0)+side(g.away,1))+
+      (done&&m.kicks?'<small>승부차기 '+m.kicks.join(' : ')+'</small>':'')+
+      (r.level===2&&g.winner?'<strong class="tl-status">🏆 '+name(g.winner)+' 우승</strong>':'')+
+      (f&&f.kickoff<=now&&!g.bye?'<button class="tl-btn" data-action="watch" data-id="'+g.id+'">'+(done?'다시 보기':'관전')+'</button>':'')+'</article>';
+  });
   return '<h2>터치라인 컵</h2><p class="tl-quiet">'+(field(s).includes(uid)?'내 대진은 강조 표시됩니다.':'다음 시즌부터 참가합니다.')+
-    ' 왼쪽이 홈팀입니다. 단판 무승부는 승부차기로 결정하며 계약은 차감하지 않습니다.</p>'+
+    ' 옆으로 밀어 결승까지 확인하세요. 위쪽이 홈팀입니다. 단판 무승부는 승부차기로 결정하며 계약은 차감하지 않습니다.</p>'+
     '<p>우승 25P · 준우승 15P · 4강 탈락 10P · 8강 및 예선 탈락 5P</p>'+out;
 }
 

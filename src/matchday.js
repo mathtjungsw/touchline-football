@@ -1,7 +1,7 @@
 import {matchState} from './game.js';
 import {matchTimeline} from './match-time.js';
 import {tacticalActions} from './tactical.js';
-import {bracketRounds} from './league.js';
+import {bracketRounds,playoffField} from './league.js';
 
 export function teamMatchResult(fixture,result,uid) {
   const home=fixture.home===uid;
@@ -30,10 +30,12 @@ export function headToHead(season,results,uid,opponent,now){
   return record;
 }
 
-export function seedOutlook(rows,uid){
+export function seedOutlook(rows,uid,season={}){
   const index=rows.findIndex(row=>row.id===uid);
   if(index<0 || rows.length<2 || rows.length>10)return '';
-  const pair=bracketRounds(rows.map(r=>r.id),{})[0].games.find(g=>g.home===uid || g.away===uid);
+  const field=playoffField(season,rows.map(r=>r.id));
+  if(index>=field.length)return '현재 '+(index+1)+'위 · 플레이오프 진출권 밖 · 5위와 승점 '+(rows[4].pts-rows[index].pts)+'점 차';
+  const pair=bracketRounds(field,{})[0].games.find(g=>g.home===uid || g.away===uid);
   const other=rows.find(r=>r.id===(pair.home===uid?pair.away:pair.home));
   const gap=index?rows[index-1].pts-rows[index].pts:null;
   return ['현재 '+(index+1)+'번 시드',gap===null?'리그 선두':gap?'바로 위 순위까지 승점 '+gap:'바로 위 구단과 승점 동률',

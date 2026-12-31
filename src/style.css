@@ -980,3 +980,8 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 .tl-highlights section,#touchline .tl-pack-slot .tl-player-card[data-tier="SS"]{animation:tl-award-pan .68s ease-out}
 @keyframes tl-award-pan{0%{filter:brightness(2.6);transform:scale(.91)}65%{box-shadow:0 0 20px currentColor}100%{filter:brightness(1);transform:scale(1)}}
 }
+
+#touchline .tl-cup-side{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:5px 0;overflow-wrap:anywhere}
+#touchline .tl-cup-side+.tl-cup-side{border-top:1px solid #ffffff21}
+#touchline #tl-cup .tl-own{border:1px solid #bbf783;background:#203828}
+#touchline .tl-cup-side.tl-won{color:#bbf783}

@@ -666,12 +666,12 @@ service cloud.firestore {
       let semis=gameClubs(s,'p4m1').concat(gameClubs(s,'p4m2'));
       let quarters=gameClubs(s,'p8m1').concat(gameClubs(s,'p8m2')).concat(gameClubs(s,'p8m3')).concat(gameClubs(s,'p8m4'));
       let earlier=s.seeds.removeAll(finalists.concat(semis));
-      return [s.champion].concat(finalists.removeAll([s.champion])).concat(s.seeds.removeAll(finalists.concat(earlier))).concat(earlier.removeAll(earlier.removeAll(quarters))).concat(earlier.removeAll(quarters));
+      return [s.champion].concat(finalists.removeAll([s.champion])).concat(s.seeds.removeAll(finalists.concat(earlier))).concat(earlier.removeAll(earlier.removeAll(quarters))).concat(s.number>=15 ? [] : earlier.removeAll(quarters));
     }
     function rankedPackLimit(order,uid,stage) {
       let p=seedPosition(order,uid);
       let bottom=p>order.size()-2;
-      return stage in ['g','h'] ? (bottom ? 2 : 0) :
+      return !(uid in order) ? 0 : stage in ['g','h'] ? (bottom ? 2 : 0) :
         stage=='r' ? (p==1 ? 10 : p==2 ? 6 : bottom ? 2 : 4) :
         (p==1 ? 6 : p==2 ? 4 : bottom ? 1 : p<=4 ? 3 : 2);
     }
@@ -2146,14 +2146,14 @@ service cloud.firestore {
       }
       function appendPlayoff(c,old) {
         let at = c.nextAt;
-        let count = c.seeds.size();
+        let count = c.number>=15 && c.seeds.size()>5 ? 5 : c.seeds.size();
         let level = old.phase=='regular' ? (count<=2 ? 2 : count<=4 ? 4 : count<=8 ? 8 : 16) : (old.playoff==16 ? 8 : old.playoff==8 ? 4 : 2);
         let keys = c.byMatch.diff(old.byMatch).addedKeys();
         let prior = utcTime(at)==82800000 ? at-36000000 : at-3600000;
         return old.pending==0 && c.phase=='playoff' && c.playoff==level &&
           (old.phase=='regular' ? old.regularEnd>0 && old.regularEnd<=clockMs() :
             old.phase=='playoff' && old.playoff>2 && old.nextAt+120000<=clockMs()) &&
-          count>=2 && count<=10 && c.seeds.toSet().size()==count &&
+          count>=2 && c.seeds.size()<=10 && c.seeds.toSet().size()==c.seeds.size() &&
           (old.phase=='regular' ? correctTeams(get(roster()).data.members,old.regularEnd+1,c.seeds) : c.seeds==old.seeds) &&
           at>clockMs() && prior<=clockMs() &&
           changes(['published','nextAt','fixtures','roundFixtures','byMatch','pending','phase','seeds','playoff','activeIds','income']) && ('circuit' in old || !('income' in c)) &&

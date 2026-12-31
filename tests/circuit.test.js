@@ -67,3 +67,18 @@ test('playoff final adds prize once and keeps match points separate',()=>{
   assert.deepEqual(update.income,{a:65,b:70});
   assert.deepEqual(prizes({...s,...update},'b',120099),[30,0,0]);
 });
+
+test('cup path covers the full field while the playoff field is capped',async()=>{
+  const {cupView}=await import('../src/circuit-view.js');
+  const {playoffField}=await import('../src/league.js');
+  const {seedOutlook}=await import('../src/matchday.js');
+  for(let n=2;n<=10;n++){
+    const ids=Array.from({length:n},(_,i)=>'club'+i);
+    const s={number:15,seeds:ids,circuit:{order:ids},fixtures:[],byMatch:{},firstKickoff:1};
+    const html=cupView(s,ids.at(-1),{},0,id=>id,String);
+    assert.ok(html.includes('tl-tree-scroll')&&html.includes('tl-own')&&ids.every(id=>html.includes(id)));
+    assert.equal(playoffField(s).length,Math.min(5,n));
+    assert.equal(playoffField({...s,number:14}).length,n);
+    if(n>5)assert.match(seedOutlook(ids.map((id,i)=>({id,pts:n-i})),ids.at(-1),s),/진출권 밖/);
+  }
+});

@@ -311,6 +311,8 @@ function planOpponentRound(season,members) {
 
 const bracketOrder = {2:[1,2],4:[1,4,2,3],8:[1,8,4,5,2,7,3,6],16:[1,16,8,9,4,13,5,12,2,15,7,10,3,14,6,11]};
 
+export const playoffField=(season,seeds=season.seeds)=>season.number>=15?seeds.slice(0,5):seeds;
+
 export function bracketRounds(seeds,results) {
   const size = seeds.length<=2 ? 2 : seeds.length<=4 ? 4 : seeds.length<=8 ? 8 : 16;
   let entrants = bracketOrder[size].map(seed=>seeds[seed-1] || '');
@@ -364,7 +366,7 @@ export function advancePlayoff(season,teams,results,now) {
     const champion = matchWinner(results.p2m1);
     return champion ? {phase:'finished',champion} : null;
   }
-  const rounds = bracketRounds(seeds,results);
+  const rounds = bracketRounds(playoffField(season,seeds),results);
   const next = season.playoff ? rounds.find(stage=>stage.level===season.playoff/2) : rounds[0];
   const kickoff = nextOnlineSlot(now);
   const fixtures = next.games.filter(game=>game.home && game.away).map(game=>({
