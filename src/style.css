@@ -985,3 +985,12 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 #touchline .tl-cup-side+.tl-cup-side{border-top:1px solid #ffffff21}
 #touchline #tl-cup .tl-own{border:1px solid #bbf783;background:#203828}
 #touchline .tl-cup-side.tl-won{color:#bbf783}
+
+#tl-year-gifts,.tl-year-win{background:radial-gradient(ellipse at top right,#564124,transparent 64%),#102e26;color:#fff;padding:16px;border:1px solid #cfa55d;border-radius:16px;margin:10px 0}
+#tl-year-gifts>small,.tl-year-win h2{color:#ffdb8a;font-weight:800}
+#tl-year-gifts>div{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:10px 0;border-top:1px solid #ffffff30}
+#tl-year-gifts span small{display:block;color:#ceded4;font-size:12px}
+#touchline #tl-year-gifts button{background:#ffe2a3;color:#282313;white-space:nowrap}
+#touchline .tl-year-list{display:grid;gap:6px;max-height:48dvh;overflow:auto}
+#touchline .tl-year-search{box-sizing:border-box;width:100%;padding:12px;margin:8px 0;font-size:16px}
+.tl-year-win{text-align:center}

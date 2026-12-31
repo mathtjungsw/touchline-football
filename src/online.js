@@ -23,6 +23,7 @@ import {catalogRelease} from './catalog.js';
 import {loadPackPool,syncEditions} from './card-data.js';
 import {onlineWorkshop} from './workshop-store.js';
 import {contractEnd,contractLineup,quoteRenewal} from './contracts.js';
+import {redeemYearGift} from './year-gifts.js';
 import {openGiftPack,openQueuedGift,settleOpenedCards,claimChristmas} from './gift-packs.js';
 import {earnedStockWaiting,isEarnedReward,rewardDeckId} from './earned-rewards.js';
 import {acknowledgeGrantNotices,readGrantNotices} from './card-grant-notices.js';
@@ -1566,6 +1567,14 @@ export function createOnlineStore(cards,loadDetails=async()=>{},loadSummaries=lo
       const receipt=profile?.lastGift;
       return saved && receipt?.job===saved.job && receipt.index===saved.index &&
         saved.reset===(profile.squadResetId||'') && Array.isArray(saved.cards) && saved.cards.length===15 ? saved:null;
+    },
+    async yearGift(kind,key,count){
+      const uid=activeUid();
+      if(kind!=='lotto'){
+        if(readLocal(renewalKey())||economyRequest?.status==='pending')throw Error('거래가 끝난 뒤 사용해 주세요.');
+        await credits(true);
+      }
+      return redeemYearGift(db,uid,kind,key,count,()=>activeUid()===uid);
     },
     async christmas(job,pick){
       const uid=activeUid();

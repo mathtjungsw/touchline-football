@@ -1519,7 +1519,54 @@ function packSources(packs,earned,first){
   }
   return [...sources,...other.values()];
 }
+const yearNames={renew:'노예계약권',reset:'강화 실패 초기화권',lotto:'연말 복권'};
+function renderYearGifts(){
+  const el=q('#tl-year-gifts'),g=state.economy?.wallet?.year26;
+  el.hidden=!g||!(g.renew||g.reset||g.lotto.length);
+  if(el.hidden)return;
+  el.innerHTML='<small>GOODBYE 2026　✦　HELLO 2027</small><h2>연말 선물함</h2>'+
+    Object.entries(yearNames).map(([kind,title])=>{
+      const count=kind==='lotto'?g.lotto.length:g[kind];
+      const hint={renew:'무료 30경기 연장 · 유료 횟수 유지',reset:'누적 실패만 0회로 초기화',lotto:'한 장당 10~1,000P · 균등 확률'}[kind];
+      return '<div><span><b>'+title+' · '+count+'장</b><small>'+hint+'</small></span>'+
+        '<button type="button" class="tl-btn" data-action="year-open" data-kind="'+kind+'" data-count="'+count+'" '+
+        (!count||openingPack?'disabled':'')+'>'+(count?(kind==='lotto'?'긁기':'선수 선택'):'사용 완료')+'</button></div>';
+    }).join('');
+}
+async function yearOpen(kind,count){
+  const uid=store.uid;
+  if(openingPack||!count)return;
+  if(kind==='lotto'){
+    const prize=await store.yearGift(kind,'',count);
+    if(uid===store.uid)openDialog('연말 복권','<div class="tl-year-win"><small>당첨금이 적립됐습니다</small><h2>+'+
+      prize.toLocaleString()+'P</h2>'+(count>1?'<button type="button" class="tl-btn tl-primary" data-action="year-open" data-kind="lotto" data-count="'+(count-1)+'">한 장 더 긁기 · '+(count-1)+'장 남음</button>':'마지막 복권까지 모두 사용했습니다.')+'</div>');
+    return;
+  }
+  const list=state.club.owned.filter(key=>!state.club.faListings?.[key]&&progress(key).remaining>0&&
+    (kind==='renew'||progress(key).failures>0));
+  await loadCardSummaries(list);
+  if(uid!==store.uid||state.page!=='packs')return;
+  const starters=new Set(state.club.lineupHead?.ids||[]);
+  const score=k=>kind==='renew'?progress(k).remaining:-progress(k).failures;
+  list.sort((a,b)=>Number(starters.has(b))-Number(starters.has(a))||score(a)-score(b));
+  openDialog(yearNames[kind]+' · '+count+'장','<p>'+(kind==='renew'?'계약 기간만 30경기 늘어납니다.':'강화 단계는 유지하고 누적 실패만 없앱니다.')+
+    ' 이적시장에 등록한 선수는 제외됩니다.</p>'+(list.length?
+    '<input type="search" class="tl-year-search" aria-label="선수 이름 검색" placeholder="선수 이름 검색"><div class="tl-year-list"></div>':
+    '<p>현재 사용할 수 있는 선수가 없습니다.</p>'));
+  if(!list.length)return;
+  const input=q('.tl-year-search'),out=q('.tl-year-list');
+  input.oninput=()=>{
+    out.innerHTML=list.filter(k=>cards.get(k)?.nameKo?.includes(input.value.trim())).map(k=>{
+      const p=progress(k),c=cards.get(k);
+      return '<button type="button" class="tl-btn" data-action="year-use" data-kind="'+kind+'" data-count="'+count+'" data-id="'+escape(k)+'">'+
+        (starters.has(k)?'★ ':'')+escape(c.nameKo)+' · '+escape(seasonLabel(cardSeason(c)))+'<br>'+escape(c.tier)+' · '+p.level+'강 · '+
+        (kind==='renew'?p.remaining+' → '+(p.remaining+30)+'경기':'실패 '+p.failures+' → 0회')+'</button>';
+    }).join('')||'<p>검색 결과가 없습니다.</p>';
+  };
+  input.oninput();
+}
 function choiceTitle(gift){
+  if(gift.kind==='yearSS')return '연말 SS 선택팩 '+gift.number+'호';
   return gift.kind==='korea'?'한국인 선수 선택팩 '+gift.number+'호':'크리스마스 S 확정팩';
 }
 function renderPacks() {
@@ -1552,14 +1599,17 @@ function renderPacks() {
   const earned=unopenedRewards(state.club,state.season,state.results,now,store.uid,state.rewardsFrom);
   const amount=(state.gifts||[]).reduce((sum,gift)=>sum+gift.remaining,0);
   const gift=state.gifts?.find(item=>!item.picks);
-  const choices=(state.gifts||[]).filter(item=>item.picks&&item.remaining>0);
+  const choices=(state.gifts||[]).filter(item=>item.picks&&item.remaining>0)
+    .sort((a,b)=>Number(b.kind==='yearSS')-Number(a.kind==='yearSS'));
+  renderYearGifts();
   const selector=q('#tl-choice-job');
   const special=choices.find(item=>item.id===selector.value)||choices[0];
   selector.hidden=choices.length<2;
   selector.replaceChildren(...choices.map(item=>new Option(choiceTitle(item),item.id,false,item===special)));
   selector.onchange=renderPacks;
   if(special){
-    q('#tl-xmas small').textContent=special.kind==='korea'?'대한민국 · 남은 한국인 선택팩 '+choices.filter(g=>g.kind==='korea').length+'개':'✦　CHRISTMAS 2026　✦';
+    q('#tl-xmas p').textContent=(special.kind==='yearSS'?'SS등급':special.kind==='korea'?'한국인':'S등급')+' 선수 3명 중 1명을 직접 영입하세요.';
+    q('#tl-xmas small').textContent=special.kind==='yearSS'?'✦　YEAR END · SS　✦':special.kind==='korea'?'대한민국 · 남은 한국인 선택팩 '+choices.filter(g=>g.kind==='korea').length+'개':'✦　CHRISTMAS 2026　✦';
     q('#tl-xmas h2').textContent=choiceTitle(special);
   }
   q('#tl-xmas').hidden=!special;
@@ -2727,6 +2777,14 @@ root.addEventListener('click',event=>{
       });
       break;
     }
+    case 'year-open':void perform(()=>yearOpen(button.dataset.kind,Number(button.dataset.count)));break;
+    case 'year-use':void perform(async()=>{
+      const kind=button.dataset.kind,user=store.uid,c=cards.get(id);
+      if(!c||!confirm(c.nameKo+' ('+seasonLabel(cardSeason(c))+') 선수에게 '+yearNames[kind]+' 1장을 사용할까요?'))return;
+      closeDialog();
+      const next=await store.yearGift(kind,id,Number(button.dataset.count));
+      if(user===store.uid)system(c.nameKo+' · '+(kind==='renew'?'무료 연장 완료 · 계약 '+next.remaining+'경기':'강화 실패 0회로 초기화 완료'));
+    });break;
     case 'xmas-open':void perform(async()=>{
       const gift=state.gifts?.find(item=>item.picks&&item.id===q('#tl-choice-job').value),user=store.uid;
       if(!gift||openingPack||state.packsPaused)return;
@@ -2736,7 +2794,7 @@ root.addEventListener('click',event=>{
         gift.picks.map(key=>{
           const c=cards.get(key),owned=state.club.owned.includes(key);
           return '<article class="tl-xpick"><div>'+portrait(c)+'<div><b>'+escape(c.nameKo)+'</b><br>'+
-            positionLabel(c)+' · '+escape(seasonLabel(cardSeason(c)))+'<br><strong>S · '+c.overall+'</strong></div>'+
+            positionLabel(c)+' · '+escape(seasonLabel(cardSeason(c)))+'<br><strong>'+escape(c.tier)+' · '+c.overall+'</strong></div>'+
             '<button class="tl-btn tl-primary" data-action="xmas-pick" data-id="'+escape(key)+'" data-job="'+escape(gift.id)+'" '+(owned?'disabled':'')+'>'+
             (owned?'보유 중':'영입')+'</button></div><details><summary>세부 능력 보기</summary>'+cardBack(c,false,true)+'</details></article>';
         }).join(''));

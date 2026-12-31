@@ -1038,6 +1038,32 @@ service cloud.firestore {
           request.resource.data.level==resource.data.level+1 && request.resource.data.times==resource.data.times.concat([resource.data.at]));
     }
     match /wallets/{uid} {
+      function yearTicket(w,c){
+        let a=w.year26.lotto;
+        let row=c.ledger[0];
+        return changes(['balance','ledger','year26']) && c.year26.diff(w.year26).affectedKeys().hasOnly(['lotto']) &&
+          a.size()>0 && c.year26.lotto==(a.size()==1?[]:a[1:a.size()]) &&
+          c.balance==w.balance+a[0] && row.delta==a[0] && row.kind=='lottery' &&
+          row.id=='year26-'+string(a.size()) && c.ledger==[row].concat(w.ledger.size()>19?w.ledger[0:19]:w.ledger);
+      }
+      function yearCoupon(u,w,c){
+        let k=c.year26.target;
+        let a=w.players.get(k,{'remaining':30,'level':0,'failures':0});
+        let b=c.players[k];
+        let clubData=get(club(u)).data;
+        let keys=c.year26.diff(w.year26).affectedKeys();
+        return changes(['players','year26']) && c.players.diff(w.players).affectedKeys().hasOnly([k]) &&
+          k in clubData.owned && !(k in clubData.get('faListings',{})) && a.remaining>0 &&
+          !('contractWork' in w) && w.get('gameSeq',0)==faSeq(u) &&
+          getAfter(faSource(u)).data.at==request.time &&
+          ((keys.hasOnly(['renew','target']) && w.year26.renew>0 && c.year26.renew==w.year26.renew-1 &&
+            b.diff(a).affectedKeys().hasOnly(['remaining']) && b.remaining==a.remaining+30) ||
+           (keys.hasOnly(['reset','target']) && w.year26.reset>0 && c.year26.reset==w.year26.reset-1 &&
+            b.diff(a).affectedKeys().hasOnly(['failures']) && a.failures>0 && b.failures==0));
+      }
+      allow update: if own(uid) && 'year26' in resource.data && request.resource.data.get('year26',{})!=resource.data.year26 &&
+        (request.resource.data.balance!=resource.data.balance ? yearTicket(resource.data,request.resource.data) :
+          yearCoupon(uid,resource.data,request.resource.data));
       function sealedTier(u,k,i,t){
         return get(giftPack(u,k.job,string(k.index+i))).data[t];
       }
