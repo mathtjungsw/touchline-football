@@ -1,7 +1,8 @@
-"""Run with Python Playwright and Chrome against npm run dev (practice only)."""
+import os
+"""Run with Python Playwright and Chromium against npm run dev (practice only)."""
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:
-    b=p.chromium.launch(channel='chrome')
+    b=p.chromium.launch(channel=os.getenv('TL_BROWSER_CHANNEL') or None)
     t=b.new_page(viewport={'width':390,'height':844},is_mobile=True,has_touch=True)
     t.set_default_timeout(6000)
     errors=[]

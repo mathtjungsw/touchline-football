@@ -1,4 +1,3 @@
-import {createRequire} from 'node:module';
 import {initializeApp} from 'firebase-admin/app';
 import {getFirestore} from 'firebase-admin/firestore';
 import {inWindow,release,verifyAssets,validate} from './series.mjs';
@@ -11,17 +10,9 @@ if(check){
     await verifyAssets(s.season);
     console.log(s.season,'assets OK');
   }
-}else if(!process.argv.includes('--local-release')||process.env.GITHUB_ACTIONS||!inWindow(Date.now())){
+}else if(!(process.argv.includes('--local-release')||process.argv.includes('--release'))||process.env.GITHUB_ACTIONS||!inWindow(Date.now())){
   console.log('No release outside scheduled window');
   process.exit(0);
-}
-if(!process.env.GITHUB_ACTIONS && !process.env.GOOGLE_APPLICATION_CREDENTIALS && process.env.FBTOOLS){
-  const require=createRequire(import.meta.url);
-  const account=require(process.env.FBTOOLS+'/auth.js').getGlobalDefaultAccount();
-  if(!account)throw Error('Firebase CLI login required');
-  const file=await require(process.env.FBTOOLS+'/defaultCredentials.js').getCredentialPathAsync(account);
-  if(!file)throw Error('Firebase CLI credentials unavailable');
-  process.env.GOOGLE_APPLICATION_CREDENTIALS=file;
 }
 const db=getFirestore(initializeApp({projectId:'gen-lang-client-0634266978'}));
 try{

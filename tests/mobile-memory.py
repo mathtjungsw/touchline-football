@@ -1,15 +1,16 @@
-"""Run with Python Playwright and Chrome against npm run dev (practice only)."""
+import os
+"""Run with Python Playwright and Chromium against npm run dev (practice only)."""
 import sys
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:
-    b=p.chromium.launch(channel='chrome')
+    b=p.chromium.launch(channel=os.getenv('TL_BROWSER_CHANNEL') or None)
     t=b.new_page(service_workers='block',viewport={'width':390,'height':844})
     t.set_default_timeout(60000)
     errors=[]
     t.on('pageerror',errors.append)
     t.on('pageerror',lambda e:print(e,flush=True))
     t.on('requestfailed',lambda r:print(r.url,r.failure,flush=True) if 'cards/' in r.url else None)
-    t.goto((sys.argv[1] if len(sys.argv)>1 else 'http://127.0.0.1:4213/')+'?practice=1')
+    t.goto((sys.argv[1] if len(sys.argv)>1 else 'http://127.0.0.1:4201/')+'?practice=1')
     t.wait_for_selector('[name=name]',timeout=15000)
     if t.locator('#tl-overlay').is_visible():t.locator('#tl-overlay button').first.click()
     t.fill('[name=name]','testclub')

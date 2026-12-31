@@ -1,0 +1,36 @@
+name: Touchline cloud verification
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  clean-room:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version-file: .nvmrc
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run verify:cloud
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npx --yes firebase-tools@15.37.0 emulators:exec --project demo-touchline --only firestore "npm run test:live-rules"
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - run: |
+          python -m pip install -r requirements.txt
+          python -m compileall -q tools tests
+          python tools/import-card-expansion.py --help
+          python -m playwright install --with-deps chromium
+      - run: |
+          npm run dev -- --strictPort &
+          pid=$!
+          trap 'kill "$pid" || true' EXIT
+          curl -fsS --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:4201/ -o /dev/null
+          python tests/mobile-packs.py
