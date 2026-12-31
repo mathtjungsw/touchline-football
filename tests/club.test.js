@@ -1,3 +1,13 @@
+import {titleStars} from '../src/title-stars.js';
+test('우승 5회마다 숫자 별 하나와 나머지 작은 별을 표시한다',()=>{
+  assert.equal(titleStars(0),'');
+  for(const n of [1,4,5,7,9,10,12,19]){
+    const badge=titleStars(n);
+    assert.equal(badge.split('class="tl-five">5').length-1,Math.floor(n/5));
+    assert.equal(badge.split('★').length-1,n%5);
+    assert.ok(badge.includes('aria-label="시즌 누적 우승 '+n+'회"'));
+  }
+});
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {cards} from '../src/card-data.js';

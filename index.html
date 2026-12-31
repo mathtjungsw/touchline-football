@@ -30,11 +30,15 @@
         <button type="button" data-view="match">경기실</button>
         <button type="button" data-view="feedback" hidden>개선 의견</button>
       </nav>
-      <button type="button" class="tl-club" data-action="settings" aria-label="구단 설정" hidden>
+      <div class="tl-club" hidden>
+      <button type="button" class="tl-club-settings" data-action="settings" aria-label="구단 설정">
         <span class="tl-avatar" aria-hidden="true" data-initial>–</span>
-        <span class="tl-club-meta"><b><span data-club>내 구단</span><span id="tl-club-titles"></span></b><small data-owner>감독</small></span>
+        <span class="tl-club-meta"><b><span data-club>내 구단</span></b><small data-owner>감독</small></span>
       </button>
+      <span id="tl-club-titles"></span>
+      </div>
     </header>
+    <output id="tl-title-total" hidden></output>
     <div class="tl-system" id="tl-system" role="status" aria-live="polite" hidden><span id="tl-system-message"></span><progress id="tl-system-progress" max="12" value="0" aria-label="밀린 경기 처리 진행률" hidden></progress></div>
     <div class="tl-phone-only tl-phone-sections" id="tl-phone-sections" hidden aria-label="하위 메뉴"></div>
     <main class="tl-main">

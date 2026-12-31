@@ -1,3 +1,4 @@
+import {titleStars} from './title-stars.js';
 import {arrangeLabels} from './pitch-labels.js';
 import {compareView} from './comparison.js';
 import {duplicateSlots,person} from './player-identity.js';
@@ -121,8 +122,7 @@ const starterBadge='<span class="tl-starter-badge">주전</span>';
 const clubButton=(id,name)=>'<button type="button" class="tl-text-btn" data-action="club-detail" data-id="'+escape(id)+'">'+escape(name)+'</button>';
 function titleBadge(teamId,currentWinners) {
   const count=(state.titleCounts?.[teamId]||0)+Number(currentWinners.includes(teamId));
-  return count ? '<span class="tl-title-badge" role="img" aria-label="시즌 우승 '+count+'회" title="시즌 우승 '+count+'회">'+
-    (count<=4 ? '★'.repeat(count) : '★×'+count)+'</span>' : '';
+  return titleStars(count);
 }
 function renderPackOdds(odds) {
   q('#tl-odds').innerHTML=odds.map(([tier,chance])=>
@@ -2408,6 +2408,7 @@ function receive(update) {
 }
 const seasonReady = () => !state.season?.fixtures.some(f=>!f.cancelled && f.kickoff<=store.clock() && !state.results[f.id]);
 
+let titleTimer;
 root.addEventListener('click',event=>{
   const button=event.target.closest('button');
   if (!button && event.target.closest('[data-player-row]')) {
@@ -2422,6 +2423,14 @@ root.addEventListener('click',event=>{
     return;
   }
   const action=button.dataset.action;
+  if(action==='title-total'){
+    const total=q('#tl-title-total');
+    total.textContent=button.title;
+    total.hidden=false;
+    clearTimeout(titleTimer);
+    titleTimer=setTimeout(()=>{total.hidden=true;},2600);
+    return;
+  }
   if(action==='fa'){
     if(state.busy)return;
     state.busy=true;
