@@ -464,6 +464,13 @@
 #touchline .tl-club:has(.tl-title-badge){gap:2px}
 #touchline #tl-club-titles{max-width:55%;flex-shrink:0}
 #touchline #tl-club-titles:empty{display:none}
+#touchline #tl-club-titles:has(button+button){display:grid;justify-items:end}
+#touchline #tl-club-titles:has(button+button) button{min-height:24px;padding-block:0}
+#touchline .tl-cup-icon{flex:none;filter:drop-shadow(0 1px 1px #31210066)}
+@media(max-width:360px){
+  #touchline #tl-club-titles .tl-cup-icon[width="15"]{width:12px}
+}
+#touchline .tl-cup-titles>span{justify-content:flex-end}
 #touchline .tl-title-badge{display:inline-flex;vertical-align:middle;align-items:center;min-height:30px;padding:0 0 0 3px;border:0;background:transparent;color:#ffda69;font:bold 12px/1 Arial,sans-serif;cursor:pointer;max-width:100%}
 #touchline .tl-title-badge>span{display:flex;align-items:center;flex-wrap:wrap;gap:1px;overflow-wrap:anywhere;text-shadow:0 1px 2px #382706}
 #touchline .tl-five{display:grid;place-items:center;width:24px;height:24px;padding-top:2px;box-sizing:border-box;font:900 12px/1 Arial,sans-serif;color:#452900;text-shadow:0 1px #fff9bc;background:linear-gradient(145deg,#fff8bc 20%,#ffce42 55%,#df8f15 90%);clip-path:polygon(50% 0,66% 29%,100% 36%,76% 62%,81% 97%,50% 81%,19% 97%,24% 62%,0 36%,34% 29%)}

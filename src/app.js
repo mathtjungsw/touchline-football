@@ -1,4 +1,4 @@
-import {titleStars} from './title-stars.js';
+import {titleStars,cupTrophies} from './title-stars.js';
 import {arrangeLabels} from './pitch-labels.js';
 import {compareView} from './comparison.js';
 import {duplicateSlots,person} from './player-identity.js';
@@ -120,9 +120,9 @@ const seasonLabel=season=>String(season).replace(/^(\d{4})-(\d{2})$/,'$1–$2')+
 const tierBadge=tier=>'<span class="tl-pill tl-tier" data-tier="'+tier+'">'+tier+' 티어</span>';
 const starterBadge='<span class="tl-starter-badge">주전</span>';
 const clubButton=(id,name)=>'<button type="button" class="tl-text-btn" data-action="club-detail" data-id="'+escape(id)+'">'+escape(name)+'</button>';
-function titleBadge(teamId,currentWinners) {
+function titleBadge(teamId,currentWinners,season=state.season) {
   const count=(state.titleCounts?.[teamId]||0)+Number(currentWinners.includes(teamId));
-  return titleStars(count);
+  return titleStars(count)+cupTrophies(season,teamId,store.clock());
 }
 function renderPackOdds(odds) {
   q('#tl-odds').innerHTML=odds.map(([tier,chance])=>
@@ -1946,7 +1946,7 @@ function renderLeague() {
     const reward=prize?'<small class="tl-rank-pack">'+
       (rank?.shared?'보상 시드 '+prize.rank+' · ':'')+rankedRewardText(prize)+'</small>':'';
     return '<tr'+(row.id===store.uid?' class="tl-own"':'')+'><td>'+row.rank+'</td><td>'+(archived?escape(row.name):clubButton(row.id,row.name))+
-      titleBadge(row.id,currentWinners)+(season.circuit?.titles[row.id]?' 🏆'+season.circuit.titles[row.id]:'')+badge+reward+'</td><td>'+row.p+'</td><td>'+row.w+'</td><td>'+row.d+'</td><td>'+row.l+'</td><td>'+row.pts+'</td></tr>';
+      titleBadge(row.id,currentWinners,season)+badge+reward+'</td><td>'+row.p+'</td><td>'+row.w+'</td><td>'+row.d+'</td><td>'+row.l+'</td><td>'+row.pts+'</td></tr>';
   }).join('');
   const schedulePreview=season.schedulePreview;
   const confirmed=entry=>!schedulePreview || entry.round<=season.published;

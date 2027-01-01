@@ -1,4 +1,17 @@
-import {titleStars} from '../src/title-stars.js';
+import {titleStars,cupTrophies} from '../src/title-stars.js';
+test('컵대회 결승 중계 종료 후 우승을 더하고 다음 시즌에 중복 집계하지 않는다',()=>{
+  assert.equal(cupTrophies({},'a',0),'');
+  for(const n of [1,4,5,7,9,10,12]){
+    const previous={circuit:{titles:{a:n-1}}};
+    const live={...previous,gates:{c2m1:{w:'a',end:100}}};
+    assert.equal(cupTrophies(live,'a',99),cupTrophies(previous,'a',99));
+    const badge=cupTrophies(live,'a',100);
+    assert.equal(badge,cupTrophies({circuit:{titles:{a:n}}},'a',101));
+    assert.equal(badge.split('>5</text>').length-1,Math.floor(n/5));
+    assert.equal(badge.split('width="15"').length-1,n%5);
+    assert.ok(badge.includes('aria-label="컵대회 누적 우승 '+n+'회"'));
+  }
+});
 test('우승 5회마다 숫자 별 하나와 나머지 작은 별을 표시한다',()=>{
   assert.equal(titleStars(0),'');
   for(const n of [1,4,5,7,9,10,12,19]){
