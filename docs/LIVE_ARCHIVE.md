@@ -13,9 +13,9 @@
 
 ## 매일 한국 시각 16시 30분
 
-- 16시 30분부터 16시 54분까지만 저장한다. 최신 main과 로컬 작업 상태를 확인한다. `npm.cmd run build` 성공 후 프로젝트 루트에서 별도 PowerShell 프로세스로 실행한다. Firebase CLI 로그인은 해당 PC에만 유지한다.
-- 일반 출시는 `powershell.exe -NoProfile -File tools/pc-series.ps1`이다. 첫 공개 후 매일 한 시즌만 처리한다. 스크립트가 자체 검증과 지급을 수행한다. 별도 지급을 하지 않는다. 한도 초과 시 당일 재시도하지 않는다. finished로 최종 지급 검증을 마친 후 일반 출시 예약만 삭제한다.
-- 중간·최종 단계가 준비됐고 해당 완료 파일이 없으면 일반 출시를 건너뛴다. 재평가 예약에서만 `powershell.exe -NoProfile -File tools/pc-series.ps1 -ReviewLive`를 실행한다. LIVE revision verified가 나오면 .research/pc/live-spring.done 또는 .research/pc/live-final.done에 실행 날짜와 커밋을 남긴다. 평가 공지에는 추가 팩을 지급하지 않는다. 최종 검증 후 재평가 예약을 삭제한다.
+- 16시 30분부터 16시 54분까지만 저장한다. 최신 main과 로컬 작업 상태를 확인한다. `npm.cmd run build` 성공 후 프로젝트 루트에서 별도 PowerShell 7 프로세스로 실행한다. Firebase CLI 로그인은 해당 PC에만 유지한다.
+- 일반 출시는 `pwsh -NoProfile -File tools/pc-series.ps1`이다. 첫 공개 후 매일 한 시즌만 처리한다. 스크립트가 자체 검증과 지급을 수행한다. 별도 지급을 하지 않는다. 한도 초과 시 당일 재시도하지 않는다. finished로 최종 지급 검증을 마친 후 일반 출시 예약만 삭제한다.
+- 중간·최종 단계가 준비됐고 해당 완료 파일이 없으면 일반 출시를 건너뛴다. 재평가 예약에서만 `pwsh -NoProfile -File tools/pc-series.ps1 -ReviewLive`를 실행한다. LIVE revision verified가 나오면 .research/pc/live-spring.done 또는 .research/pc/live-final.done에 실행 날짜와 커밋을 남긴다. 평가 공지에는 추가 팩을 지급하지 않는다. 최종 검증 후 재평가 예약을 삭제한다.
 - 운영 복구 시 공개 ID와 선물 지급 기록을 보존한다. 데이터 버전 및 규칙은 직전 정상본과 대조한다. 기존 선물을 덮어쓰거나 이미 공개된 시즌을 목록에서 제거하지 않는다.
 
 ## 원자료 표시
