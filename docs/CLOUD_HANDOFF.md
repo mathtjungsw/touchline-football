@@ -1,5 +1,7 @@
 # 터치라인 클라우드 인수인계 · 2026-12-31
 
+2027년 1월 2일 갱신. PC 개발을 재개했고 2025–26 공개를 마쳤다. 이후 27시즌 빌드와 PC 예약은 [LIVE 및 과거 시즌 운영](LIVE_ARCHIVE.md)을 우선한다. 아래 이전 출시 일정은 과거 기록이다.
+
 ## 시작
 
 Codex Cloud에서 mathtjungsw/touchline-football을 선택한다. Linux, Node 24, npm, git이 필요하다. 저장소 루트에서 다음을 실행한다.

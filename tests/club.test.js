@@ -1,3 +1,10 @@
+import {liveBadge} from '../src/live-edition.js';
+test('LIVE 표시는 해당 시즌의 기본 능력치만 비교한다',()=>{
+  assert.equal(liveBadge({id:'euro-2008-09-q1'}),'');
+  const c={id:'euro-2026-27-q1',liveDelta:-2,level:5};
+  assert.match(liveBadge(c,true),/▼2/);
+  assert.match(liveBadge({...c,liveDelta:1},true),/▲1/);
+});
 import {titleStars,cupTrophies} from '../src/title-stars.js';
 test('컵대회 결승 중계 종료 후 우승을 더하고 다음 시즌에 중복 집계하지 않는다',()=>{
   assert.equal(cupTrophies({},'a',0),'');

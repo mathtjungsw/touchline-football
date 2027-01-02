@@ -6,6 +6,7 @@ import {allCardSeasons as editions,availableCards,catalogRelease} from '../src/c
 import {ODDS,packFor} from '../src/game.js';
 import {catalogBuckets} from './card-release.mjs';
 import {renewalPriceTable} from './renewal-prices.mjs';
+import {liveStatus} from '../src/live-edition.js';
 
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const random=()=>randomInt(4294967296)/4294967296;
@@ -16,7 +17,11 @@ const clock=now=>new Date(now+9*3600000).toISOString();
 export const inWindow=now=>{const t=clock(now).slice(11,16);return t>='16:30'&&t<'16:55';};
 
 export function validate(s){
-  const n=s.season<'2023-24'?98:96;
+  const y=Number(s.season.slice(0,4));
+  const leagues={'ENG-PL':20,'ESP-LL':20,'DEU-BL':18,'ITA-SA':y<2004?18:20,'FRA-L1':y<2002||y>=2023?18:20};
+  const n=Object.values(leagues).reduce((a,b)=>a+b,0);
+  for(const [code,total] of Object.entries(leagues))assert.equal(s.clubs.filter(c=>c.league===code).length,total,code);
+  assert.equal(new Set(s.clubs.map(c=>c.id)).size,n);
   assert.equal(s.clubs.length,n);
   assert.equal(s.cards.length,n*20);
   assert.equal(new Set(s.cards.map(c=>c.id)).size,n*20);
@@ -65,7 +70,7 @@ async function audit(db,year){
   }
   console.log(year,'verified',targets.length,'clubs');
 }
-export async function release(db,{now=Date.now,verify=verifyAssets,check=false}={}){
+export async function release(db,{now=Date.now,verify=verifyAssets,check=false,winterVerified=false}={}){
   const start=now(),day=clock(start).slice(0,10);
   const guard=()=>{const t=now();assert.ok(inWindow(t)&&clock(t).startsWith(day),'outside KST release window');};
   if(!check)guard();
@@ -80,6 +85,7 @@ export async function release(db,{now=Date.now,verify=verifyAssets,check=false}=
   if(reg.get('lastReleaseDay')>=day)return 'already released';
   assert.ok(!config.catalogMaintenance&&!config.packsPaused);
   const s=editions[active.length],year=s.season,id=key(year);
+  if(year==='2026-27'&&!check && (day<'2027-02-03'||!(liveStatus.verified || (winterVerified && process.env.FIRESTORE_EMULATOR_HOST))))return 'awaiting winter verification';
   validate(s);
   await verify(year);
   const index=db.doc(root+'/seasons/'+year),groups=catalogBuckets(s);
@@ -101,7 +107,8 @@ export async function release(db,{now=Date.now,verify=verifyAssets,check=false}=
   const cardSeasons=[...active,year],deck=availableCards({cardSeasons});
   const reason=year+'시즌 선수 카드 출시 · 30팩 지급 [클릭]';
   const details=['• 유럽 5대 리그 '+s.clubs.length+'개 구단의 선수 카드 '+s.cards.length.toLocaleString('en-US')+'장을 추가했습니다.',
-    '• 2010-11부터 '+year+'까지 총 '+deck.length.toLocaleString('en-US')+'장을 수집할 수 있습니다.',
+    '• '+[...cardSeasons].sort()[0]+'부터 '+[...cardSeasons].sort().at(-1)+'까지 총 '+deck.length.toLocaleString('en-US')+'장을 수집할 수 있습니다.',
+    ...(year==='2026-27'?['• LIVE 카드는 실제 활약에 따라 능력치가 변동되며 시즌 종료 후 등급을 확정합니다.']:[]),
     '• 일반 카드팩 30개를 지급했습니다. 카드팩 → 팩 보관함에서 확인하세요.',
     '• 새 시즌을 포함한 전체 공개 시즌에서 총 90장을 추첨합니다. 중복 카드는 교환권으로 지급됩니다.'].join('\n');
   guard();

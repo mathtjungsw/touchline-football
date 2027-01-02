@@ -14,7 +14,7 @@ function index(){
   return offsets;
 }
 function unpack(value){
-  if(!value||typeof value!=='string'||value.length>8192)return new Uint8Array();
+  if(!value||typeof value!=='string'||value.length>9000)return new Uint8Array();
   try{return Uint8Array.from(atob(value),ch=>ch.charCodeAt(0));}catch{return new Uint8Array();}
 }
 function pack(bytes){

@@ -1,3 +1,4 @@
+import {liveStatus,liveBadge} from './live-edition.js';
 import {titleStars,cupTrophies} from './title-stars.js';
 import {arrangeLabels} from './pitch-labels.js';
 import {compareView} from './comparison.js';
@@ -116,7 +117,7 @@ let gridSession=null,armed=false;
 let editSnapshot,baseLineup,externalChange=false;
 const expandedTactics = () => !store.online || expandedEngine(state.season?.engine);
 const option = label=>'<option>'+escape(label)+'</option>';
-const seasonLabel=season=>String(season).replace(/^(\d{4})-(\d{2})$/,'$1–$2')+' 시즌';
+const seasonLabel=season=>String(season).replace(/^(\d{4})-(\d{2})$/,'$1–$2')+' 시즌'+(season==='2026-27'&&liveStatus.phase!=='final'?' 🟢 LIVE':'');
 const tierBadge=tier=>'<span class="tl-pill tl-tier" data-tier="'+tier+'">'+tier+' 티어</span>';
 const starterBadge='<span class="tl-starter-badge">주전</span>';
 const clubButton=(id,name)=>'<button type="button" class="tl-text-btn" data-action="club-detail" data-id="'+escape(id)+'">'+escape(name)+'</button>';
@@ -956,7 +957,7 @@ function cardTile(card,action='flip-card',starter=false) {
 function cardFront(card,starter=false) {
   return '<span class="tl-split"><span>'+positionLabel(card)+strengthBadge(card)+'</span><span aria-label="종합능력치" class="tl-overall tl-mono">'+card.overall+
     '</span></span>'+portrait(card)+'<b>'+escape(label(card))+(starter?starterBadge:'')+'</b><span class="tl-card-footer"><span class="tl-quiet">'+
-    escape(seasonLabel(cardSeason(card)))+'</span>'+tierBadge(card.tier)+'</span>';
+    (liveBadge(card)||escape(seasonLabel(cardSeason(card))))+'</span>'+tierBadge(card.tier)+'</span>';
 }
 function portrait(card) {
   return '<span class="tl-card-art" aria-hidden="true"><span class="tl-portrait-placeholder"></span>'+
@@ -966,9 +967,9 @@ function cardBack(card,starter=false,market=false) {
   const agreement=!market&&state.contractsAt?'<span class="tl-quiet">계약 '+dateTime(contractEnd(state.club,card.id,state.contractsAt))+
     (contractEnd(state.club,card.id,state.contractsAt)<=store.clock()?' · 만료':'까지')+'</span>':'';
   const rows=Object.keys(card.attributes).map(key=>'<span><span>'+escape(dataset.ratingLabelsKo[key])+
-    '</span><b>'+abilityDisplay(card,key)+'</b></span>').join('');
+    '</span><b>'+abilityDisplay(card,key)+(card.liveSkills?.[key]?'<small class="tl-live-'+(card.liveSkills[key]>0?'up':'down')+'"> LIVE '+(card.liveSkills[key]>0?'+':'')+Number(card.liveSkills[key])+'</small>':'')+'</b></span>').join('');
   return '<strong>'+escape(card.nameKo)+' · '+card.tier+' 티어'+(starter?starterBadge:'')+'</strong><span class="tl-quiet">'+
-    escape(clubs.get(card.clubId))+'</span>'+agreement+scoutingInfo(card,market)+upgradeTotals(card)+'<span class="tl-card-attributes">'+rows+'</span>';
+    escape(clubs.get(card.clubId))+'</span>'+liveBadge(card,true)+agreement+scoutingInfo(card,market)+upgradeTotals(card)+'<span class="tl-card-attributes">'+rows+'</span>';
 }
 let returnDetail;
 function comparePlayers(id,auto=false,external=null,bench=false){
@@ -1107,7 +1108,7 @@ function renderRoster() {
       '<button type="button" class="tl-text-btn" data-action="'+action+'" data-id="'+escape(card.id)+'"'+
       (squad.selecting?' aria-pressed="'+chosen(card.id)+'"':'')+'>'+
       check(card.id)+escape(card.nameKo)+strengthBadge(card)+(starters.ids.has(card.id)?starterBadge:'')+'<small><b class="tl-grade" data-tier="'+card.tier+'">'+card.tier+'</b> '+
-      escape(cardSeason(card))+(criteria.length?'　'+selectedSkills(card):'')+'</small></button></td><td>'+
+      (liveBadge(card)||escape(cardSeason(card)))+(criteria.length?'　'+selectedSkills(card):'')+'</small></button></td><td>'+
       escape(positionLabel(card))+'</td><td>'+card.overall+'</td>'+
       (state.economy?'<td'+urgency(card.id)+'>'+(walletKnown()?(progress(card.id).remaining?progress(card.id).remaining+'경기':'만료')+'<small class="tl-renew-count">연장 '+(progress(card.id).renewalCount??0)+'회</small>':'확인 중')+
         (renewalPendingFor(card.id)?'<small>확인 중</small>':'')+'</td>':'')+'</tr>').join('')+
@@ -2261,7 +2262,7 @@ function receive(update) {
     for(const club of dataset.clubs)clubs.set(club.id,club.nameKo);
     const select=q('#tl-roster-season');
     for(const season of new Set(dataset.cards.slice(loadedCards).map(cardSeason)))
-      select.add(new Option(seasonLabel(season),season),1);
+      select.add(new Option(seasonLabel(season),season),[...select.options].find(o=>o.value && o.value<season)||null);
     loadedCards=dataset.cards.length;
   }
   latestUpdate=update;

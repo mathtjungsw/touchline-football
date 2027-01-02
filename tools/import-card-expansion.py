@@ -73,17 +73,17 @@ def season_teams(connection, match_db, season, old_names):
     year = int(season[:4])
     sql_era = f"{year}/{year+1}"
     teams_in_matches = defaultdict(set)
-    if year <= 2015:
+    if 2010 <= year <= 2015:
         for league, home, away in match_db.execute(
             "select distinct league_id,home_team_api_id,away_team_api_id from Match where season=?", (sql_era,)
         ):
             if code := LEAGUE_IDS.get(league):
                 teams_in_matches[code].update((home, away))
-    match_names = dict(match_db.execute("select team_api_id,team_long_name from Team")) if year<=2015 else {}
+    match_names = dict(match_db.execute("select team_api_id,team_long_name from Team")) if 2010<=year<=2015 else {}
     teams = {}
     for page in selected:
         league, title = page["competition"], page["club"]
-        if year <= 2015:
+        if 2010 <= year <= 2015:
             aliases = MATCH_TEAM_ALIASES.get(title)
             matches = [team for team in teams_in_matches[league]
                        if team == aliases or (aliases is None and club_key(match_names[team]) == club_key(title))]
@@ -98,9 +98,9 @@ def season_teams(connection, match_db, season, old_names):
         fingerprint = sha256(f"{league}:{title}".encode()).hexdigest()[:10]
         teams[key] = {**page, "id": f"club-{season}-{fingerprint}", "name": title, "nameKo": name_ko,
                       "league": league, "matchName": match_names.get(key, title)}
-    assert len(teams) == (96 if year>=2023 else 98) and Counter(x["league"] for x in teams.values()) == {
-        "ENG-PL": 20, "DEU-BL": 18, "ITA-SA": 20, "FRA-L1": 18 if year>=2023 else 20, "ESP-LL": 20,
-    }
+    assert Counter(x["league"] for x in teams.values()) == {
+        "ENG-PL": 20, "DEU-BL": 18, "ITA-SA": 18 if year<2004 else 20, "FRA-L1": 18 if year<2002 or year>=2023 else 20, "ESP-LL": 20,
+    },Counter(x["league"] for x in teams.values())
     return teams
 
 
@@ -142,7 +142,7 @@ def team_stats(connection, season, teams, positions, korean):
     return result
 
 
-def pick_squads(stints, teams, start, end):
+def pick_squads(stints, teams, start, end, extra=()):
     by_person = defaultdict(list)
     for row in stints:
         by_person[row["qid"] or row["key"]].append(row)
@@ -150,9 +150,25 @@ def pick_squads(stints, teams, start, end):
     for options in by_person.values():
         row = max(options, key=lambda p: (source_tools.membership(p,start,end), p["starts"], p["apps"], str(p["team"])))
         eligible[row["team"]].append(row)
+    for row in extra:
+        team=row["team"]
+        group=eligible[team]
+        pos=row["position"]
+        if row.get("source_url") and not (team=="CD Numancia" and row["birth"]=="1973-11-29" and pos=="GK") and any(str(x.get("birth"))[:10]==row["birth"] for x in group):continue
+        if (row["qid"] or row["key"]) in by_person or any(canonical(x["name"])==canonical(row["name"]) for x in group): continue
+        if sum(x["position"]==pos for x in group)<(2 if pos=="GK" else FIRST[pos]) or (pos!="GK" and sum(x["position"]!="GK" for x in group)<18):
+            group.append(row)
+            by_person[row["qid"] or row["key"]]=[row]
     selected = {}
     for team, club in teams.items():
-        ordered = sorted(eligible[team], key=lambda p: (-p["starts"], -p["apps"], p["name"], p["key"]))
+        award_leaders={2000:{"Q45901","Q216917"},2003:{"Q41244"},2008:{"Q357860"}}.get(start.year,set())
+        ordered = sorted(eligible[team], key=lambda p: (p["qid"] not in award_leaders,-p["starts"], -p["apps"], p["name"], p["key"]))
+        if start.year<2010:
+            for pos,count in FIRST.items():
+                while sum(x["position"]==pos for x in ordered)<count and pos!="GK":
+                    candidates=[x for x in ordered if x["position"]=="MF" and pos=="FW"]
+                    if len(candidates)<=4:break
+                    max(candidates,key=lambda x:x["goals"])["position"]=pos
         starters = [player for pos, count in FIRST.items() for player in [p for p in ordered if p["position"] == pos][:count]]
         remaining = [p for p in ordered if p not in starters]
         # Real teams sometimes use a different shape with fewer registered forwards or defenders.
@@ -166,7 +182,7 @@ def pick_squads(stints, teams, start, end):
 
 
 def build(source, match_path, output, offline_names):
-    old = [json.loads((output/f"players-{year}-{(year+1)%100:02}.json").read_text(encoding="utf8")) for year in range(2010,int(SEASONS[0][:4]))]
+    old = [json.loads((output/f"players-{year}-{(year+1)%100:02}.json").read_text(encoding="utf8")) for year in range(2010,2026 if "2026-27" in SEASONS else int(SEASONS[0][:4]))]
     old_names = {club_key(c["name"]): c["nameKo"] for season in old for c in season["clubs"]}
     names = {c["sourceQid"]: c["nameKo"] for season in old for c in season["cards"] if c.get("sourceQid")} | KOREAN_NAMES
     photos = {c["sourceQid"]: c["photo"] for season in old for c in season["cards"] if c.get("sourceQid") and c.get("photo")}
@@ -183,10 +199,21 @@ def build(source, match_path, output, offline_names):
         official_names = dict(connection.execute("select qid,label from work_entity_label where lang='ko' and label is not null").fetchall())
         names = official_names | names
         birthdays = dict(connection.execute("select player_qid,birth_date from birth where precision=11").fetchall())
+        if "2026-27" in SEASONS:
+            positions=dict(connection.execute("select player_qid,position from read_parquet(?) where position is not null",[str(source/"player_rating"/"*.parquet")]).fetchall()) | positions
+            club_links=connection.execute("select distinct club_link,club_qid from read_parquet(?) where club_qid is not null",[str(source/"career"/"*.parquet")]).fetchall()
         for season in SEASONS:
+            if args.only and season not in args.only.split(","):continue
             for table in ("squad","club_season"):
                 file = next((source/table).glob(season+".*.parquet"))
                 connection.from_parquet(str(file)).create_view(table, replace=True)
+            if season in ("2000-01","2001-02"):
+                connection.from_parquet(str(file)).create_view("original_pages", replace=True)
+                connection.execute("""create or replace temp view club_season as
+                    select * from original_pages union all by name
+                    select distinct season,competition,home_club as club,NULL as source_lang,NULL as source_revid
+                    from matches where competition='ITA-SA' and season='"""+season.replace('-','/')+"""'
+                    and home_club not in (select club from original_pages where competition='ITA-SA' and club is not null)""")
             teams = season_teams(connection,match_db,season,old_names)
             squads,_ = source_tools.historical_squads(connection,teams)
             if season=="2013-14":
@@ -208,7 +235,7 @@ def build(source, match_path, output, offline_names):
                                              "nationality":"South Korea" if row["kr"] else None,"position":row["position"],
                                              "shirt_number":None,"source_lang":None,"source_revid":None})
             year = int(season[:4])
-            if year <= 2015:
+            if 2010 <= year <= 2015:
                 appearances, players, counts = source_tools.official_starts(match_path,teams,f"{year}/{year+1}")
                 roles = match_positions(match_db,season)
             else:
@@ -216,14 +243,51 @@ def build(source, match_path, output, offline_names):
             moves = source_tools.read_moves(connection,teams,season)
             stints = source_tools.merge_stints(teams,squads,appearances,players,source_tools.known_players(connection,squads,[]),
                                              source_tools.read_appearances(connection,season),birthdays,moves,{})
+            starts={}
+            if year<2010 or year==2026:
+                connection.from_parquet(str(source/"match_lineup"/"*.parquet")).create_view("lineups",replace=True)
+                starts={(team,q):(n,apps) for team,q,n,apps in connection.execute("""select if(side='home',home_club,away_club),player_qid,
+                    count(*) filter(where role='start'),count(*) from lineups join matches using(match_id)
+                    where season=? and competition in ('ENG-PL','DEU-BL','ITA-SA','FRA-L1','ESP-LL') and player_qid is not null
+                    group by 1,2""",(season.replace("-","/"),)).fetchall()}
             for row in stints:
+                if starts:
+                    n,apps=starts.get((row["team"],row["qid"]),(0,0))
+                    row["starts"]=n
+                    row["apps"]=max(row["apps"],apps)
                 row["kr"] = row["qid"] in korean or row.get("country") in ("South Korea","Korea Republic")
                 if row["qid"] == "Q488923":
                     row["position"] = "DF"
                 if row["qid"] == "Q13278515":
                     row["name"] = "Kim Young-gyu"
                 row["birth"] = birthdays.get(row["qid"])
-            selected = pick_squads(stints,teams,date(year,7,1),date(year+1,6,30))
+            extra=[]
+            if year<2010 or year==2026:
+                career=connection.from_parquet(str(source/"career"/"*.parquet"))
+                career.create_view("career_pool",replace=True)
+                aliases={club_key(t):t for t in teams}
+                identified={q:t for t,q in club_links if t in teams}
+                aliases.update({club_key(t):identified[q] for t,q in club_links if t and q in identified})
+                for qid,name,team,lang,rev in connection.execute("""select player_qid,player,club_link,source_lang,source_revid from career_pool
+                    where start_year<=? and coalesce(end_year,2027)>? order by apps desc,player_qid""",(year,year)).fetchall():
+                    if not team: continue
+                    if team.startswith("RC Strasbourg"): team="Racing Club de Strasbourg Alsace"
+                    if team not in teams: team=aliases.get(club_key(team),team)
+                    if team in teams and qid in positions:
+                        extra.append(dict(qid=qid,key=qid,team=team,league=teams[team]["league"],position=positions[qid],name=name,kr=qid in korean,starts=0,apps=0,goals=0,assists=0,shirt_number=None,source_lang=lang,source_revid=rev))
+            if year<2010:
+                supplement=json.loads((Path(__file__).parent/"archive-reserves.json").read_text("utf8"))
+                for x in extra:x["birth"]=birthdays.get(x["qid"])
+                for team,info in supplement.get(str(year),{}).items():
+                    for name,pos,dob in info["rows"]:
+                        d=re.fullmatch(r"(\d\d)-(\d\d)-(\d\d)",dob)
+                        if not d:continue
+                        born="19"+d[3]+"-"+d[2]+"-"+d[1]
+
+                        key=canonical(name)+born
+                        extra.append(dict(qid=None,key=key,team=team,league=teams[team]["league"],position=pos,name=name,kr=False,starts=0,apps=0,goals=0,assists=0,shirt_number=None,source_url=info["url"],birth=born))
+            selected = pick_squads(stints,teams,date(year,7,1),date(year+1,6,30),extra)
+
             people = {p["qid"] or p["key"]: p for rows in selected.values() for p in rows}
             for key,player in people.items():
                 player["nameKo"]=names.get(key)
@@ -258,6 +322,7 @@ def build(source, match_path, output, offline_names):
                     if own_roles := roles.get(p.get("matchId")):
                         ordered=[r for r,n in own_roles.most_common() if r in broad_roles[p["position"]] and n>0]
                         if ordered: card["scouting"]={"main":ordered[0],"other":ordered[1:4]}
+                    if p.get("source_url"):card["archiveSource"]=p["source_url"]
                     cards.append(card)
             for position in FIRST:
                 ranked=sorted((c for c in cards if c["position"]==position),key=lambda c:(-c["overall"],-c["starts"],c["id"]))
@@ -265,8 +330,12 @@ def build(source, match_path, output, offline_names):
                     c["tier"]="S" if i<len(ranked)*.05 else "A" if i<len(ranked)*.20 else "B" if i<len(ranked)*.55 else "C"
                     apply_card_adjustment(c)
                     if c.get("country")=="KR": c["tier"]="S"
-            if year>=2018:
+            if year>=2018 or year<2010:
                 from edition_2018 import enrich
+                if year<2010 or year==2026:
+                    labels=json.loads((Path(__file__).parent/"archive-names.json").read_text("utf8"))
+                    for card in cards:
+                        card["nameKo"]=labels.get(card["name"],card["nameKo"])
                 enrich(cards,teams,old,output)
             clubs=[{k:v for k,v in club.items() if k in ("id","name","nameKo","league","source_revid","source_lang")} for club in teams.values()]
             assert len(cards)==len({c["id"] for c in cards})==len(teams)*20
@@ -285,7 +354,10 @@ if __name__ == "__main__":
     parser.add_argument("--offline-names",action="store_true")
     parser.add_argument("--next",action="store_true",help="Build only 2018-19")
     parser.add_argument("--series",action="store_true")
+    parser.add_argument("--archive",action="store_true")
+    parser.add_argument("--only")
     args=parser.parse_args()
+    if args.archive: SEASONS=tuple(f"{y}-{(y+1)%100:02}" for y in [2026,*range(2009,1999,-1)])
     if args.series: SEASONS=tuple(f"{y}-{y-1999}" for y in range(2019,2026))
     if args.next: SEASONS=("2018-19",)
     build(args.source,args.matches,args.output,args.offline_names)

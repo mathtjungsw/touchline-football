@@ -83,6 +83,7 @@ test('개인 목표와 도감, 다섯 번째 포지션 선택, 일반팩 10회, 
     await assertFails(updateDoc(doc(db,'seasons/s1/scores/r1m1'),{'ratings.mvp':2}));
     await updateDoc(club,{'progress.seen':'A'.repeat(5208)});
     await assertFails(updateDoc(club,{'progress.seen':'A'.repeat(4096)}));
-    await assertFails(updateDoc(club,{'progress.seen':'A'.repeat(8196)}));
+    await updateDoc(club,{'progress.seen':'A'.repeat(8756)});
+    await assertFails(updateDoc(club,{'progress.seen':'A'.repeat(9004)}));
   }finally{await env.cleanup();}
 });

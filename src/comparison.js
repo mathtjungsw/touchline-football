@@ -1,5 +1,6 @@
 import {lineupRating,positionFit,positionSkills,detailPosition,positionsOf,positionText,secondaryRoles,matchesPosition,POSITION_DETAIL} from './player-positions.js';
 import {contractQuote,contractCost,SALE_PRICE} from './economy.js';
+import {liveBadge} from './live-edition.js';
 import {cardSeason} from './catalog.js';
 
 const field=[['공격','finishing','composure'],['기술','ballControl','crossing'],['패스','passing','vision'],
@@ -66,7 +67,7 @@ export function compareView(ctx){
  const options=Object.keys(POSITION_DETAIL).map(r=>'<option value="'+r+'">'+r+' · '+POSITION_DETAIL[r]+'</option>').join('');
  const button=(key,text)=>'<button type="button" class="tl-btn" data-cmp="'+key+'">'+text+'</button>';
  const player=i=>i===0&&external?external.sale?.player:state.economy?.wallet?progress(ids[i]):null;
- const title=(c,i)=>e(c.nameKo)+'<small>'+cardSeason(c)+' · '+c.tier+(player(i)?.level?' · '+player(i).level+'강':'')+'</small>';
+ const title=(c,i)=>e(c.nameKo)+'<small>'+(liveBadge(c)||cardSeason(c))+' · '+c.tier+(player(i)?.level?' · '+player(i).level+'강':'')+'</small>';
  const owned=id=>state.club?.owned.includes(id);
  function choose(i){
    ++seq;dialog.scrollTop=0;
@@ -75,7 +76,7 @@ export function compareView(ctx){
    function list(){
      const found=state.club.owned.filter(id=>id!==ids[1-i]).map(id=>cards.get(id)).filter(c=>c&&c.nameKo.includes(name.value.trim())&&
        matchesPosition(c,pos.value)&&(!tier.value||c.tier===tier.value)&&(!only.checked||starters.includes(c.id))).map(c=>ownCard(c.id)).sort((a,b)=>b.overall-a.overall);
-     $('.cmp-list').innerHTML=found.map(c=>'<button type="button" data-pick="'+e(c.id)+'">'+portrait(c)+'<span>'+e(c.nameKo)+' '+(starters.includes(c.id)?'· 주전':'')+'<small>'+cardSeason(c)+' · '+c.tier+' · '+(progress(c.id).level||0)+'강 · '+e(positionText(c,true))+'</small></span><b>'+c.overall+'</b></button>').join('')||'<p>비교할 다른 선수가 없습니다. 필터를 초기화하거나 돌아가세요.</p>';
+     $('.cmp-list').innerHTML=found.map(c=>'<button type="button" data-pick="'+e(c.id)+'">'+portrait(c)+'<span>'+e(c.nameKo)+' '+(starters.includes(c.id)?'· 주전':'')+'<small>'+(liveBadge(c)||cardSeason(c))+' · '+c.tier+' · '+(progress(c.id).level||0)+'강 · '+e(positionText(c,true))+'</small></span><b>'+c.overall+'</b></button>').join('')||'<p>비교할 다른 선수가 없습니다. 필터를 초기화하거나 돌아가세요.</p>';
      watchPortraits(host);
    }
    host.oninput=list;

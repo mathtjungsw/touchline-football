@@ -1008,3 +1008,7 @@ html.tl-view-scroll-lock{overflow:hidden;overscroll-behavior:none}
 #touchline .tl-year-list{display:grid;gap:6px;max-height:48dvh;overflow:auto}
 #touchline .tl-year-search{box-sizing:border-box;width:100%;padding:12px;margin:8px 0;font-size:16px}
 .tl-year-win{text-align:center}
+.tl-live-tag{background:#145637;color:#bcffd6;border:1px solid #5acc88;border-radius:4px;font:bold 10px/1.4 Arial,sans-serif;padding:1px 4px}
+.tl-live-up{color:#81efac}
+.tl-live-down{color:#ff998c}
+.tl-live-summary{display:block;line-height:1.6}
